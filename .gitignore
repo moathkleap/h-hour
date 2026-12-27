@@ -1,4 +1,5 @@
 bin/
+dist/
 *.pdb
 *.log
 __pycache__/

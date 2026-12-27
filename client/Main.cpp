@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <memory>
 #include "Campaign.h"
 #include "Game.h"
@@ -13,7 +14,18 @@
 
 using text::pick;
 
+extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(void*, wchar_t*, unsigned long);  // windows.h and raylib.h do not mix
+
 namespace {
+
+// The game may lie in a folder whose name this PC's code page cannot hold, such as an Arabic one on an English Windows.
+// So it moves to its own folder by the wide name, and opens everything from there by short names.
+void enterOwnFolder() {
+    wchar_t name[2048];
+    const unsigned long n = GetModuleFileNameW(nullptr, name, 2048);
+    std::error_code e;
+    if (n && n < 2048) std::filesystem::current_path(std::filesystem::path(name, name + n).parent_path(), e);
+}
 
 constexpr const char* kTitle = "H-Hour | ساعة الصفر";
 
@@ -109,10 +121,17 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--lang") && !std::strcmp(argv[i + 1], "en")) text::lang = text::Lang::En;
     }
 
-    // Saved battles sit beside data/. Test scripts never touch them: they get a folder of their own.
+    for (std::string* given : {&script, &saves, &tape}) {
+        std::error_code e;
+        if (!given->empty() && std::filesystem::path(*given).is_relative()) *given = std::filesystem::absolute(*given, e).string();
+    }
+    enterOwnFolder();
+    // The program stands next to data/ in a download, and in bin/ beside it in the source tree. Saved battles sit beside data/.
+    const std::string home = DirectoryExists("data") ? "" : "../";
+    // Test scripts never touch the saved battles: they get a folder of their own.
     Storage files;
     const bool automatic = !script.empty();
-    files.use(!saves.empty() ? saves : automatic ? script + ".saves" : std::string(GetApplicationDirectory()) + "../saves");
+    files.use(!saves.empty() ? saves : automatic ? script + ".saves" : home + "saves");
     Settings settings;
     if (!automatic || !saves.empty()) settings = files.settings();
     if (!settings.arabic) text::lang = text::Lang::En;
@@ -129,9 +148,7 @@ int main(int argc, char** argv) {
     SetWindowMinSize(1024, 600);
     if (!in.scripted() && !width) MaximizeWindow();
 
-    // Data sits next to the executable's parent folder: bin/H-Hour.exe and data/.
-    std::string dir = std::string(GetApplicationDirectory()) + "../data";
-    if (!DirectoryExists(dir.c_str())) dir = std::string(GetApplicationDirectory()) + "data";
+    const std::string dir = home + "data";
     const auto load = [&](const char* name, std::string& out) { bool ok = false; out = gc::readFile(dir + "/" + name, ok); return ok; };
     std::string units, buildings, damage, cells, sites, oil, missions;
     if (!load("rules/units.csv", units) || !load("rules/buildings.csv", buildings) || !load("rules/damage.csv", damage) || !load("map/saudi.gcmap", cells) || !load("map/sites.csv", sites) || !load("map/oil.csv", oil) || !load("missions/campaign.txt", missions))
