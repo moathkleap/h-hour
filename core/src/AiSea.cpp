@@ -19,7 +19,7 @@ float AiPlayer::seaPrize(const World& w, int sea) const {
     float prize = 0;
     for (size_t j = 0; j < sites.size(); ++j) {
         const PlayerId o = w.siteStates()[j].owner;
-        if (sites[j].sea == sea && o != self_ && o != kNeutral) prize += 2 + static_cast<float>(w.siteIncome(j)) / kCredit;
+        if (sites[j].sea == sea && w.foe(self_, o)) prize += 2 + static_cast<float>(w.siteIncome(j)) / kCredit;
     }
     for (const auto& [id, k] : enemyBuildings_) if (w.nav().nearestPassable(MoveClass::Ship, k.pos, sea, 9) >= 0) prize += 4;
     return prize + knownFleetStrength(w, sea, home_, 1e9f) / 300;
@@ -136,7 +136,7 @@ bool AiPlayer::pickSeaTarget(const World& w, int sea, Vec2 from, float reach, bo
     for (const auto& [id, k] : enemyBuildings_) consider(k.pos, static_cast<BuildingType>(k.type) == BuildingType::Shipyard ? 80.0f : w.data().buildings[k.type].weapon.armed() ? 40.0f : 60.0f);
     for (size_t i = 0; i < w.map().sites.size(); ++i) {
         const PlayerId o = w.siteStates()[i].owner;
-        if (w.map().sites[i].sea == sea && o != self_ && o != kNeutral) consider(w.map().sites[i].pos, 45);
+        if (w.map().sites[i].sea == sea && w.foe(self_, o)) consider(w.map().sites[i].pos, 45);
     }
     return best > -1e8f;
 }
@@ -217,7 +217,7 @@ int AiPlayer::landingSite(const World& w, int sea, Vec2 from) const {
     for (size_t i = 0; i < w.map().sites.size(); ++i) {
         const Site& s = w.map().sites[i];
         const PlayerId o = w.siteStates()[i].owner;
-        if (s.sea != sea || o == self_ || knownEnemyStrength(w, s.pos, 13) > 500 || shunned(w, s.pos)) continue;
+        if (s.sea != sea || w.allied(self_, o) || knownEnemyStrength(w, s.pos, 13) > 500 || shunned(w, s.pos)) continue;
         const float score = static_cast<float>(w.siteIncome(i)) * (o == kNeutral ? 1.0f : 1.8f) / (40 + distance(s.pos, from));
         if (score > bestScore) { bestScore = score; best = static_cast<int>(i); }
     }

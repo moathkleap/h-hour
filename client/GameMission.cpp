@@ -24,18 +24,19 @@ void Game::begin(const MissionDef& m, Difficulty d, uint64_t seed) {
     world_ = std::make_unique<World>(data_, map_, setup);
     ai_ = std::make_unique<AiPlayer>(static_cast<PlayerId>(1), m.commander(d), seed * 2 + 2);
     difficulty_ = d;
+    offline();
     enter(false);
     if (!in_.scripted()) openingView();
 }
 
 // The place the player starts from: headquarters, or the middle of the troops.
 Vec2 Game::home() const {
-    if (const Building* b = hq(kMe)) return b->pos;
+    if (const Building* b = hq(me_)) return b->pos;
     Vec2 sum;
     float n = 0;
-    for (const Unit& u : world_->units()) if (u.alive && u.owner == kMe) { sum = sum + u.pos; ++n; }
+    for (const Unit& u : world_->units()) if (u.alive && u.owner == me_) { sum = sum + u.pos; ++n; }
     const Unit* near = nullptr;  // a real one, so that the view never opens on empty desert between two groups
-    for (const Unit& u : world_->units()) if (n > 0 && u.alive && u.owner == kMe && (!near || distance(u.pos, sum * (1 / n)) < distance(near->pos, sum * (1 / n)))) near = &u;
+    for (const Unit& u : world_->units()) if (n > 0 && u.alive && u.owner == me_ && (!near || distance(u.pos, sum * (1 / n)) < distance(near->pos, sum * (1 / n)))) near = &u;
     return near ? near->pos : Vec2{rig_.target.x, rig_.target.z};
 }
 
@@ -250,7 +251,7 @@ void Game::drawForce() {
     struct Kind { int count = 0, hold = 0; float hp = 0; };
     std::array<Kind, kUnitTypes> field{}, aboard{};
     for (const Unit& u : world_->units()) {
-        if (!u.alive || u.owner != kMe) continue;
+        if (!u.alive || u.owner != me_) continue;
         Kind& k = field[static_cast<size_t>(u.type)];
         ++k.count;
         k.hp += u.hp / data_[u.type].hp;
@@ -275,7 +276,7 @@ void Game::drawForce() {
             if (hit == 1) {  // all of this type, or the ships that carry them
                 selected_.clear();
                 for (const Unit& u : world_->units())
-                    if (u.alive && u.owner == kMe && (ships ? std::any_of(u.riders.begin(), u.riders.end(), [&](const auto& x) { return static_cast<int>(x.type) == t; }) : static_cast<int>(u.type) == t)) selected_.insert(u.id);
+                    if (u.alive && u.owner == me_ && (ships ? std::any_of(u.riders.begin(), u.riders.end(), [&](const auto& x) { return static_cast<int>(x.type) == t; }) : static_cast<int>(u.type) == t)) selected_.insert(u.id);
             }
             if (!ui_.over(r)) continue;
             infoTitle_ = pick(d.nameAr, d.nameEn);
@@ -322,10 +323,10 @@ Game::Exit Game::drawMissionEnd() {
     if (newBest_ && stars) ui_.label(pick("أفضل نتيجة لك على هذا المستوى", "Your best result at this level"), cx, 322, 15, theme::green, Ui::Centre, true);
 
     drawGoals(cx - wide / 2 + 40, 354, wide - 80, 16);
-    const PlayerStats& a = world_->player(kMe).stats;
+    const PlayerStats& a = world_->player(me_).stats;
     const std::pair<std::string, std::string> facts[] = {
         {pick("الوقت", "Time"), text::clock(world_->seconds())}, {pick("خسائرك", "Your losses"), text::number(a.unitsLost)}, {pick("خسائر العدو", "Enemy losses"), text::number(world_->player(1).stats.unitsLost)},
-        {pick("مبانٍ دُمّرت للعدو", "Enemy buildings razed"), text::number(world_->player(1).stats.buildingsLost)}, {pick("المكافآت MC", "Rewards MC"), text::money(world_->player(kMe).ledger.total(LedgerReason::Reward))}};
+        {pick("مبانٍ دُمّرت للعدو", "Enemy buildings razed"), text::number(world_->player(1).stats.buildingsLost)}, {pick("المكافآت MC", "Rewards MC"), text::money(world_->player(me_).ledger.total(LedgerReason::Reward))}};
     for (size_t i = 0; i < std::size(facts); ++i) {
         const float x = cx + (static_cast<float>(i) - 2) * 134;
         ui_.label(facts[i].second, x, 640, 22, theme::gold, Ui::Centre, true);

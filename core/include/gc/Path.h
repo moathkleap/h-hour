@@ -59,10 +59,11 @@ class PathCache {
 public:
     explicit PathCache(const NavGrid& nav) : nav_(&nav) {}
     FlowField& get(MoveClass c, int goal);
+    void room(size_t fields) { max_ = fields; }  // each takes some 700 KB
 
 private:
     struct Entry { MoveClass c; int goal; size_t changes; uint64_t used; std::unique_ptr<FlowField> field; };
-    static constexpr size_t kMax = 40;
+    size_t max_ = 40;
     const NavGrid* nav_;
     std::vector<Entry> entries_;
     uint64_t clock_ = 0;

@@ -81,3 +81,13 @@ void Storage::keep(const Settings& s) const {
     std::snprintf(text, sizeof text, "arabic %d\nshadows %d\neffects %.0f\nmusic %.0f\n", s.arabic, s.shadows, static_cast<double>(s.effects * 100), static_cast<double>(s.music * 100));
     write("settings.txt", text);
 }
+
+Online Storage::online() const {
+    Online o;
+    bool ok = false;
+    std::istringstream text(gc::readFile(dir_ + "/online.txt", ok));
+    for (std::string* s : {&o.name, &o.address, &o.code, &o.token}) if (!ok || !std::getline(text, *s) || s->size() > 200) { s->clear(); break; }
+    return o;
+}
+
+void Storage::keep(const Online& o) const { write("online.txt", o.name + "\n" + o.address + "\n" + o.code + "\n" + o.token + "\n"); }

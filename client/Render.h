@@ -42,6 +42,8 @@ public:
     const std::map<gc::EntityId, Remembered>& remembered() const { return remembered_; }
     void remember(std::map<gc::EntityId, Remembered> m) { remembered_ = std::move(m); }
     static Color teamColor(gc::PlayerId p);
+    static constexpr size_t kTones = 8;
+    static std::array<uint8_t, kTones> tones;  // which colour each player has: in a match online, that of the seat in the room
 
     bool shadows = true;
     // Models placed for close-up screenshots by the test scripts; no part of the match.
@@ -124,7 +126,7 @@ private:
     gc::Rng rng_;
     Camera3D camera_{};
     float time_ = 0, distance_ = 40;
-    std::array<float, 2> work_{};  // running time of each player's pumps, slower when power is short
+    std::array<float, gc::World::kMaxPlayers> work_{};  // running time of each player's pumps, slower when power is short
     gc::PlayerId me_ = 0;
     bool all_ = false;
 };

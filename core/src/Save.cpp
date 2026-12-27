@@ -149,6 +149,7 @@ void World::io(Archive& a) {
     // What follows from the rest is rebuilt instead of stored.
     nav_ = NavGrid(map_);
     paths_ = PathCache(nav_);
+    paths_.room(std::max<size_t>(40, players_.size() * 20));
     for (const Building& b : buildings_) if (b.alive) nav_.block(b.cx, b.cy, data_[b.type].w, data_[b.type].h, true);
     events_.clear();
     pending_.clear();

@@ -48,6 +48,49 @@ Money Ledger::sumOfTotals() const {
 
 // ------------------------------------------------------------------------------------ set-up
 
+bool World::startAt(const GameData& data, const Map& map, const Site& site, bool roomy, int& cx, int& cy) {
+    const BuildingDef& hq = data[BuildingType::Hq];
+    const int sx = static_cast<int>(site.pos.x), sy = static_cast<int>(site.pos.y);
+    const auto clear = [&](int i, int j) {
+        const Terrain t = map.inside(i, j) ? map.terrain(map.index(i, j)) : Terrain::Sea;
+        return (t == Terrain::Plain || t == Terrain::Sand) && !map.road(map.index(i, j));
+    };
+    const auto fits = [&](int x, int y) {
+        for (int j = y - 1; j <= y + hq.h; ++j)
+            for (int i = x - 1; i <= x + hq.w; ++i) if (!clear(i, j)) return false;
+        for (const Well& k : map.wells) if (!(k.cx + 2 < x || k.cy + 2 < y || k.cx > x + hq.w || k.cy > y + hq.h)) return false;
+        return true;
+    };
+    const auto space = [&](int x, int y) {  // clear cells within building range
+        int n = 0;
+        for (int j = y - 12; j <= y + 14; ++j) for (int i = x - 12; i <= x + 14; ++i) n += clear(i, j);
+        return n;
+    };
+    // Closest clear ground to the city, leaving the city itself free.
+    float best = 1e9f;
+    cx = cy = -1;
+    for (int y = sy - 20; y <= sy + 20; ++y)
+        for (int x = sx - 20; x <= sx + 20; ++x) {
+            const float d = distance({static_cast<float>(x) + 2, static_cast<float>(y) + 2}, site.pos);
+            if (d >= 5 && d < best && fits(x, y)) { best = d; cx = x; cy = y; }
+        }
+    return cx >= 0 && (!roomy || space(cx, cy) >= 190);
+}
+
+float World::oilNear(const Map& map, const Site& site) {
+    float worth = 0;
+    const int land = map.region(MoveClass::Tracked, map.index(site.pos));
+    for (const Well& k : map.wells)
+        if (map.region(MoveClass::Tracked, map.index(k.pos())) == land) worth += k.yield / (12 + distance(k.pos(), site.pos));
+    return worth;
+}
+
+Money World::trade(PlayerId p) const {
+    const Player& me = players_[p];
+    if (!me.trade || sites_[static_cast<size_t>(me.seat)].owner != p) return 0;
+    return static_cast<Money>(static_cast<float>(me.trade / kCredit) * std::min(1.0f, seconds() / kTradeSeconds)) * kCredit;
+}
+
 World::World(const GameData& data, const Map& map, const Setup& setup)
     : data_(data), map_(map), nav_(map), paths_(nav_), sites_(map.sites.size()) {
     rng_.s = setup.seed * 0x9E3779B97F4A7C15ull | 1;
@@ -64,8 +107,10 @@ World::World(const GameData& data, const Map& map, const Setup& setup)
     def_ = setup.mission;
     level_ = setup.level;
     players_.resize(def_ ? def_->sides.size() : setup.startSites.size());
+    paths_.room(std::max<size_t>(40, players_.size() * 20));
     for (size_t p = 0; p < players_.size(); ++p) {
         const PlayerId owner = static_cast<PlayerId>(p);
+        players_[p].team = p < setup.teams.size() ? setup.teams[p] : static_cast<uint8_t>(p);
         players_[p].vision.assign(visionHeight_.size(), 0);
         players_[p].peril.assign(map.wells.size(), 0);
         players_[p].ledger.post(0, LedgerReason::StartingFunds, def_ ? def_->funds(static_cast<PlayerId>(p), level_) : setup.startingFunds);
@@ -74,24 +119,10 @@ World::World(const GameData& data, const Map& map, const Setup& setup)
         SiteState& city = sites_[static_cast<size_t>(site - map.sites.data())];
         city.owner = owner;
         city.seat = true;
-        const BuildingDef& hq = data[BuildingType::Hq];
-        // Closest clear ground to the city, leaving the city itself free.
-        float best = 1e9f;
+        players_[p].seat = static_cast<int>(site - map.sites.data());
+        if (setup.fair) players_[p].trade = std::llround(std::clamp((0.46f - oilNear(map, *site)) / 0.17f, 0.0f, 1.0f) * static_cast<float>(kTrade / kCredit)) * kCredit;
         int bx = -1, by = -1;
-        const int sx = static_cast<int>(site->pos.x), sy = static_cast<int>(site->pos.y);
-        for (int cy = sy - 20; cy <= sy + 20; ++cy)
-            for (int cx = sx - 20; cx <= sx + 20; ++cx) {
-                bool ok = true;
-                for (int j = cy - 1; ok && j <= cy + hq.h; ++j)
-                    for (int i = cx - 1; ok && i <= cx + hq.w; ++i) {
-                        const Terrain t = map.inside(i, j) ? map.terrain(map.index(i, j)) : Terrain::Sea;
-                        ok = (t == Terrain::Plain || t == Terrain::Sand) && !map.road(map.index(i, j));
-                    }
-                for (const Well& k : map.wells) ok = ok && (k.cx + 2 < cx || k.cy + 2 < cy || k.cx > cx + hq.w || k.cy > cy + hq.h);
-                const float d = distance({static_cast<float>(cx) + 2, static_cast<float>(cy) + 2}, site->pos);
-                if (ok && d >= 5 && d < best) { best = d; bx = cx; by = cy; }
-            }
-        if (bx < 0) continue;
+        if (!startAt(data, map, *site, !def_, bx, by)) continue;
         spawnBuilding(owner, BuildingType::Hq, bx, by, true);
         const Vec2 gate{static_cast<float>(bx) + 2, static_cast<float>(by) + 5.5f};
         spawnUnit(owner, UnitType::Rifle, gate + Vec2{-1, 0});
@@ -159,7 +190,7 @@ uint8_t World::vision(PlayerId p, Vec2 pos) const {
 }
 
 bool World::sees(PlayerId p, const Building& b) const {
-    if (b.owner == p) return true;
+    if (allied(b.owner, p)) return true;
     const BuildingDef& d = data_[b.type];
     for (int y = b.cy; y < b.cy + d.h; ++y)
         for (int x = b.cx; x < b.cx + d.w; ++x)
@@ -280,11 +311,33 @@ uint64_t World::hash() const {
     return h;
 }
 
+void World::mirror(PlayerId me, std::function<void(const Command&)> outlet) {
+    mirror_ = me;
+    outlet_ = std::move(outlet);
+    units_.clear();
+    buildings_.clear();
+    projectiles_.clear();
+    events_.clear();
+    nav_ = NavGrid(map_);
+    for (Player& p : players_) {
+        p.ledger.show(0);
+        std::fill(p.vision.begin(), p.vision.end(), static_cast<uint8_t>(0));
+    }
+}
+
 // ------------------------------------------------------------------------------------ commands
 
 Result World::execute(PlayerId p, const Command& c) {
     if (p >= players_.size()) return Result::Invalid;
     if (over_ || players_[p].defeated) return Result::GameOver;
+    if (mirror_ != kNeutral) {
+        if (p != mirror_) return Result::NotYours;
+        const Building* b = building(c.target);
+        const Result r = c.type == CommandType::Place ? canPlace(p, static_cast<BuildingType>(c.what), c.cx, c.cy)
+                       : c.type == CommandType::Produce ? (b ? canProduce(p, *b, static_cast<UnitType>(c.what)) : Result::BadTarget) : Result::Ok;
+        if (r == Result::Ok) outlet_(c);
+        return r;
+    }
     Player& me = players_[p];
 
     const auto ownUnits = [&] {
@@ -360,7 +413,7 @@ Result World::execute(PlayerId p, const Command& c) {
         if (ids.empty()) return Result::NotYours;
         const Unit* tu = unit(c.target);
         const Building* tb = building(c.target);
-        if ((!tu && !tb) || (tu ? tu->owner : tb->owner) == p) return Result::BadTarget;
+        if ((!tu && !tb) || allied(tu ? tu->owner : tb->owner, p)) return Result::BadTarget;
         if (tu ? !sees(p, *tu) : !sees(p, *tb)) return Result::NotVisible;
         const Armor armor = tu ? armorOf(*tu) : Armor::Building;
         std::erase_if(ids, [&](EntityId id) { return !data_.harms(data_[unit(id)->type].weapon, armor); });
@@ -597,7 +650,7 @@ void World::updateEconomy() {
                 upkeep += data_[u.type].upkeep;
                 for (const Rider& r : u.riders) upkeep += data_[r.type].upkeep;
             }
-        const Money baseIncome = std::llround(base);
+        const Money baseIncome = std::llround(base) + trade(id);
         const size_t second = static_cast<size_t>(tick_ / kTicksPerSecond);
         Money oil = 0;
         for (Money m : p.oilSold) oil += m;
@@ -607,7 +660,7 @@ void World::updateEconomy() {
             const int well = b.alive && b.owner == id && b.done() && b.type == BuildingType::OilPump ? map_.wellAt(b.cx, b.cy) : -1;
             if (well < 0) continue;
             const double rate = static_cast<double>(data_[b.type].pump) * static_cast<double>(map_.wells[static_cast<size_t>(well)].yield * p.powerFactor());
-            b.oil = std::min(data_[b.type].store, b.oil + std::llround(rate));
+            b.oil = std::min<Money>(data_[b.type].store, b.oil + std::llround(rate));
         }
         p.incomePerSecond = baseIncome + site + p.oilPerSecond;
         p.upkeepPerSecond = upkeep;
@@ -656,13 +709,15 @@ void World::updateSites() {
         PlayerId present = kNeutral;
         bool contested = false;
         for (const Unit& u : units_) {
-            if (!u.alive || !data_[u.type].walks() || distance(u.pos, site.pos) > kCaptureRadius) continue;  // only troops on the ground hold a city
+            if (!u.alive || !data_[u.type].walks() || distance(u.pos, site.pos) > kCaptureRadius || (!def_ && players_[u.owner].defeated)) continue;  // only troops on the ground hold a city
             if (present == kNeutral) present = u.owner;
-            else if (present != u.owner) contested = true;
+            else if (!allied(present, u.owner)) contested = true;
         }
         if (contested) continue;
-        if (present != kNeutral && present != s.owner) {
-            if (s.capturer != present) { s.capturer = present; s.progress = 0; }
+        // Nobody takes a city from a comrade, unless that one is out of the war.
+        if (present != kNeutral && present != s.owner && (!allied(present, s.owner) || players_[s.owner].defeated)) {
+            if (!allied(s.capturer, present)) { s.capturer = present; s.progress = 0; }
+            present = s.capturer;
             s.progress += step;
             if (s.progress >= 1) {
                 s = {present, kNeutral, 0};
@@ -938,9 +993,9 @@ int World::pickWell(const Unit& u) const {
         if (time >= least || map_.region(d.move, map_.index(w.pos())) != region || !workable(u, static_cast<int>(i))) continue;
         bool safe = true;
         for (const Unit& o : units_)
-            if (o.alive && o.owner != u.owner && data_.harms(data_[o.type].weapon, d.armor) && distance(o.pos, w.pos()) < 10 && sees(u.owner, o)) { safe = false; break; }
+            if (o.alive && !allied(o.owner, u.owner) && data_.harms(data_[o.type].weapon, d.armor) && distance(o.pos, w.pos()) < 10 && sees(u.owner, o)) { safe = false; break; }
         for (const Building& o : buildings_)
-            if (o.alive && o.owner != u.owner && data_[o.type].weapon.armed() && data_.harms(data_[o.type].weapon, d.armor) && distance(o.pos, w.pos()) < data_[o.type].weapon.range + 2 && sees(u.owner, o)) { safe = false; break; }
+            if (o.alive && !allied(o.owner, u.owner) && data_[o.type].weapon.armed() && data_.harms(data_[o.type].weapon, d.armor) && distance(o.pos, w.pos()) < data_[o.type].weapon.range + 2 && sees(u.owner, o)) { safe = false; break; }
         if (safe) { least = time; best = static_cast<int>(i); }
     }
     return best;
@@ -1101,12 +1156,12 @@ void World::separate() {
 
 bool World::aimAt(EntityId target, PlayerId by, Vec2 from, Aim& out) const {
     if (const Unit* u = unit(target)) {
-        if (u->owner == by || !sees(by, *u)) return false;
+        if (allied(u->owner, by) || !sees(by, *u)) return false;
         out = {u->pos, armorOf(*u), distance(from, u->pos), u->aloft() ? u->alt : 0.5f};
         return true;
     }
     if (const Building* b = building(target)) {
-        if (b->owner == by || !sees(by, *b)) return false;
+        if (allied(b->owner, by) || !sees(by, *b)) return false;
         out = {b->pos, Armor::Building, distanceTo(*b, from), 0.5f};
         return true;
     }
@@ -1146,10 +1201,10 @@ EntityId World::acquire(PlayerId owner, Vec2 pos, const Weapon& w, float extra, 
         for (int x = std::max(0, bx - r); x <= std::min(bucketsW_ - 1, bx + r); ++x)
             for (int j = bucketHead_[static_cast<size_t>(y * bucketsW_ + x)]; j >= 0; j = bucketNext_[static_cast<size_t>(j)]) {
                 const Unit& u = units_[static_cast<size_t>(j)];
-                if (u.alive && u.owner != owner) consider(u.id, 1.6f - 0.6f * u.hp / data_[u.type].hp);
+                if (u.alive && !allied(u.owner, owner)) consider(u.id, 1.6f - 0.6f * u.hp / data_[u.type].hp);
             }
     for (const Building& b : buildings_)
-        if (b.alive && b.owner != owner) consider(b.id, data_[b.type].weapon.armed() ? 1.0f : 0.25f);
+        if (b.alive && !allied(b.owner, owner)) consider(b.id, data_[b.type].weapon.armed() ? 1.0f : 0.25f);
     return best;
 }
 
@@ -1189,13 +1244,13 @@ void World::updateProjectiles() {
         if (!p.arc && building(p.target)) damageBuilding(*mutableBuilding(p.target), effect(Armor::Building), p.owner);
         if (p.weapon.splash > 0) {
             for (Unit& u : units_) {
-                if (!u.alive || u.owner == p.owner || (!p.arc && u.id == p.target)) continue;
+                if (!u.alive || allied(u.owner, p.owner) || (!p.arc && u.id == p.target)) continue;
                 const float d = distance(u.pos, p.to) / p.weapon.splash;
                 if (d < 1) damageUnit(u, effect(armorOf(u)) * (1 - 0.6f * d) * (p.arc ? 1.0f : 0.5f), p.owner, p.from);
             }
             if (p.arc)
                 for (Building& b : buildings_)
-                    if (b.alive && b.owner != p.owner && distanceTo(b, p.to) < p.weapon.splash * 0.5f) damageBuilding(b, effect(Armor::Building), p.owner);
+                    if (b.alive && !allied(b.owner, p.owner) && distanceTo(b, p.to) < p.weapon.splash * 0.5f) damageBuilding(b, effect(Armor::Building), p.owner);
         }
     }
     projectiles_.resize(keep);
@@ -1227,7 +1282,7 @@ void World::damageUnit(Unit& u, float amount, PlayerId by, Vec2 from) {
             if (static_cast<int>(i) == u.well || distance(map_.wells[i].pos(), u.pos) < 14) players_[u.owner].peril[i] = tick_ + kPerilSeconds * kTicksPerSecond;
     players_[u.owner].stats.unitsLost += lost;
     players_[by].stats.unitsKilled += lost;
-    if (u.owner == 1) mission_.kills[d.flies() ? 1 : d.floats() ? 2 : 0] += lost;
+    if (def_ && u.owner == 1) mission_.kills[d.flies() ? 1 : d.floats() ? 2 : 0] += lost;
     emit({EventType::UnitDied, u.pos, {}, u.owner, static_cast<uint8_t>(u.type), u.id, d.radius, Warhead::Bullet, u.alt});
 }
 
@@ -1247,14 +1302,28 @@ void World::updateVision() {
     for (Player& p : players_)
         for (uint8_t& v : p.vision)
             if (v == 2) v = 1;
+    const auto ours = [&](PlayerId p) { return mirror_ == kNeutral || allied(p, mirror_); };
     for (const Unit& u : units_)
-        if (u.alive) look(u.owner, u.pos, u.flight == Flight::None || u.aloft() ? data_[u.type].sight : 4, std::max(eyeOf(data_[u.type]), u.alt));
+        if (u.alive && ours(u.owner)) look(u.owner, u.pos, u.flight == Flight::None || u.aloft() ? data_[u.type].sight : 4, std::max(eyeOf(data_[u.type]), u.alt));
     for (const Building& b : buildings_) {
-        if (!b.alive) continue;
+        if (!b.alive || !ours(b.owner)) continue;
         const bool blind = b.type == BuildingType::Radar && players_[b.owner].lowPower();
         look(b.owner, b.pos, b.done() && !blind ? data_[b.type].sight : 5, kBuildingEye);
     }
-    updateSonar();
+    // What one sees, the whole team sees.
+    for (size_t p = 0; p < players_.size(); ++p) {
+        size_t first = 0;
+        while (players_[first].team != players_[p].team) ++first;
+        if (first == p) continue;
+        auto &all = players_[first].vision, &own = players_[p].vision;
+        for (size_t i = 0; i < all.size(); ++i) all[i] = std::max(all[i], own[i]);
+    }
+    for (size_t p = 0; p < players_.size(); ++p) {
+        size_t first = 0;
+        while (players_[first].team != players_[p].team) ++first;
+        if (first != p) players_[p].vision = players_[first].vision;
+    }
+    if (mirror_ == kNeutral) updateSonar();
 }
 
 void World::look(PlayerId owner, Vec2 pos, float sight, float eye) {
@@ -1282,22 +1351,31 @@ void World::look(PlayerId owner, Vec2 pos, float sight, float eye) {
     }
 }
 
+void World::defeat(PlayerId id) {
+    players_[id].defeated = true;
+    for (Unit& u : units_)
+        if (u.alive && u.owner == id) { u.order = {OrderType::Idle, u.pos, u.pos, 0, 0}; u.target = 0; }
+    emit({EventType::PlayerDefeated, {}, {}, id});
+}
+
+void World::concede(PlayerId p) {
+    if (p < players_.size() && !players_[p].defeated && !over_ && !def_) defeat(p);
+}
+
+// The last team with a headquarters wins.
 void World::checkVictory() {
-    int standing = 0;
+    bool more = false;
     PlayerId last = kNeutral;
     for (size_t i = 0; i < players_.size(); ++i) {
         Player& p = players_[i];
         const PlayerId id = static_cast<PlayerId>(i);
-        if (!p.defeated && (!def_ || def_->sides[i].base()) && count(id, BuildingType::Hq, true) == 0) {
-            p.defeated = true;
-            for (Unit& u : units_)
-                if (u.alive && u.owner == id) { u.order = {OrderType::Idle, u.pos, u.pos, 0, 0}; u.target = 0; }
-            emit({EventType::PlayerDefeated, {}, {}, id});
-        }
-        if (!p.defeated) { ++standing; last = id; }
+        if (!p.defeated && (!def_ || def_->sides[i].base()) && count(id, BuildingType::Hq, true) == 0) defeat(id);
+        if (p.defeated) continue;
+        more = more || (last != kNeutral && !allied(last, id));
+        last = id;
     }
     if (def_) { if (tick_ % 5 == 0) updateMission(); return; }
-    if (standing <= 1 && players_.size() > 1) {
+    if (!more && players_.size() > 1) {
         over_ = true;
         winner_ = last;
         emit({EventType::GameOver, {}, {}, last});

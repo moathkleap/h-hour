@@ -2,6 +2,7 @@
 // which validates every request; everything else is read-only.
 #pragma once
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 #include "gc/Data.h"
@@ -99,6 +100,7 @@ public:
     bool post(uint32_t tick, LedgerReason reason, Money delta);  // refuses to go below zero
     Money total(LedgerReason r) const { return totals_[static_cast<int>(r)]; }
     Money sumOfTotals() const;
+    void show(Money balance) { balance_ = balance; totals_ = {}; totals_[0] = balance; }  // on a mirror: what the server says
     const std::vector<LedgerEntry>& recent() const { return recent_; }
     void io(Archive& a);
 
@@ -112,6 +114,9 @@ struct PlayerStats { int unitsBuilt = 0, unitsLost = 0, unitsKilled = 0, buildin
 
 struct Player {
     Ledger ledger;
+    uint8_t team = 0;             // players of one team share what they see and do not harm each other
+    int seat = -1;                // the city this player started in, by number
+    Money trade = 0;              // per second once it is in full swing, for a seat far from the oil fields
     int tech = 1;
     float research = -1;          // 0..1 while researching, otherwise negative
     bool defeated = false;
@@ -148,8 +153,10 @@ struct Setup {
     uint64_t seed = 1;
     Money startingFunds = 5000 * kCredit;
     std::vector<std::string> startSites;  // one player per entry
+    std::vector<uint8_t> teams;           // the team of each; empty: everyone alone
     const MissionDef* mission = nullptr;  // takes the place of the start sites and funds; must outlive the world
     Difficulty level = Difficulty::Normal;  // chosen by the player, for missions
+    bool fair = false;  // seats far from oil live from trade, so that every city gives the same chances
 };
 
 class World {
@@ -166,6 +173,10 @@ public:
     const NavGrid& nav() const { return nav_; }
     uint32_t now() const { return tick_; }
     Money siteIncome(size_t site) const { return map_.sites[site].income(sites_[site].seat); }
+    Money trade(PlayerId p) const;               // what the seat of this player earns now by trade
+    // Where headquarters stand when a player starts in this city: the top-left cell. False if there is no room for a base.
+    static bool startAt(const GameData& data, const Map& map, const Site& site, bool roomy, int& cx, int& cy);
+    static float oilNear(const Map& map, const Site& site);  // how much the wells around are worth to a base here: Riyadh 0.7, Jeddah 0.2
     float seconds() const { return static_cast<float>(tick_) * kDt; }
     const MissionDef* mission() const { return def_; }
     const MissionState& progress() const { return mission_; }
@@ -175,6 +186,10 @@ public:
     int stars() const;                           // of a mission that was won: 1 to 3
     bool over() const { return over_; }
     PlayerId winner() const { return winner_; }
+    bool allied(PlayerId a, PlayerId b) const { return a == b || (a < players_.size() && b < players_.size() && players_[a].team == players_[b].team); }
+    bool foe(PlayerId of, PlayerId o) const { return o != kNeutral && !allied(of, o); }
+    bool won(PlayerId p) const { return over_ && winner_ != kNeutral && allied(winner_, p); }
+    void concede(PlayerId p);                    // gives up; what is left of this side stands still
     int playerCount() const { return static_cast<int>(players_.size()); }
     const Player& player(PlayerId p) const { return players_[p]; }
     const std::vector<Unit>& units() const { return units_; }
@@ -188,8 +203,8 @@ public:
     int visionW() const { return visionW_; }
     int visionH() const { return visionH_; }
     uint8_t vision(PlayerId p, Vec2 pos) const;
-    // A submarine under water shows only to sonar.
-    bool sees(PlayerId p, const Unit& u) const { return u.owner == p || (vision(p, u.pos) == 2 && (!data_[u.type].dives() || u.surfaced > 0 || (u.spotted >> p & 1))); }
+    // A submarine under water shows only to sonar. A mirror holds nothing but what is seen.
+    bool sees(PlayerId p, const Unit& u) const { return mirror_ != kNeutral || allied(u.owner, p) || (vision(p, u.pos) == 2 && (!data_[u.type].dives() || u.surfaced > 0 || (u.spotted >> p & 1))); }
     bool sees(PlayerId p, const Building& b) const;
 
     Result canPlace(PlayerId p, BuildingType t, int cx, int cy) const;
@@ -210,6 +225,10 @@ public:
     int freePads(const Building& b) const;       // not taken by an aircraft or one in production
     Vec2 padPos(const Building& b, int pad) const;
     bool ready(const Unit& u) const;             // an aircraft with enough fuel and ammunition to take off
+    // Makes this world the picture one player has of a match that runs elsewhere. It is empty until a ViewReader fills it, it is
+    // not ticked, and execute() checks what can be checked here and hands the command on.
+    void mirror(PlayerId me, std::function<void(const Command&)> outlet);
+    PlayerId mirrored() const { return mirror_; }
     uint64_t hash() const;  // equal states give equal hashes
     void io(Archive& a);    // saves or restores everything (see Save.h)
 
@@ -217,6 +236,9 @@ public:
     EntityId spawnUnit(PlayerId owner, UnitType t, Vec2 pos);
     EntityId spawnBuilding(PlayerId owner, BuildingType t, int cx, int cy, bool finished);
 
+    static constexpr int kMaxPlayers = 8;
+    static constexpr Money kTrade = 130 * kCredit;  // of a seat without any oil in reach
+    static constexpr float kTradeSeconds = 300;     // until trade is in full swing
     static constexpr int kQueueMax = 5;
     static constexpr int kMaxSites = 2;             // buildings under construction at once
     static constexpr float kCaptureRadius = 3.5f, kCaptureSeconds = 8;
@@ -238,6 +260,7 @@ public:
     static constexpr float kSurfaceSeconds = 3;
 
 private:
+    friend class ViewReader;
     struct Aim { Vec2 pos; Armor armor; float gap, high; };  // gap: distance from the shooter to the target's edge; high: its height above the ground
 
     Unit* mutableUnit(EntityId id) { return const_cast<Unit*>(unit(id)); }
@@ -251,6 +274,7 @@ private:
     void updateSites();
     void updateVision();
     void look(PlayerId p, Vec2 pos, float sight, float eye);
+    void defeat(PlayerId p);
     void rebuildBuckets();
     void updateUnit(Unit& u);
     void haul(Unit& u);
@@ -310,6 +334,8 @@ private:
     Difficulty level_ = Difficulty::Normal;
     bool over_ = false;
     PlayerId winner_ = kNeutral;
+    PlayerId mirror_ = kNeutral;
+    std::function<void(const Command&)> outlet_;
     std::vector<Player> players_;
     std::vector<Unit> units_;
     std::vector<Building> buildings_;

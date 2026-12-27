@@ -39,6 +39,9 @@ public:
     void image(const Texture2D& t, Rectangle r, Color tint = WHITE);  // never mirrored
     bool button(const std::string& name, const std::string& caption, Rectangle r, float size = 17, bool on = false);
     bool slider(const std::string& name, const std::string& caption, Rectangle r, float& value);  // 0..1; true while it is being moved
+    // A line to type into; `focus` names the one that has the keyboard. Returns true when Enter is pressed in it.
+    bool field(const std::string& name, Rectangle r, std::string& value, size_t letters, const std::string& hint);
+    std::string focus;
     int presses = 0;                                     // buttons pressed so far, for the click sound
     bool hot(const std::string& name, Rectangle r);  // registers a control for scripts and says whether the mouse is on it
     bool clicked(Rectangle r) const { return over(r) && in_->pressed(Input::Left); }

@@ -1,0 +1,56 @@
+# A match online to its end: the books are opened, the room opens again, and a second match begins in it.
+# arguments: --server-speed 12
+wait 5
+press online
+wait 3
+press name
+type Noura
+press host
+until net:phase == 5 10
+press who:1
+until net:players == 2 10
+press city:dammam
+until net:city:dammam == 1 10
+press start
+until net:phase == 6 10
+until units >= 3 10
+expect players == 2
+until seconds > 60 20           # what the computer does shows in the books at the end
+key esc
+wait 2
+press concede
+wait 2
+press concede
+until over == 1 10
+expect won == 0
+wait 20
+shot OUT/online_end.png
+press again
+until net:phase == 5 10
+expect net:players == 2
+press team:0
+until net:team:0 == 1 5
+press team:0 right
+until net:team:0 == 0 5
+press start
+until net:phase == 6 10
+until units >= 3 10
+expect over == 0
+expect standing == 2
+key esc
+wait 2
+press language                  # the longest texts in the other language
+wait 3
+shot OUT/online_menu_en.png
+press tomenu
+wait 2
+press tomenu
+wait 5
+press online
+wait 4
+shot OUT/online_door_en.png
+press back
+wait 3
+press campaign
+wait 3
+quit

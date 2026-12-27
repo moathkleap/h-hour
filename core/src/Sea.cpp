@@ -164,13 +164,14 @@ void World::updateTransports() {
 }
 
 void World::updateSonar() {
+    const auto tell = [&](Unit& s, PlayerId finder) { for (size_t p = 0; p < players_.size(); ++p) if (allied(finder, static_cast<PlayerId>(p))) s.spotted |= 1u << p; };
     for (Unit& s : units_) {
         if (!s.alive || !data_[s.type].dives()) continue;
         s.spotted = 0;
         for (const Unit& u : units_)
-            if (u.alive && u.owner != s.owner && data_[u.type].sonar > 0 && (!data_[u.type].flies() || u.aloft()) && distance(u.pos, s.pos) <= data_[u.type].sonar) s.spotted |= 1u << u.owner;
+            if (u.alive && !allied(u.owner, s.owner) && data_[u.type].sonar > 0 && (!data_[u.type].flies() || u.aloft()) && distance(u.pos, s.pos) <= data_[u.type].sonar) tell(s, u.owner);
         for (const Building& b : buildings_)
-            if (b.alive && b.owner != s.owner && b.done() && data_[b.type].sonar > 0 && !players_[b.owner].lowPower() && distanceTo(b, s.pos) <= data_[b.type].sonar) s.spotted |= 1u << b.owner;
+            if (b.alive && !allied(b.owner, s.owner) && b.done() && data_[b.type].sonar > 0 && !players_[b.owner].lowPower() && distanceTo(b, s.pos) <= data_[b.type].sonar) tell(s, b.owner);
     }
 }
 

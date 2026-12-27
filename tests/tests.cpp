@@ -4,6 +4,8 @@
 //   gc_tests --match <seed> <a> <b> [minutes]   play AI a against AI b (0 easy, 1 normal, 2 hard, 3 idle player)
 //   gc_tests --sea <seed> <city> <city> [level] [minutes]   what two AIs do at sea
 //   gc_tests --mission <id> <level> <player> [minutes] [seed]   a campaign mission, told goal by goal (level and player: 0 easy, 1 normal, 2 hard; player 3 does nothing)
+//   gc_tests --brawl <seed> <level> <minutes> <city>:<team> <city>:<team> ...   any number of AIs in teams
+//   gc_tests --starts             what every city offers a player who starts there
 //   gc_tests --series <first seed> <count> <a> <b> [minutes] [city of a] [city of b]   one line per match
 #include <algorithm>
 #include <chrono>
@@ -14,7 +16,11 @@
 #include <set>
 #include <map>
 #include <string>
+#include <thread>
 #include "gc/Ai.h"
+#include "gc/View.h"
+#include "net/Client.h"
+#include "net/Server.h"
 #include "gc/World.h"
 
 using namespace gc;
@@ -2480,9 +2486,461 @@ void waitAll(size_t first, size_t last) {
 void missions_are_not_won_by_waiting_1_to_6() { waitAll(0, 6); }
 void missions_are_not_won_by_waiting_7_and_8() { waitAll(6, 8); }
 
+// ---------------------------------------------------------------------------------------- teams
+
+Setup party(std::vector<std::string> cities, std::vector<uint8_t> teams) { Setup s; s.seed = 5; s.startSites = std::move(cities); s.teams = std::move(teams); s.fair = true; return s; }
+
+void teams_share_sight_and_do_no_harm() {
+    World w(gData, gMap, party({"riyadh", "tabuk", "hail"}, {0, 1, 0}));
+    CHECK(w.allied(0, 2) && !w.allied(0, 1) && w.foe(0, 1) && !w.foe(0, 2) && !w.foe(0, kNeutral) && !w.allied(0, kNeutral));
+    CHECK(w.vision(0, at("hail")) == 2 && w.vision(2, at("riyadh")) == 2 && w.vision(1, at("hail")) != 2);
+    CHECK(w.sees(0, *find(w, 2, BuildingType::Hq)) && !w.sees(1, *find(w, 2, BuildingType::Hq)));
+    // A comrade is no target, not even for the splash of a shell.
+    const Vec2 spot = at("buraydah") + Vec2{0, 8};
+    const EntityId gun = w.spawnUnit(0, UnitType::Artillery, spot), friendly = w.spawnUnit(2, UnitType::Rifle, spot + Vec2{9, 0}), enemy = w.spawnUnit(1, UnitType::Rifle, spot + Vec2{9.4f, 0});
+    Command c;
+    c.type = CommandType::Attack;
+    c.units = {gun};
+    c.target = friendly;
+    run(w, 0.5f);
+    CHECK(w.execute(0, c) == Result::BadTarget);
+    run(w, 30);
+    CHECK(!w.unit(enemy) && w.unit(friendly) && w.unit(friendly)->hp > 0);
+    // Nobody takes a city from a comrade; the enemy's troops keep both out.
+    const size_t hail = static_cast<size_t>(gMap.site("hail") - gMap.sites.data());
+    w.spawnUnit(0, UnitType::Rifle, at("hail"));
+    run(w, 15);
+    CHECK(w.siteStates()[hail].owner == 2);
+    // Two of a team take a city together, and do not hinder each other.
+    const size_t arar = static_cast<size_t>(gMap.site("arar") - gMap.sites.data());
+    w.spawnUnit(0, UnitType::Rifle, at("arar"));
+    w.spawnUnit(2, UnitType::Rifle, at("arar") + Vec2{1, 0});
+    run(w, 10);
+    CHECK(w.allied(w.siteStates()[arar].owner, 0));
+}
+
+void teams_last_one_standing_wins() {
+    World w(gData, gMap, party({"riyadh", "tabuk", "hail", "abha"}, {0, 1, 0, 1}));
+    w.concede(1);
+    run(w, 1);
+    CHECK(w.player(1).defeated && !w.over());
+    CHECK(w.execute(1, unitsTo(CommandType::Move, {1}, at("riyadh"))) == Result::GameOver);
+    w.concede(0);
+    run(w, 1);
+    CHECK(!w.over());  // one of each side is left
+    w.concede(3);
+    run(w, 1);
+    CHECK(w.over() && w.winner() == 2 && w.won(2) && w.won(0) && !w.won(1) && !w.won(3));  // the fallen of the winning side have won too
+}
+
+void teams_every_start_city_can_live() {
+    const std::vector<uint8_t> cities = net::startCities(gData, gMap);
+    CHECK(cities.size() >= 20);
+    for (const char* id : {"riyadh", "tabuk", "jeddah", "abha", "dammam", "hail", "najran"})
+        CHECK(std::any_of(cities.begin(), cities.end(), [&](uint8_t c) { return gMap.sites[c].id == id; }));
+    for (uint8_t c : cities) {
+        CHECK(!gMap.sites[c].isProtected);
+        World w(gData, gMap, party({gMap.sites[c].id, gMap.sites[c].id == "riyadh" ? "tabuk" : "riyadh"}, {0, 1}));
+        CHECK(find(w, 0, BuildingType::Hq));
+        w.spawnBuilding(0, BuildingType::Power, 1, 1, true);
+        Result why{};
+        if (!placeNear(w, 0, BuildingType::Factory, &why) && why != Result::NeedsBuilding && why != Result::NoFunds) { std::printf("    no factory fits at %s\n", gMap.sites[c].id.c_str()); ++gFailures; }
+    }
+    World w(gData, gMap, party({"jeddah", "dammam"}, {0, 1}));
+    CHECK(w.player(0).trade > 100 * kCredit && w.player(1).trade == 0);  // far from the oil fields, and in the middle of them
+    run(w, 60);
+    const Money early = w.trade(0);
+    run(w, 60);
+    CHECK(early > 0 && w.trade(0) > early && w.trade(0) < w.player(0).trade && w.player(0).incomePerSecond >= w.trade(0));
+}
+
+// ---------------------------------------------------------------------------------------- network
+
+// The mirror holds exactly what the player may know.
+void compare(const World& w, const World& m, PlayerId me) {
+    int wrong = 0, hidden = 0, missing = 0;
+    for (const Unit& u : m.units()) {
+        if (!u.alive) continue;
+        const Unit* real = w.unit(u.id);
+        if (!real || !w.sees(me, *real)) { ++hidden; continue; }
+        wrong += distance(u.pos, real->pos) > 0.02f || u.type != real->type || u.owner != real->owner || std::fabs(u.hp - real->hp) > gData[u.type].hp * 0.001f || std::fabs(wrapAngle(u.heading - real->heading)) > 0.01f || u.riders.size() != real->riders.size();
+        if (u.owner == me) wrong += u.order.type != real->order.type || u.target != real->target || u.cargo != real->cargo || u.well != real->well || u.stop != real->stop;
+        else hidden += (u.order.type != OrderType::Idle && !w.pumping(*real)) || u.target || u.cargo || u.order.target;
+    }
+    for (const Unit& u : w.units()) missing += u.alive && w.sees(me, u) && !m.unit(u.id);
+    for (const Building& b : w.buildings()) {
+        if (!b.alive || !w.sees(me, b)) continue;
+        const Building* k = m.building(b.id);
+        if (!k) { ++missing; continue; }
+        wrong += k->type != b.type || k->owner != b.owner || k->cx != b.cx || k->cy != b.cy || k->done() != b.done() || std::fabs(k->hp - b.hp) > gData[b.type].hp * 0.001f;
+        if (b.owner == me) wrong += k->queue.size() != b.queue.size() || k->oil != b.oil || k->hasRally != b.hasRally;
+        else hidden += !k->queue.empty() || k->hasRally || k->oil;
+    }
+    for (size_t i = 0; i < w.siteStates().size(); ++i) wrong += w.siteStates()[i].owner != m.siteStates()[i].owner;
+    const Player &a = w.player(me), &b = m.player(me);
+    wrong += a.ledger.balance() != b.ledger.balance() || a.tech != b.tech || a.incomePerSecond != b.incomePerSecond || a.powerMade != b.powerMade || a.stats.unitsBuilt != b.stats.unitsBuilt;
+    for (PlayerId p = 0; p < w.playerCount(); ++p) {
+        wrong += w.player(p).defeated != m.player(p).defeated;
+        if (p != me && !w.over()) hidden += m.player(p).ledger.balance() != 0 || m.player(p).stats.unitsBuilt != 0;
+    }
+    size_t dark = 0;
+    for (size_t i = 0; i < a.vision.size(); ++i) dark += (a.vision[i] != 0) != (b.vision[i] != 0);
+    if (wrong || hidden || missing || dark > a.vision.size() / 200) { std::printf("    P%d at %.0f s: %d wrong, %d that should be hidden, %d missing, %zu cells\n", me, static_cast<double>(w.seconds()), wrong, hidden, missing, dark); ++gFailures; }
+}
+
+void net_view_tells_what_is_seen_and_no_more() {
+    const Setup s = party({"riyadh", "tabuk", "hail", "dammam"}, {0, 1, 1, 0});
+    World w(gData, gMap, s);
+    std::vector<AiPlayer> ais;
+    std::vector<std::unique_ptr<World>> mirrors;
+    std::vector<ViewWriter> writers;
+    std::vector<ViewReader> readers(4);
+    std::vector<size_t> bytes(4);
+    size_t most = 0;
+    for (PlayerId p = 0; p < 4; ++p) {
+        ais.emplace_back(p, Difficulty::Normal, 40 + p);
+        mirrors.push_back(std::make_unique<World>(gData, gMap, s));
+        mirrors.back()->mirror(p, [](const Command&) {});
+        writers.emplace_back(p);
+    }
+    for (int i = 0; i < 9 * 60 * kTicksPerSecond && !w.over(); ++i) {
+        for (AiPlayer& ai : ais) ai.tick(w);
+        w.tick();
+        if (i == 5 * 60 * kTicksPerSecond) {  // a lost connection: everything again into an empty mirror
+            writers[2].restart();
+            mirrors[2] = std::make_unique<World>(gData, gMap, s);
+            mirrors[2]->mirror(2, [](const Command&) {});
+            readers[2] = ViewReader();
+        }
+        for (PlayerId p = 0; p < 4; ++p) {
+            const std::string v = writers[p].tick(w);
+            bytes[p] += v.size();
+            if (i > kTicksPerSecond) most = std::max(most, v.size());
+            if (!readers[p].apply(v, *mirrors[p])) { std::printf("    P%d refuses the view of tick %u\n", p, w.now()); ++gFailures; return; }
+        }
+        if (w.now() % (20 * kTicksPerSecond) == 0) for (PlayerId p = 0; p < 4; ++p) compare(w, *mirrors[p], p);
+    }
+    for (PlayerId p = 0; p < 4; ++p) std::printf("    P%d: %.1f KB a second on average\n", p, static_cast<double>(bytes[p]) / 1024 / static_cast<double>(w.seconds()));
+    std::printf("    largest message %.1f KB\n", static_cast<double>(most) / 1024);
+    CHECK(*std::max_element(bytes.begin(), bytes.end()) / 1024 < 60 * static_cast<size_t>(w.seconds()));
+}
+
+void net_view_survives_damaged_messages() {
+    const Setup s = party({"riyadh", "tabuk"}, {0, 1});
+    World w(gData, gMap, s);
+    AiPlayer a(0, Difficulty::Normal, 3), b(1, Difficulty::Normal, 4);
+    for (int i = 0; i < 4 * 60 * kTicksPerSecond; ++i) { a.tick(w); b.tick(w); w.tick(); }
+    ViewWriter writer(0);
+    const std::string first = writer.tick(w);
+    w.tick();
+    const std::string second = writer.tick(w);
+    Rng r;
+    int refused = 0;
+    for (int n = 0; n < 300; ++n) {
+        World m(gData, gMap, s);
+        m.mirror(0, [](const Command&) {});
+        ViewReader reader;
+        std::string bad = n % 2 ? second : first;
+        if (n % 2) CHECK(reader.apply(first, m));
+        const int hits = 1 + static_cast<int>(r.next() % 4);
+        for (int k = 0; k < hits; ++k) bad[r.next() % bad.size()] = static_cast<char>(r.next());
+        if (n % 7 == 0) bad.resize(r.next() % bad.size());
+        refused += !reader.apply(bad, m);
+        for (const Unit& u : m.units()) if (u.alive) CHECK(gMap.inside(u.pos) && u.type < UnitType::Count && u.owner < 2);
+    }
+    CHECK(refused > 50);
+}
+
+void net_names_are_tidied() {
+    CHECK(net::tidyName("  معاذ  ") == "معاذ");
+    CHECK(net::tidyName("a\nb\a c\177") == "ab c");
+    CHECK(net::tidyName("\xE2\x80\xAE" "evil") == "evil");               // turns the direction of the text round
+    CHECK(net::tidyName("\xFF\xC3") == "" && net::tidyName("ok\xE0\x80") == "ok");
+    CHECK(net::tidyName("12345678901234567890") == "1234567890123456");
+    CHECK(net::tidyName("مرحبا بكم في ساعة الصفر").size() <= 32);
+}
+
+struct Table {  // a server and some players around it, all in one thread
+    net::Server server;
+    std::vector<std::unique_ptr<net::Client>> players;
+    explicit Table(net::Server::Options o) : server(gData, gMap, 77, o) { std::string e; CHECK(server.open(e)); }
+    net::Client& join(const std::string& name, const std::string& code, uint64_t rules = 77) {
+        players.push_back(std::make_unique<net::Client>(rules));
+        net::Client& c = *players.back();
+        c.connect("127.0.0.1:" + std::to_string(server.port()), name, code == "new" ? net::Client::Aim::Create : net::Client::Aim::Join, code == "new" ? "" : code);
+        until([&] { return c.phase() == net::Client::Phase::Room || c.phase() == net::Client::Phase::Idle; });
+        return c;
+    }
+    net::Client* frozen = nullptr;  // hears and says nothing
+    void turn() { server.step(1); for (auto& p : players) if (p.get() != frozen) p->update(); }
+    template <class F> bool until(F done, double seconds = 8) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (!done()) { turn(); if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > seconds) return false; }
+        return true;
+    }
+    void settle() { for (int i = 0; i < 40; ++i) turn(); }
+};
+net::Server::Options here(float speed = 1) { net::Server::Options o; o.port = 0; o.local = true; o.speed = speed; return o; }
+uint8_t cityNumber(const char* id) { return static_cast<uint8_t>(gMap.site(id) - gMap.sites.data()); }
+
+void net_room_rules() {
+    using net::Error;
+    using net::Who;
+    Table t(here());
+    net::Client& host = t.join("معاذ", "new");
+    CHECK(host.phase() == net::Client::Phase::Room && host.room().code.size() == 5 && host.room().slots[0].name == "معاذ" && host.room().token != 0);
+    const std::string code = host.room().code;
+    net::Client& guest = t.join("Sami", code);
+    t.settle();
+    CHECK(guest.room().me == 1 && guest.room().slots[0].name == "معاذ" && host.room().slots[1].name == "Sami" && host.room().token != guest.room().token);
+    CHECK(host.room().slots[0].city != host.room().slots[1].city);
+    CHECK(t.join("lost", "ZZZZZ").trouble == Error::NoRoom);
+    CHECK(t.join("other", code, 78).trouble == Error::OtherData);
+
+    guest.place(host.room().slots[0].city, 1);            // taken
+    t.settle();
+    CHECK(guest.trouble == Error::BadCity);
+    guest.place(cityNumber("makkah"), 1);                 // closed to the war
+    guest.trouble.reset();
+    t.settle();
+    CHECK(guest.trouble == Error::BadCity);
+    guest.trouble.reset();
+    guest.place(cityNumber("abha"), 3);
+    t.settle();
+    CHECK(!guest.trouble && host.room().slots[1].city == cityNumber("abha") && host.room().slots[1].team == 3);
+    guest.slot(2, Who::Hard, cityNumber("hail"), 2);      // only the host does that
+    guest.start();
+    t.settle();
+    CHECK(guest.trouble == Error::NotAllowed && host.room().slots[2].who == Who::Open);
+    host.slot(2, Who::Normal, cityNumber("hail"), 3);
+    host.start();
+    t.settle();
+    CHECK(host.trouble == Error::NotReady && host.room().slots[2].who == Who::Normal && host.room().slots[2].city == cityNumber("hail"));
+    host.trouble.reset();
+    guest.ready(true);
+    host.place(host.room().slots[0].city, 3);
+    t.settle();
+    host.start();
+    t.settle();
+    CHECK(host.trouble == Error::OneTeam);
+    host.trouble.reset();
+    host.place(host.room().slots[0].city, 0);
+    t.settle();
+    host.start();
+    CHECK(t.until([&] { return host.opening && guest.opening; }));
+    CHECK(host.opening->seats.size() == 3 && host.opening->me == 0 && guest.opening->me == 1 && host.opening->seats[1].team == 3 && host.opening->seats[2].team == 3);
+    CHECK(t.join("late", code).trouble == Error::Started);
+    host.leave();
+    guest.leave();
+
+    net::Client& second = t.join("host", "new");
+    net::Client& out = t.join("out", second.room().code);
+    second.slot(1, Who::Closed, 0xFF, 1);
+    CHECK(t.until([&] { return out.phase() == net::Client::Phase::Idle; }) && out.trouble == Error::Kicked);
+}
+
+// Whatever comes over the wire, the server stays up and the others play on.
+void net_strangers_do_no_harm() {
+    Table t(here(4));
+    net::Client& host = t.join("host", "new");
+    host.slot(1, net::Who::Easy, 0xFF, 1);
+    t.settle();
+    host.start();
+    CHECK(t.until([&] { return host.phase() == net::Client::Phase::Battle && host.views.size() > 5; }));
+    Rng r;
+    std::vector<net::Link> noise;
+    for (int k = 0; k < 12; ++k) {
+        std::string e;
+        noise.emplace_back(net::Socket::connect("127.0.0.1 " + std::to_string(t.server.port()), e), 1 << 20);
+        for (int i = 0; i < 10; ++i) t.turn();
+        if (k % 3) {  // a proper greeting first
+            Archive a;
+            uint32_t magic = net::kMagic; uint16_t version = net::kProtocol; uint64_t rules = 77; std::string name = "x";
+            a(magic); a(version); a(rules); a(name);
+            noise.back().send(1, a.bytes());
+            if (k % 3 == 2) { Archive c; std::string code = host.room().code; uint64_t token = r.next(); c(code); c(token); noise.back().send(static_cast<uint8_t>(net::Ask::Return), c.bytes()); }
+        }
+        for (int i = 0; i < 40; ++i) {
+            std::string s(r.next() % 90, '\0');
+            for (char& c : s) c = static_cast<char>(r.next());
+            if (k % 4 == 3) noise.back().socket.write(s.data(), static_cast<int>(s.size()));  // not even messages
+            else noise.back().send(static_cast<uint8_t>(r.next() % 14), s);
+        }
+        noise.back().pump();
+    }
+    for (int i = 0; i < 200; ++i) { t.turn(); for (net::Link& l : noise) { l.pump(); uint8_t kind; std::string s; while (l.next(kind, s)) CHECK(kind == static_cast<uint8_t>(net::Tell::Welcome) || kind == static_cast<uint8_t>(net::Tell::Error) || kind == static_cast<uint8_t>(net::Tell::Pong) || kind == static_cast<uint8_t>(net::Tell::Room)); } }
+    const size_t before = host.views.size();
+    CHECK(t.until([&] { return host.views.size() > before + 40; }) && host.phase() == net::Client::Phase::Battle);
+
+    // A player who floods the server with commands is slowed down, one who sends nonsense in place of a command is put out.
+    for (int i = 0; i < 100; ++i) host.command(on(CommandType::Repair, 0x80000001u));
+    CHECK(t.until([&] { return host.trouble == net::Error::TooFast; }));
+    CHECK(host.phase() == net::Client::Phase::Battle);
+}
+
+// Anyone can run a server, so the game does not believe one blindly either.
+void net_a_false_server_does_no_harm() {
+    const std::vector<uint8_t> cities = net::startCities(gData, gMap);
+    net::Opening good;
+    good.seats = {{0, cityNumber("riyadh"), 0, "one"}, {1, cityNumber("tabuk"), 1, "two"}};
+    CHECK(net::sound(good, cities));
+    const auto spoilt = [&](auto change) { net::Opening o = good; change(o); return !net::sound(o, cities); };
+    CHECK(spoilt([](net::Opening& o) { o.seats[1].city = 250; }));                      // no such city
+    CHECK(spoilt([](net::Opening& o) { o.seats[1].city = cityNumber("makkah"); }));     // no place for a base
+    CHECK(spoilt([](net::Opening& o) { o.seats[1].city = o.seats[0].city; }));
+    CHECK(spoilt([](net::Opening& o) { o.seats[1].slot = 0; }) && spoilt([](net::Opening& o) { o.seats[1].slot = 200; }));
+    CHECK(spoilt([](net::Opening& o) { o.seats[0].team = 99; }) && spoilt([](net::Opening& o) { o.me = 2; }) && spoilt([](net::Opening& o) { o.seats.pop_back(); }));
+
+    std::string error, from;
+    const net::Socket door = net::Socket::listen(0, true, error);
+    CHECK(door.open());
+    net::Client player(5);
+    player.connect("127.0.0.1:" + std::to_string(door.port()), "me", net::Client::Aim::Create, "");
+    std::unique_ptr<net::Link> line;
+    const auto turn = [&](auto done) {
+        for (int i = 0; i < 3000 && !done(); ++i) {
+            player.update();
+            if (!line) { net::Socket s = door.accept(from); if (s.open()) line = std::make_unique<net::Link>(std::move(s), 1 << 16); }
+            if (line) line->pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return done();
+    };
+    CHECK(turn([&] { return player.phase() == net::Client::Phase::Greeting; }));
+    if (!line) return;
+    line->send(static_cast<uint8_t>(net::Tell::Welcome), "");
+    CHECK(turn([&] { return player.phase() == net::Client::Phase::Lobby; }));
+
+    const auto room = [&](const std::string& name, uint8_t team) {
+        net::Room r;
+        r.code = "ABCDE";
+        r.slots[1].who = net::Who::Person;
+        r.slots[1].name = name;
+        r.slots[1].team = team;
+        Archive a;
+        r.io(a);
+        line->send(static_cast<uint8_t>(net::Tell::Room), a.bytes());
+    };
+    const auto start = [&](const net::Opening& o) { net::Opening copy = o; Archive a; copy.io(a); line->send(static_cast<uint8_t>(net::Tell::Start), a.bytes()); };
+    room(std::string(5000, 'x'), 1);
+    room("x", 77);
+    turn([n = 0]() mutable { return ++n > 100; });
+    CHECK(player.phase() == net::Client::Phase::Lobby);  // neither was taken for a room
+    const std::string tails(20, static_cast<char>(0x80));  // bytes that only ever continue a letter
+    room(tails, 1);
+    CHECK(turn([&] { return player.phase() == net::Client::Phase::Room; }) && player.room().slots[1].name.empty());
+    net::Opening bad = good;
+    bad.seats[1].team = 200;
+    start(bad);
+    bad = good;
+    bad.seats[1].name = tails + "two" + tails;
+    start(bad);
+    CHECK(turn([&] { return player.opening.has_value(); }));
+    if (player.opening) CHECK(player.opening->seats[1].name == "two" && player.opening->seats[1].team == 1);
+}
+
+// Three computers' worth of players, one of them driven by the machine on the server, over TCP from the room to the battle.
+void net_match_over_a_real_connection() {
+    net::Server::Options o = here(40);
+    o.standIn = 30;
+    Table t(o);
+    struct Seat { net::Client* line; std::unique_ptr<World> world; ViewReader reader; std::unique_ptr<AiPlayer> hands; bool idle = false; };
+    std::vector<Seat> seats(3);
+    seats[0].line = &t.join("one", "new");
+    const std::string code = seats[0].line->room().code;
+    seats[1].line = &t.join("two", code);
+    seats[2].line = &t.join("three", code);
+    const char* cities[] = {"riyadh", "tabuk", "jeddah"};
+    for (size_t i = 0; i < 3; ++i) { seats[i].line->place(cityNumber(cities[i]), static_cast<uint8_t>(i % 2)); seats[i].line->ready(true); }
+    seats[0].line->slot(3, net::Who::Normal, cityNumber("abha"), 1);
+    t.settle();
+    seats[0].line->start();
+    int shown = 0;
+    const auto play = [&](float until) {
+        const auto t0 = std::chrono::steady_clock::now();
+        for (;;) {
+            t.turn();
+            float now = 0;
+            for (Seat& s : seats) {
+                if (s.line->opening) {
+                    s.world = std::make_unique<World>(gData, gMap, net::setupOf(gMap, s.line->opening->seats));
+                    net::Client* line = s.line;
+                    s.world->mirror(s.line->opening->me, [line](const Command& c) { line->command(c); });
+                    if (!s.hands) s.hands = std::make_unique<AiPlayer>(s.line->opening->me, Difficulty::Normal, 9);
+                    s.reader = ViewReader();
+                    s.line->opening.reset();
+                }
+                while (!s.line->views.empty()) {
+                    CHECK(s.reader.apply(s.line->views.front(), *s.world));
+                    s.line->views.pop_front();
+                    ++shown;
+                    if (!s.idle) s.hands->tick(*s.world);
+                }
+                if (s.world) now = std::max(now, s.world->seconds());
+            }
+            if (now >= until) return true;
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > 45) return false;
+        }
+    };
+    CHECK(play(150));
+    const World* real = t.server.world(code);
+    CHECK(real && real->playerCount() == 4);
+    if (!real) return;
+    for (PlayerId p = 0; p < 4; ++p) CHECK(real->has(p, BuildingType::Power) && real->player(p).stats.unitsBuilt >= 3);  // orders arrive and are carried out
+    CHECK(seats[0].world->allied(0, 2) && !seats[0].world->allied(0, 1));
+    CHECK(seats[0].world->building(find(*real, 2, BuildingType::Hq)->id));
+    // A building of the other side is known only where someone of the own side has been.
+    for (const Seat& s : seats)
+        for (const Building& b : s.world->buildings())
+            if (b.alive && !s.world->allied(b.owner, s.world->mirrored())) CHECK(real->vision(s.world->mirrored(), b.pos) != 0);
+    std::printf("    two knows the headquarters at Jeddah: %d, has been there: %d\n", seats[1].world->building(find(*real, 2, BuildingType::Hq)->id) != nullptr, real->vision(1, find(*real, 2, BuildingType::Hq)->pos) != 0);
+
+    // Orders to other people's troops are refused.
+    EntityId theirs = 0;
+    for (const Unit& u : real->units()) if (u.alive && u.owner == 1) theirs = u.id;
+    seats[0].line->refusals.clear();
+    seats[0].line->command(unitsTo(CommandType::Move, {theirs}, at("riyadh")));
+    const bool went = play(155);
+    const std::vector<Result>& answers = seats[0].line->refusals;  // an order of the player's own may be refused at the same moment
+    CHECK(went && std::find(answers.begin(), answers.end(), Result::NotYours) != answers.end());
+    for (const Seat& s : seats) CHECK(!s.line->trouble);  // the limit on messages does not get in the way of play
+
+    // One loses the connection. After a while a computer takes over for him, and hands back what is there when he returns.
+    net::Client& two = *seats[1].line;
+    two.reconnect();  // drops the old connection
+    t.frozen = &two;
+    for (Seat& s : seats) s.line->news.clear();
+    const auto told = [&](net::News what) { return std::any_of(seats[0].line->news.begin(), seats[0].line->news.end(), [&](const net::Client::Report& r) { return r.what == what && r.player == 1; }); };
+    CHECK(play(200));
+    CHECK(told(net::News::Lost) && told(net::News::Stand) && !told(net::News::Back) && !real->player(1).defeated);
+    CHECK(seats[0].line->room().slots[1].away);
+    t.frozen = nullptr;
+    seats[1].world.reset();
+    CHECK(play(215) && told(net::News::Back) && two.phase() == net::Client::Phase::Battle && !seats[0].line->room().slots[1].away);
+    CHECK(seats[1].world && seats[1].world->mirrored() == 1);
+    // Nothing is under way any more: what everyone sees is what is there.
+    const uint32_t stop = real->now();
+    while (seats[0].world->now() < stop || seats[1].world->now() < stop || seats[2].world->now() < stop) if (!play(seats[0].world->seconds() + kDt)) break;
+    CHECK(seats[1].world->unit(find(*real, 1, BuildingType::Hq)->id) == nullptr && seats[1].world->has(1, BuildingType::Hq) && seats[1].world->headcount(1) > 0);
+    std::printf("    %d views shown, %.1f KB a second for one player, slowest tick %.1f ms\n", shown, static_cast<double>(seats[0].line->received()) / 1024 / static_cast<double>(real->seconds()), t.server.slowest);
+
+    // One side gives up: the match ends for everyone, and the host opens the room again.
+    seats[0].line->concede();
+    seats[2].line->concede();
+    CHECK(t.until([&] { return real->over(); }));
+    play(real->seconds());
+    CHECK(seats[0].world->over() && seats[1].world->over() && seats[1].world->won(1) && !seats[0].world->won(0) && !seats[2].world->won(2));
+    CHECK(seats[0].world->player(1).stats.unitsBuilt == real->player(1).stats.unitsBuilt);  // now the books are open
+    seats[0].line->start();
+    CHECK(t.until([&] { return seats[1].line->phase() == net::Client::Phase::Room && seats[2].line->phase() == net::Client::Phase::Room; }));
+    CHECK(!seats[1].line->room().started && seats[1].line->room().slots[1].who == net::Who::Person);
+}
+
 struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
+    T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live),
+    T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
@@ -2578,6 +3036,66 @@ int main(int argc, char** argv) {
         constexpr const char* kEnds[] = {"open", "WON", "base lost", "force lost", "goal failed", "time up"};
         std::printf("MISSION %s level %s player %s seed %d: %s%s%s, %d stars, %.1f min, lost %d killed %d peak %d\n", argv[2], argv[3], argv[4], seed, kEnds[static_cast<int>(r.ending)], r.cause >= 0 ? " " : "",
                     r.cause >= 0 ? m->goals[static_cast<size_t>(r.cause)].id.c_str() : "", r.stars, r.minutes, r.lost, r.killed, r.peak);
+        return 0;
+    }
+    if (argc >= 7 && !std::strcmp(argv[1], "--brawl")) {
+        Setup s;
+        s.seed = static_cast<uint64_t>(std::atoi(argv[2]));
+        for (int i = 5; i < argc; ++i) {
+            const std::string a = argv[i];
+            s.startSites.push_back(a.substr(0, a.find(':')));
+            if (!gMap.site(s.startSites.back())) { std::printf("no such city: %s\n", a.c_str()); return 2; }
+            s.teams.push_back(static_cast<uint8_t>(std::atoi(a.c_str() + a.find(':') + 1)));
+        }
+        s.fair = !std::getenv("UNFAIR");
+        World w(gData, gMap, s);
+        std::vector<AiPlayer> ais;
+        for (PlayerId p = 0; p < w.playerCount(); ++p) ais.emplace_back(p, static_cast<Difficulty>(std::clamp(std::atoi(argv[3]), 0, 2)), s.seed * 8 + p);
+        double worst = 0, late = 0, sum = 0;
+        size_t most = 0;
+        int ticks = 0;
+        while (!w.over() && w.seconds() < std::atof(argv[4]) * 60) {
+            const auto t0 = std::chrono::steady_clock::now();
+            for (AiPlayer& ai : ais) ai.tick(w);
+            w.tick();
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            sum += ms; late += ms; ++ticks;
+            worst = std::max(worst, ms);
+            for (const Event& e : w.events()) if (e.type == EventType::PlayerDefeated) std::printf("  %5.1fm %s is out\n", static_cast<double>(w.seconds()) / 60, s.startSites[e.owner].c_str());
+            if (w.now() % (5 * 60 * kTicksPerSecond)) continue;
+            size_t alive = 0;
+            for (const Unit& u : w.units()) alive += u.alive;
+            most = std::max(most, alive);
+            std::printf("  %5.1fm %4zu units, %.1f ms a tick |", static_cast<double>(w.seconds()) / 60, alive, late / (5 * 60 * kTicksPerSecond));
+            for (PlayerId p = 0; p < w.playerCount(); ++p) std::printf(" %s %d units %lld/s", s.startSites[p].c_str(), w.headcount(p), static_cast<long long>(w.player(p).incomePerSecond / kCredit));
+            std::printf("\n");
+            late = 0;
+        }
+        for (PlayerId p = 0; std::getenv("UNFAIR") == nullptr && p < w.playerCount(); ++p) std::printf("SEAT %s %d %d\n", s.startSites[p].c_str(), w.won(p), w.player(p).defeated);
+        std::printf("BRAWL %s after %.1f min, team %d, tick mean %.2f ms worst %.1f ms\n", w.over() ? "over" : "UNFINISHED", static_cast<double>(w.seconds()) / 60, w.over() && w.winner() != kNeutral ? w.player(w.winner()).team : -1, sum / ticks, worst);
+        return 0;
+    }
+    if (argc >= 2 && !std::strcmp(argv[1], "--starts")) {
+        for (const Site& site : gMap.sites) {
+            if (site.isProtected) continue;
+            Setup s;
+            s.startSites = {site.id, site.id == "riyadh" ? "tabuk" : "riyadh"};
+            World w(gData, gMap, s);
+            const Building* hq = find(w, 0, BuildingType::Hq);
+            if (!hq) { std::printf("%-10s no room for a headquarters\n", site.id.c_str()); continue; }
+            int near[3] = {};
+            float closest = 1e9f, yield = 0;
+            for (const Well& k : gMap.wells) {
+                if (gMap.region(MoveClass::Tracked, gMap.index(k.pos())) != gMap.region(MoveClass::Tracked, gMap.index(hq->pos + Vec2{0, 3}))) continue;
+                const float d = distance(k.pos(), hq->pos);
+                near[0] += d < 25; near[1] += d < 50; near[2] += d < 80;
+                closest = std::min(closest, d);
+                yield += k.yield / (12 + d);
+            }
+            int room = 0;
+            for (int y = -14; y <= 14; ++y) for (int x = -14; x <= 14; ++x) room += w.ground(BuildingType::Factory, hq->cx + x, hq->cy + y) == Result::Ok;
+            std::printf("%-10s tier %d, HQ %4.1f cells off, room %3d, nearest well %5.1f, wells within 25/50/80: %2d %2d %2d, worth %.2f, sea %d, oil %.2f trade\n", site.id.c_str(), site.tier, static_cast<double>(distance(hq->pos, site.pos)), room, static_cast<double>(closest), near[0], near[1], near[2], static_cast<double>(yield), site.sea, static_cast<double>(World::oilNear(gMap, site)));
+        }
         return 0;
     }
     if (argc >= 6 && !std::strcmp(argv[1], "--series")) {

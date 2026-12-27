@@ -55,10 +55,10 @@ void AiPlayer::observe(const World& w) {
             if (b.type == BuildingType::Hq) home_ = b.pos;
             else if (distance(b.pos, home_) > 40) outposts_[b.id] = {b.pos, static_cast<uint8_t>(b.type), w.now()};
         }
-        else if (w.sees(self_, b)) enemyBuildings_[b.id] = {b.pos, static_cast<uint8_t>(b.type), w.now()};
+        else if (!w.allied(self_, b.owner) && w.sees(self_, b)) enemyBuildings_[b.id] = {b.pos, static_cast<uint8_t>(b.type), w.now()};
     }
     for (const Unit& u : w.units())
-        if (u.alive && u.owner != self_ && w.sees(self_, u)) enemyUnits_[u.id] = {u.pos, static_cast<uint8_t>(u.type), w.now()};
+        if (u.alive && !w.allied(self_, u.owner) && w.sees(self_, u)) enemyUnits_[u.id] = {u.pos, static_cast<uint8_t>(u.type), w.now()};
 
     // Forget what is seen to be gone, and unit sightings older than 90 seconds.
     std::erase_if(enemyBuildings_, [&](const auto& e) { return e.second.seen != w.now() && w.vision(self_, e.second.pos) == 2; });
@@ -80,7 +80,18 @@ void AiPlayer::observe(const World& w) {
     std::erase_if(flank_, [&](EntityId id) { return !w.unit(id); });
     std::erase_if(resting_, [&](EntityId id) { const Unit* u = w.unit(id); return !u || u->hp > w.data()[u->type].hp * 0.9f; });
 
-    if (enemyHome_ < 0)
+    if (w.playerCount() > 2) {  // the nearest enemy still standing; the war goes on with the next one when it falls
+        PlayerId prey = kNeutral;
+        for (PlayerId p = 0; p < w.playerCount(); ++p) if (w.player(p).seat >= 0 && w.player(p).seat == enemyHome_) prey = p;
+        if (prey == kNeutral || w.player(prey).defeated) {
+            float nearest = 1e9f;
+            for (PlayerId p = 0; p < w.playerCount(); ++p) {
+                if (w.allied(self_, p) || w.player(p).defeated || w.player(p).seat < 0) continue;
+                const float d = distance(w.map().sites[static_cast<size_t>(w.player(p).seat)].pos, home_);
+                if (d < nearest) { nearest = d; enemyHome_ = w.player(p).seat; }
+            }
+        }
+    } else if (enemyHome_ < 0)
         for (size_t i = 0; i < w.siteStates().size(); ++i)
             if (w.siteStates()[i].owner != kNeutral && w.siteStates()[i].owner != self_ && (enemyHome_ < 0 || (w.siteStates()[i].seat && !w.siteStates()[static_cast<size_t>(enemyHome_)].seat))) enemyHome_ = static_cast<int>(i);
 
@@ -92,7 +103,7 @@ void AiPlayer::observe(const World& w) {
         Role r = Role::Army;
         // Fresh off a landing ship: this one is here for the city.
         for (size_t s = 0; s < w.map().sites.size() && r == Role::Army; ++s)
-            if (const Site& site = w.map().sites[s]; site.sea && w.siteStates()[s].owner != self_ && distance(u.pos, site.pos) < 14 && distance(u.pos, home_) > 20) { r = Role::Capture; captureGoal_[u.id] = static_cast<int>(s); }
+            if (const Site& site = w.map().sites[s]; site.sea && !w.allied(self_, w.siteStates()[s].owner) && distance(u.pos, site.pos) < 14 && distance(u.pos, home_) > 20) { r = Role::Capture; captureGoal_[u.id] = static_cast<int>(s); }
         if (r == Role::Capture) { roles_[u.id] = r; continue; }
         if (u.type == UnitType::Recon && scouts < 1) { r = Role::Scout; ++scouts; }
         else if ((u.type == UnitType::Rifle || u.type == UnitType::Recon) && capturers < wantCapture) { r = Role::Capture; ++capturers; }
@@ -361,7 +372,7 @@ void AiPlayer::capture(World& w) {
     std::vector<int> assigned(sites.size(), 0);
     for (auto it = captureGoal_.begin(); it != captureGoal_.end();) {
         const size_t s = static_cast<size_t>(it->second);
-        if (w.siteStates()[s].owner == self_) { it = captureGoal_.erase(it); continue; }
+        if (w.allied(self_, w.siteStates()[s].owner)) { it = captureGoal_.erase(it); continue; }
         ++assigned[s];
         ++it;
     }
@@ -371,7 +382,7 @@ void AiPlayer::capture(World& w) {
         int best = -1;
         float bestScore = 0;
         for (size_t s = 0; s < sites.size(); ++s) {
-            if (sites[s].isProtected || !w.open(sites[s].pos) || w.siteStates()[s].owner == self_ || assigned[s]) continue;
+            if (sites[s].isProtected || !w.open(sites[s].pos) || w.allied(self_, w.siteStates()[s].owner) || assigned[s]) continue;
             if (knownEnemyStrength(w, sites[s].pos, 12) > 150) continue;
             const float score = static_cast<float>(w.siteIncome(s)) / (20 + distance(u.pos, sites[s].pos));
             if (score > bestScore) { bestScore = score; best = static_cast<int>(s); }
@@ -468,7 +479,7 @@ void AiPlayer::scout(World& w) {
             const uint8_t v = w.vision(self_, site.pos);
             if (site.isProtected || v == 2 || !w.open(site.pos)) continue;
             const PlayerId o = w.siteStates()[s].owner;
-            const float score = (v == 0 ? 60.0f : 0.0f) + (o != kNeutral && o != self_ ? 80.0f : 0.0f) - distance(u->pos, site.pos) * 0.5f + rng_.unit() * 40;
+            const float score = (v == 0 ? 60.0f : 0.0f) + (w.foe(self_, o) ? 80.0f : 0.0f) - distance(u->pos, site.pos) * 0.5f + rng_.unit() * 40;
             if (score > bestScore) { bestScore = score; best = &site; }
         }
         if (best) order(w, {id}, CommandType::Move, best->pos);
@@ -519,7 +530,7 @@ bool AiPlayer::defend(World& w) {
     Known lost{};
     for (size_t s = 0; !threat && s < w.map().sites.size(); ++s) {
         const PlayerId o = w.siteStates()[s].owner;
-        if (o == self_ || o == kNeutral || distance(w.map().sites[s].pos, home_) > 14) continue;
+        if (!w.foe(self_, o) || distance(w.map().sites[s].pos, home_) > 14) continue;
         lost.pos = w.map().sites[s].pos;
         threat = &lost;  // a job for the reserve; the campaign goes on
     }
@@ -686,7 +697,7 @@ bool AiPlayer::pickTarget(const World& w, Vec2 from, Vec2& out, bool raid) const
     for (size_t i = 0; i < w.siteStates().size(); ++i) {
         const PlayerId o = w.siteStates()[i].owner;
         const Site& site = w.map().sites[i];
-        if (o == kNeutral || o == self_ || spared(site.pos) || !w.open(site.pos)) continue;
+        if (!w.foe(self_, o) || spared(site.pos) || !w.open(site.pos)) continue;
         const float s = static_cast<float>(w.siteIncome(i)) / kCredit * 4 - distance(site.pos, from) * 0.3f - knownEnemyStrength(w, site.pos, 14) * 0.01f;
         if (s > best) { best = s; out = site.pos; }
     }

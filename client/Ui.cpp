@@ -148,6 +148,33 @@ bool Ui::button(const std::string& name, const std::string& caption, Rectangle r
     presses += hit;
     return hit;
 }
+bool Ui::field(const std::string& name, Rectangle r, std::string& value, size_t letters, const std::string& hint) {
+    const bool hover = hot(name, r);
+    capture(r);
+    if (in_->pressed(Input::Left)) { if (hover) focus = name; else if (focus == name) focus.clear(); }
+    const bool here = focus == name;
+    const auto count = [&] { size_t n = 0; for (const char c : value) n += (c & 0xC0) != 0x80; return n; };
+    if (here) {
+        for (size_t i = 0; i < in_->typed.size();) {  // whole letters only
+            size_t n = 1;
+            while (i + n < in_->typed.size() && (in_->typed[i + n] & 0xC0) == 0x80) ++n;
+            if (static_cast<unsigned char>(in_->typed[i]) >= 0x20 && count() < letters) value.append(in_->typed, i, n);
+            i += n;
+        }
+        if (in_->erase && !value.empty()) { while (value.size() > 1 && (value.back() & 0xC0) == 0x80) value.pop_back(); value.pop_back(); }
+    }
+    box(r, {14, 18, 23, 255}, here ? theme::blue : hover ? theme::gold : theme::goldDim);
+    const float size = std::min(22.0f, r.height * 0.5f), y = r.y + (r.height - size) / 2 - size * 0.14f, mid = r.x + r.width / 2;
+    if (value.empty() && !here) label(hint, mid, y, size * 0.78f, theme::dim, Centre);
+    const float wide = label(value, mid, y, size, theme::text, Centre, true);
+    if (here && std::fmod(GetTime(), 1.0) < 0.55) {  // the cursor stands where the next letter will appear
+        const Rectangle p = px(r);
+        const bool leftward = !value.empty() && static_cast<unsigned char>(value[value.size() > 1 ? value.size() - 2 : 0]) >= 0xD8 && static_cast<unsigned char>(value[value.size() > 1 ? value.size() - 2 : 0]) <= 0xDB;
+        const float x = p.x + p.width / 2 + (leftward ? -1.0f : 1.0f) * (wide / 2 + 3) * s_;
+        DrawRectangleRec({x, p.y + p.height * 0.22f, std::max(1.0f, 2 * s_), p.height * 0.56f}, theme::blue);
+    }
+    return here && in_->keyPressed(KEY_ENTER);
+}
 bool Ui::slider(const std::string& name, const std::string& caption, Rectangle r, float& value) {
     const bool hover = hot(name, r);
     capture(r);

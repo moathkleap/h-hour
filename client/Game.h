@@ -13,16 +13,21 @@
 #include "Text.h"
 #include "Ui.h"
 #include "gc/Ai.h"
+#include "gc/View.h"
+#include "net/Client.h"
 
 class Game {
 public:
-    enum class Exit { None, Menu, Again, Next };  // Next: on to the campaign screen
+    enum class Exit { None, Menu, Again, Next };  // Next: on to the campaign screen; Again in a match online: back to the room
 
     Game(const gc::GameData& data, const gc::Map& map, Renderer& renderer, Ui& ui, Input& in, Audio& audio, Storage& files, const gc::Campaign& campaign);
     void start(gc::Difficulty d, uint64_t seed);
     void begin(const gc::MissionDef& m, gc::Difficulty d, uint64_t seed);
     const gc::MissionDef* mission() const { return world_->mission(); }
-    bool won() const { return world_->over() && world_->winner() == 0; }
+    bool won() const { return world_->won(me_); }
+    void join(net::Client& line);                   // a match on a server has begun, or is entered again
+    bool online() const { return line_ != nullptr; }
+    void idle();                                    // the window is minimised: the match goes on
     bool resume(const std::string& saved);  // false, and nothing changes, if the file is damaged
     Exit frame(float dt, float realDt);  // reads input, advances the battle and draws everything
 
@@ -30,10 +35,12 @@ public:
     void simulate(float seconds);  // scripts only: run the battle without drawing
     bool locate(const std::string& where, Vector2& out) const;
     void command(const std::string& verb, const std::vector<std::string>& args);
+    double metric(const std::string& name) const;
+    static bool compare(double have, const std::string& op, double want);
     int failures = 0;
 
 private:
-    static constexpr gc::PlayerId kMe = 0;
+    gc::PlayerId me_ = 0;
     struct Message { std::string text; Color color; float age; };
     struct Pulse { gc::Vec2 at; Color color; float age; };
 
@@ -90,6 +97,17 @@ private:
     Exit drawMissionEnd();
     int longTexts(const gc::Campaign& c);
 
+    // a match online (GameOnline.cpp)
+    void offline();                         // the next battle is fought on this computer
+    bool advance();                         // the next twentieth of a second, worked out here or told by the server
+    void follow(float dt);
+    void hearLine();
+    std::string who(gc::PlayerId p) const;
+    bool halted() const { return paused_ && !line_; }  // a match online waits for nobody
+    void drawPlayers();
+    Exit drawOnlineMenu();
+    Exit drawOnlineEnd();
+
     // queries
     bool groundAt(Vector2 m, gc::Vec2& out) const;
     gc::EntityId entityAt(Vector2 m, bool own, bool enemy) const;
@@ -108,9 +126,9 @@ private:
     std::string activity(const gc::Unit& u) const;                  // what it is doing, in words
     void watchSky();
     enum class WellState { Free, Mine, Theirs };
+    gc::PlayerId wellOwner(const gc::Well& w) const;                // nobody if it is free, as far as the player knows
     WellState wellState(const gc::Well& w) const;                   // as far as the player knows
     int siteCount(gc::PlayerId p) const;
-    double metric(const std::string& name) const;
     void say(const std::string& s, Color c);
     void fail(gc::Result r);
 
@@ -128,6 +146,14 @@ private:
     bool goalsOpen_ = true, newBest_ = false;
     std::unique_ptr<gc::World> world_;
     std::unique_ptr<gc::AiPlayer> ai_, pilot_;  // pilot_ plays the human side in test scripts only
+    net::Client* line_ = nullptr;                  // the connection, in a match online
+    std::unique_ptr<gc::ViewReader> reader_;
+    net::Opening opening_;
+    enum class Seat : uint8_t { Here, Away, Computer, Left };
+    std::array<Seat, gc::World::kMaxPlayers> seats_{};
+    bool starved_ = true, seen_ = false, giveUp_ = false, goingUp_ = false;  // nothing to show yet; the first view has come; asked to confirm
+    double retry_ = 0;
+    Rectangle playersBox_{};
     std::vector<gc::PlayerId> owners_;             // site owners before the last tick
     gc::Difficulty difficulty_ = gc::Difficulty::Normal;
 

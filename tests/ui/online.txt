@@ -1,0 +1,114 @@
+# Playing with others: a room on this computer, a friend and a computer in it, teams and cities, then the match itself.
+# arguments: --server-speed 12
+wait 5
+press online
+wait 3
+expect net:phase == 0
+press join                      # without an address nothing happens but a hint
+wait 3
+expect net:trouble == 1
+press name
+type Fahad
+key backspace
+type d
+wait 2
+shot OUT/online_door.png
+press host
+until net:phase == 5 10
+expect net:players == 1
+expect net:city:riyadh == 0
+press start                     # nobody to fight yet
+until net:trouble == 1 5
+guest Sami jeddah 0
+until net:players == 2 10
+until net:ready == 1 10
+until net:city:jeddah == 1 10
+press start                     # all on one team
+until net:trouble == 1 5
+press who:2                     # a computer
+until net:players == 3 10
+press city:tabuk                # its city: the new seat is chosen at once
+until net:city:tabuk == 2 10
+press who:3
+until net:players == 4 10
+press city:abha
+until net:city:abha == 3 10
+press team:3
+until net:team:3 == 4 5
+until net:players == 4 10
+press team:3 right
+until net:team:3 == 3 5
+wait 20
+press city:tabuk                # taken
+until net:trouble == 1 5
+wait 2
+shot OUT/online_room.png
+press start
+until net:phase == 6 10
+until players == 4 10
+until power >= 0 10
+expect online == 1
+expect me == 0
+press build:power
+expect placing == 1
+at hq 6 0
+wait 2
+expect placing == 0
+until done:power == 1 20
+press build:barracks
+at hq 6 5
+until done:barracks == 1 20
+press train:rifle
+press train:rifle
+until units >= 5 20
+expect allies >= 3
+press build:refinery
+at hq 12 -3
+wait 2
+expect placing == 0
+until done:refinery == 1 20
+shot OUT/online_base.png
+key f
+until selected >= 3 5
+at hq 0 9 right
+until moving >= 3 10
+key esc                         # the menu does not stop the match
+wait 3
+expect paused == 1
+wait 3
+shot OUT/online_menu.png
+wait 30
+press resume
+wait 2
+expect paused == 0
+cut                             # the connection breaks, and comes back by itself
+until net:phase == 6 10
+until power == 1 10
+until refinery == 1 10
+expect barracks == 1
+expect units >= 5
+press country
+wait 40
+shot OUT/online_map.png
+press country
+key esc
+wait 2
+press concede
+wait 2
+press concede
+until standing == 3 10
+wait 10
+shot OUT/online_fallen.png
+expect over == 0                # the friend fights on
+key esc
+wait 2
+press tomenu
+wait 2
+press tomenu
+wait 5
+expect net:phase == 0
+expect net:hosting == 0
+press online
+wait 3
+expect net:phase == 0
+quit

@@ -141,7 +141,7 @@ FlowField& PathCache::get(MoveClass c, int goal) {
         if (stale) e.used = 0;
         if (!replace || e.used < replace->used) replace = &e;
     }
-    if (entries_.size() < kMax && (!replace || replace->used != 0)) {
+    if (entries_.size() < max_ && (!replace || replace->used != 0)) {
         entries_.emplace_back();
         replace = &entries_.back();
     }

@@ -30,8 +30,11 @@ Matrix basis(Vector3 pos, Vector3 f, Vector3 u, float s) {
 }
 }  // namespace
 
+std::array<uint8_t, Renderer::kTones> Renderer::tones{0, 1, 2, 3, 4, 5, 6, 7};
+
 Color Renderer::teamColor(PlayerId p) {
-    return p == 0 ? Color{38, 150, 92, 255} : p == 1 ? Color{196, 48, 40, 255} : Color{206, 204, 196, 255};
+    constexpr Color all[kTones] = {{38, 150, 92, 255}, {196, 48, 40, 255}, {40, 104, 204, 255}, {222, 168, 34, 255}, {132, 66, 184, 255}, {34, 172, 184, 255}, {232, 106, 32, 255}, {222, 92, 156, 255}};
+    return p < kTones ? all[tones[p] % kTones] : Color{206, 204, 196, 255};
 }
 
 float CameraRig::pitch() const {
@@ -903,9 +906,10 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
         if (!t.tips.empty()) t.tips.erase(t.tips.begin());
         return t.tips.empty();
     });
+    const bool mirror = w.mirrored() != kNeutral;  // the server then remembers what this player has seen
     for (const Building& b : w.buildings())
-        if (b.alive && b.owner != me && w.sees(me, b)) remembered_[b.id] = {b.type, b.owner, b.pos, b.progress};
-    std::erase_if(remembered_, [&](const auto& r) { return !w.building(r.first) && w.vision(me, r.second.pos) == 2; });
+        if (b.alive && b.owner != me && (mirror || w.sees(me, b))) remembered_[b.id] = {b.type, b.owner, b.pos, b.progress};
+    std::erase_if(remembered_, [&](const auto& r) { return !w.building(r.first) && (mirror || w.vision(me, r.second.pos) == 2); });
 
     for (const Event& e : w.events()) {
         if (!all && w.vision(me, e.pos) != 2) continue;

@@ -8,7 +8,7 @@ namespace {
 int keyCode(const std::string& n) {
     static const std::map<std::string, int> named = {
         {"esc", KEY_ESCAPE}, {"enter", KEY_ENTER}, {"space", KEY_SPACE}, {"tab", KEY_TAB}, {"home", KEY_HOME}, {"shift", KEY_LEFT_SHIFT}, {"ctrl", KEY_LEFT_CONTROL},
-        {"left", KEY_LEFT}, {"right", KEY_RIGHT}, {"up", KEY_UP}, {"down", KEY_DOWN}, {"pageup", KEY_PAGE_UP}, {"pagedown", KEY_PAGE_DOWN}, {"plus", KEY_EQUAL}, {"minus", KEY_MINUS}};
+        {"left", KEY_LEFT}, {"right", KEY_RIGHT}, {"up", KEY_UP}, {"down", KEY_DOWN}, {"pageup", KEY_PAGE_UP}, {"pagedown", KEY_PAGE_DOWN}, {"plus", KEY_EQUAL}, {"minus", KEY_MINUS}, {"backspace", KEY_BACKSPACE}};
     if (const auto it = named.find(n); it != named.end()) return it->second;
     if (n.size() == 1 && n[0] >= 'a' && n[0] <= 'z') return KEY_A + (n[0] - 'a');
     if (n.size() == 1 && n[0] >= '0' && n[0] <= '9') return KEY_ZERO + (n[0] - '0');
@@ -40,7 +40,12 @@ void Input::poll() {
     for (int b = 0; b < 3; ++b) before_[b] = down_[b];
     const Vector2 old = mouse;
     wheel = 0;
+    typed.clear();
+    erase = false;
     if (!scripted_) {
+        for (int c = GetCharPressed(); c > 0; c = GetCharPressed()) { int n = 0; const char* s = CodepointToUTF8(c, &n); typed.append(s, static_cast<size_t>(n)); }
+        if (ctrl() && IsKeyPressed(KEY_V)) if (const char* s = GetClipboardText()) typed += s;
+        erase = IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE);
         mouse = GetMousePosition();
         wheel = GetMouseWheelMove();
         for (int b = 0; b < 3; ++b) down_[b] = IsMouseButtonDown(b);
@@ -53,6 +58,7 @@ void Input::poll() {
             steps_.pop_front();
             run(s);
         }
+        erase = keyPressed(KEY_BACKSPACE);
     }
     delta = {mouse.x - old.x, mouse.y - old.y};
 }
@@ -97,6 +103,16 @@ void Input::run(const Step& s) {
         then({{"~keyup", {}}});
     } else if (s.verb == "keydown") keys_.insert(keyCode(a[0]));
     else if (s.verb == "keyup") keys_.clear();
+    else if (s.verb == "type") for (const auto& w : a) typed += (typed.empty() ? "" : " ") + w;
+    else if (s.verb == "until") {  // in real time: what is waited for happens on a server
+        if (since_ < 0) since_ = GetTime();
+        const bool done = ready && a.size() >= 3 && ready(a);
+        const double most = static_cast<double>(num(a, 3, 20));
+        if (!done && GetTime() - since_ < most) { steps_.push_front(s); WaitTime(0.003); return; }
+        std::printf("%s until %s %s %s (%.1f s)\n", done ? "ok  " : "FAIL", a.empty() ? "?" : a[0].c_str(), a.size() > 1 ? a[1].c_str() : "?", a.size() > 2 ? a[2].c_str() : "?", GetTime() - since_);
+        failures += !done;
+        since_ = -1;
+    }
     else if (s.verb == "shot") screenshot = a.empty() ? "shot.png" : a[0];
     else if (s.verb == "quit") quit = true;
     else if (command) command(s.verb, a);

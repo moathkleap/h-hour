@@ -1,8 +1,8 @@
 ﻿ساعة الصفر (H-Hour)
 ===================
 
-لعبة استراتيجية لحظية على خريطة حقيقية للمملكة العربية السعودية، لاعب واحد ضد الحاسوب.
-هذه نسخة تجريبية من لعبة ما زالت قيد التطوير. لا يوجد فيها لعب جماعي.
+لعبة استراتيجية لحظية على خريطة حقيقية للمملكة العربية السعودية، ضد الحاسوب أو مع الأصدقاء عبر الشبكة.
+هذه نسخة تجريبية من لعبة ما زالت قيد التطوير.
 
 التشغيل
 1. فك ضغط الملف كاملًا في مجلد عادي، مثل سطح المكتب أو المستندات.
@@ -11,6 +11,11 @@
    نزّل اللعبة من صفحتها على GitHub فقط: https://github.com/moathkleap/h-hour/releases
 
 المتطلبات: ويندوز 10 أو 11 (64 بت)، وبطاقة رسوميات تدعم OpenGL 3.3.
+
+اللعب الجماعي
+من القائمة: لعب جماعي. أحدكم يفتح غرفة، والبقية يكتبون العنوان الذي تعرضه. إذا سأل ويندوز عن الشبكة فاسمح.
+على الشبكة نفسها يعمل هذا مباشرة. من بيوت مختلفة يلزم فتح المنفذ 7420 في جهاز التوجيه عند المضيف.
+النسخة يجب أن تكون واحدة عند الجميع. الاتصال غير مشفّر.
 
 أهم الأوامر
 زر يسار: تحديد. زر يمين: حركة أو هجوم. A ثم نقرة: هجوم متقدم. S: توقف. R: انسحاب للإصلاح.
@@ -24,8 +29,8 @@
 H-Hour
 ======
 
-A real-time strategy game on a real map of Saudi Arabia, one player against the computer.
-This is a test version of a game still in development. There is no multiplayer.
+A real-time strategy game on a real map of Saudi Arabia, against the computer or with friends over the network.
+This is a test version of a game still in development.
 
 How to play
 1. Extract the whole file into an ordinary folder, such as Desktop or Documents.
@@ -35,6 +40,11 @@ How to play
    Get the game only from its GitHub page: https://github.com/moathkleap/h-hour/releases
 
 Needs Windows 10 or 11 (64-bit) and graphics that support OpenGL 3.3.
+
+Playing together
+In the menu: Play together. One of you opens a room, the others type the address it shows. If Windows asks about the network, allow it.
+On the same network this works at once. From different homes the host has to open port 7420 on the router.
+Everyone needs the same version. The connection is not encrypted.
 
 Main controls
 Left button: select. Right button: move or attack. A, then click: attack-move. S: stop. R: retreat to repair.

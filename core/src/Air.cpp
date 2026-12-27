@@ -275,7 +275,7 @@ void World::updateAircraft(Unit& u) {
             if (!data_.harmsAir(d.weapon) || (tick_ + (u.id & 0xFF)) % 10 != 0) break;
             const Unit* raider = nullptr;
             for (const Unit& o : units_)
-                if (o.alive && o.owner != u.owner && o.aloft() && distance(o.pos, base->pos) < kScrambleRange && sees(u.owner, o) && (!raider || distance(o.pos, base->pos) < distance(raider->pos, base->pos))) raider = &o;
+                if (o.alive && !allied(o.owner, u.owner) && o.aloft() && distance(o.pos, base->pos) < kScrambleRange && sees(u.owner, o) && (!raider || distance(o.pos, base->pos) < distance(raider->pos, base->pos))) raider = &o;
             if (!raider) break;
             u.order = {OrderType::Attack, raider->pos, raider->pos, raider->id, 0};
         }

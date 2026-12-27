@@ -15,6 +15,9 @@ struct Progress {
 
 struct Settings { bool arabic = true, shadows = true; float effects = 0.8f, music = 0.5f; };
 
+// For playing online: the name others see, the last server, and the way back into a match after a crash.
+struct Online { std::string name, address, code, token; };
+
 class Storage {
 public:
     void use(const std::string& dir) { dir_ = dir; }
@@ -28,6 +31,8 @@ public:
     void keep(const Settings& s) const;
     Progress progress() const;
     void keep(const Progress& p) const;
+    Online online() const;
+    void keep(const Online& o) const;
 
 private:
     bool write(const std::string& name, const std::string& bytes) const;

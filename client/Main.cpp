@@ -8,6 +8,7 @@
 #include <memory>
 #include "Campaign.h"
 #include "Game.h"
+#include "Lobby.h"
 #include "Synth.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -32,7 +33,7 @@ constexpr const char* kTitle = "H-Hour | ساعة الصفر";
 struct Menu {
     gc::Difficulty difficulty = gc::Difficulty::Normal;
     float turn = 0;
-    enum class Choice { None, Campaign, Start, Continue, Quit };
+    enum class Choice { None, Campaign, Online, Start, Continue, Quit };
     std::string trouble;  // why the last attempt to continue failed
 
     Choice draw(Ui& ui, Input& in, const std::string& saved, int stars, int most) {
@@ -46,9 +47,11 @@ struct Menu {
         bool turned = false;  // the language changes after everything is drawn: halfway, "quit" would move under the mouse
         const float gone = saved.empty() ? 60.0f : 0;  // no row for a battle that is not there
         ui.panel({cx - 300, 206, 600, 596 - gone});
-        if (ui.button("campaign", pick("الحملة: ثماني مهام", "Campaign: eight missions"), {cx - 258, 226, 516, 56}, 27, true) || in.keyPressed(KEY_ENTER)) c = Choice::Campaign;
-        ui.star(cx - 24 - ui.width(std::to_string(most), 16, true), 303, 9, stars > 0);
-        ui.label(std::to_string(stars) + " / " + std::to_string(most), cx, 290, 16, theme::dim, Ui::Centre, true);
+        if (ui.button("campaign", pick("الحملة: ثماني مهام", "Eight missions"), {cx - 258, 226, 252, 56}, 22, true) || in.keyPressed(KEY_ENTER)) c = Choice::Campaign;
+        if (ui.button("online", pick("لعب جماعي", "Play together"), {cx + 6, 226, 252, 56}, 22, true)) c = Choice::Online;
+        ui.star(cx - 132 - 24 - ui.width(std::to_string(most), 16, true), 303, 9, stars > 0);
+        ui.label(std::to_string(stars) + " / " + std::to_string(most), cx - 132, 290, 16, theme::dim, Ui::Centre, true);
+        ui.label(pick("مع أصدقائك عبر الشبكة", "With friends, over the network"), cx + 132, 290, 15, theme::dim, Ui::Centre);
 
         ui.label(pick("معركة حرة: المملكة العربية السعودية", "Skirmish: Saudi Arabia"), cx, 326, 22, theme::gold, Ui::Centre, true);
         const std::string lines[] = {pick("قاعدتك قرب الرياض، والخصم قوة خيالية قرب تبوك", "Your base is near Riyadh. A fictional force holds Tabuk"),
@@ -72,7 +75,7 @@ struct Menu {
         if (!trouble.empty()) ui.label(trouble, cx, 814, 18, theme::red, Ui::Centre, true);
         if (ui.button("language", pick("English", "العربية"), {cx - 258, 696 - gone, 252, 40}, 18)) turned = true;
         if (ui.button("quit", pick("خروج", "Quit"), {cx + 6, 696 - gone, 252, 40}, 18)) c = Choice::Quit;
-        ui.label(pick("نموذج تقني، المرحلة الثانية: لاعب واحد ضد الحاسوب", "Technical prototype, phase 2: single player against the computer"), cx, 758 - gone, 15, theme::dim, Ui::Centre);
+        ui.label(pick("نموذج تقني، المرحلة الثالثة: ضد الحاسوب أو مع الأصدقاء", "Technical prototype, phase 3: against the computer or with friends"), cx, 758 - gone, 15, theme::dim, Ui::Centre);
         ui.label("Natural Earth · SRTM / GMTED2010 (USGS) · ETOPO1 (NOAA)", cx, 866, 14, theme::dim, Ui::Centre);
         if (turned) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui.rtl = text::lang == text::Lang::Ar; }
         return c;
@@ -113,10 +116,12 @@ int main(int argc, char** argv) {
     if (argc == 3 && !std::strcmp(argv[1], "--sounds")) return exportSounds(argv[2]);
     std::string script, saves, tape;
     int width = 0, height = 0;
+    float serverSpeed = 1;
     for (int i = 1; i + 1 < argc; ++i) {
         if (!std::strcmp(argv[i], "--script")) script = argv[i + 1];
         if (!std::strcmp(argv[i], "--saves")) saves = argv[i + 1];
         if (!std::strcmp(argv[i], "--tape")) tape = argv[i + 1];
+        if (!std::strcmp(argv[i], "--server-speed")) serverSpeed = std::clamp(static_cast<float>(std::atof(argv[i + 1])), 1.0f, 60.0f);  // scripts only
         if (!std::strcmp(argv[i], "--size")) std::sscanf(argv[i + 1], "%dx%d", &width, &height);
         if (!std::strcmp(argv[i], "--lang") && !std::strcmp(argv[i + 1], "en")) text::lang = text::Lang::En;
     }
@@ -183,11 +188,21 @@ int main(int argc, char** argv) {
     Game game(*data, *map, renderer, ui, in, audio, files, campaign);
     Menu menu;
     CampaignScreen screen(campaign, *map);
-    bool playing = false, choosing = false;  // a battle, or the campaign screen; otherwise the main menu
+    Lobby lobby(*data, *map, files, net::dataHash({units, buildings, damage, cells, sites, oil}), in.scripted(), serverSpeed);
+    bool playing = false, choosing = false, online = false;  // a battle, the campaign screen, or the rooms online; otherwise the main menu
     int stars = files.progress().total();
     uint64_t seed = in.scripted() ? 7 : static_cast<uint64_t>(std::time(nullptr));
     in.locate = [&](const std::string& where, Vector2& out) { return playing && game.locate(where, out); };
     in.command = [&](const std::string& verb, const std::vector<std::string>& args) {
+        if (verb == "guest" && args.size() == 3) return lobby.guest(args[0], args[1], static_cast<uint8_t>(std::atoi(args[2].c_str())));  // guest <name> <city> <team number from 0>
+        if (verb == "cut") return lobby.line.reconnect();  // the connection breaks
+        if (verb == "expect" && args.size() == 3 && args[0].rfind("net:", 0) == 0) {
+            const double have = lobby.metric(args[0]);
+            const bool ok = Game::compare(have, args[1], std::atof(args[2].c_str()));
+            std::printf("%s expect %s %s %s (is %.2f)\n", ok ? "ok  " : "FAIL", args[0].c_str(), args[1].c_str(), args[2].c_str(), have);
+            in.failures += !ok;
+            return;
+        }
         if (verb != "mission") return game.command(verb, args);  // mission <id> [level]: straight into it, for scripts that test something else than the campaign screen
         const gc::MissionDef* m = args.empty() ? nullptr : campaign.find(args[0]);
         if (!m) { std::printf("SCRIPT: no such mission\n"); ++in.failures; return; }
@@ -195,6 +210,8 @@ int main(int argc, char** argv) {
         playing = true;
         choosing = false;
     };
+
+    in.ready = [&](const std::vector<std::string>& a) { return Game::compare(a[0].rfind("net:", 0) == 0 ? lobby.metric(a[0]) : game.metric(a[0]), a[1], std::atof(a[2].c_str())); };
 
     gc::Setup idle;
     idle.startSites = {"riyadh", "tabuk"};
@@ -207,12 +224,23 @@ int main(int argc, char** argv) {
         if (in.keyPressed(KEY_F11)) ToggleBorderlessWindowed();
         BeginDrawing();
         ClearBackground({9, 13, 19, 255});
-        if (IsWindowMinimized()) { EndDrawing(); continue; }
+        if (online) {
+            lobby.update();
+            if (lobby.line.opening) { game.join(lobby.line); playing = true; }
+            const net::Client::Phase now = lobby.line.phase();
+            if (playing && (now == net::Client::Phase::Room || now == net::Client::Phase::Idle)) {  // the room is open again, or the match is gone
+                playing = false;
+                Renderer::tones = {0, 1, 2, 3, 4, 5, 6, 7};
+                renderer.reset(backdrop);
+            }
+        }
+        if (IsWindowMinimized()) { if (online && playing) game.idle(); EndDrawing(); continue; }
         if (playing) {
             ui.begin(in);
             const Game::Exit e = game.frame(dt, GetFrameTime());
             const gc::MissionDef* m = game.mission();
             if (e == Game::Exit::Again) m ? game.begin(*m, game.difficulty(), ++seed) : game.start(game.difficulty(), ++seed);
+            if (e == Game::Exit::Menu && online) { lobby.leave(); online = false; }
             if (e == Game::Exit::Menu || e == Game::Exit::Next) {
                 const Progress now = files.progress();
                 playing = false;
@@ -233,7 +261,8 @@ int main(int argc, char** argv) {
             const int pressed = ui.presses;
             const text::Lang spoken = text::lang;
             const CampaignScreen::Choice m = choosing ? screen.draw(ui, in, renderer.mapTexture(), menu.turn) : CampaignScreen::Choice::None;
-            const Menu::Choice c = choosing ? Menu::Choice::None : menu.draw(ui, in, files.when(), stars, screen.most());
+            const Lobby::Choice l = online ? lobby.draw(ui, in, renderer.mapTexture(), menu.turn) : Lobby::Choice::None;
+            const Menu::Choice c = choosing || online ? Menu::Choice::None : menu.draw(ui, in, files.when(), stars, screen.most());
             if (ui.presses != pressed) audio.play(synth::Cue::Click);
             audio.update({}, dt);
             if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music});
@@ -243,6 +272,8 @@ int main(int argc, char** argv) {
             }
             if (c == Menu::Choice::Start) { game.start(menu.difficulty, ++seed); playing = true; }
             if (c == Menu::Choice::Quit) break;
+            if (c == Menu::Choice::Online) { lobby.open(); online = true; }
+            if (l == Lobby::Choice::Back) { lobby.leave(); online = false; }
             if (c == Menu::Choice::Campaign) { screen.level = menu.difficulty; screen.open(files.progress()); choosing = true; }
             if (m == CampaignScreen::Choice::Start) { game.begin(screen.chosen(), screen.level, ++seed); playing = true; }
             if (m == CampaignScreen::Choice::Back) choosing = false;
@@ -257,6 +288,7 @@ int main(int argc, char** argv) {
         EndDrawing();
     }
     if (in.scripted() && in.left()) { std::printf("SCRIPT: the game closed with %d steps still to do\n", static_cast<int>(in.left())); ++in.failures; }
+    lobby.leave();
     const int failures = in.failures + game.failures;
     if (in.scripted()) std::printf("SCRIPT finished, %d failures\n", failures);
     std::fflush(stdout);

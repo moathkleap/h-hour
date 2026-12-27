@@ -43,8 +43,8 @@ if ($Ui) {
     $jobs = foreach ($s in $scripts) {
         $copy = "$Shots\$($s.BaseName).script"
         (Get-Content -Raw $s.FullName).Replace('OUT/', "$Shots\".Replace('\', '/')) | Set-Content -Encoding ASCII $copy
-        Remove-Item "$copy.saves\*.gcsave", "$copy.saves\settings.txt", "$copy.saves\campaign.txt" -ErrorAction SilentlyContinue   # each run starts without saved battles
-        @{ name = $s.BaseName; arguments = "--size $Size --script `"$copy`""; timed = [bool](Select-String -Quiet '^expect ms' $s.FullName) }
+        Remove-Item "$copy.saves\*.gcsave", "$copy.saves\settings.txt", "$copy.saves\campaign.txt", "$copy.saves\online.txt" -ErrorAction SilentlyContinue   # each run starts without saved battles
+        @{ name = $s.BaseName; arguments = "--size $Size --script `"$copy`" $((Select-String '^# arguments: (.+)' $s.FullName).Matches.ForEach({ $_.Groups[1].Value }))"; timed = [bool](Select-String -Quiet '^expect ms' $s.FullName) }
     }
     # every running game needs up to 900 MB, so a PC that is short of memory runs fewer of them at once
     $free = (Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1KB
