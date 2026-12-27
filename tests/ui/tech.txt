@@ -1,0 +1,63 @@
+# Factory, research centre, technology 2, then speed, pause, language and camera.
+wait 3
+press start
+wait 3
+press build:power
+at hq 6 0
+sim 14
+press build:barracks
+at hq 6 5
+sim 16
+press build:factory
+at hq 11 3
+wait 1
+sim 27
+expect factory == 1
+sim 50
+press build:power
+at hq 16 3
+sim 14
+expect power == 2
+press build:research
+at hq 11 -3
+sim 45
+expect research == 1
+sim 80
+press research
+wait 2
+sim 50
+expect tech == 2
+press train:mbt
+wait 1
+sim 25
+expect mbt == 1
+wait 200
+shot OUT/tech1_base.png
+wait 1
+press speed
+wait 1
+expect speed == 2
+press menu
+wait 2
+expect paused == 1
+shot OUT/tech2_pause.png
+wait 1
+press language
+wait 2
+expect arabic == 0
+press resume
+wait 2
+expect paused == 0
+shot OUT/tech3_english.png
+wait 1
+hold q 20
+expect yaw < -0.2
+key home
+wait 1
+expect yaw == 0
+wheel 3
+wait 40
+expect distance < 25
+hold right 20
+print ms money units seconds camx
+quit

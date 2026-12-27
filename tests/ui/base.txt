@@ -1,0 +1,66 @@
+# Builds, trains, cancels, sets a rally point, repairs nothing, sells: all through the interface.
+wait 3
+expect arabic == 1
+press start
+wait 3
+expect money == 5000
+expect units == 3
+press build:power
+expect placing == 1
+point hq 6 0
+wait 2
+shot OUT/base1_place.png
+wait 1
+at hq 6 0
+wait 2
+expect placing == 0
+expect money < 4600
+sim 14
+expect power == 1
+press build:barracks
+at hq 6 5 right
+expect placing == 0
+press build:barracks
+at hq 6 5
+wait 2
+sim 16
+expect barracks == 1
+press train:rifle
+press train:rifle
+press train:antitank
+expect queue == 3
+press train:rifle right
+wait 1
+expect queue == 2
+point train:antitank
+wait 2
+shot OUT/base2_train.png
+sim 20
+expect units == 5
+expect queue == 0
+at own barracks
+wait 1
+expect selected == 1
+at hq 0 9 right
+wait 1
+expect rally == 1
+shot OUT/base3_barracks.png
+wait 1
+# a building off the edge of the build range is refused
+press build:power
+at hq 30 0
+wait 1
+expect placing == 1
+key esc
+wait 1
+expect placing == 0
+# selling needs a second click
+at own power
+wait 1
+press sell
+wait 1
+expect power == 1
+press sell
+wait 2
+expect power == 0
+quit

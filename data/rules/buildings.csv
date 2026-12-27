@@ -1,0 +1,15 @@
+id,name_en,name_ar,w,h,buildable,cost,build_time,hp,power,sight,income,requires,range,min_range,damage,reload,splash,proj_speed,warhead,turret_rate,pump,store,pads,coast,sonar
+hq,Headquarters,مقر القيادة,4,4,0,0,0,4000,50,14,12,,0,0,0,0,0,0,,0,0,0,0,0,0
+power,Power Station,محطة طاقة,2,2,1,500,12,700,60,6,0,,0,0,0,0,0,0,,0,0,0,0,0,0
+barracks,Barracks,ثكنة,3,2,1,500,14,900,-15,8,0,power,0,0,0,0,0,0,,0,0,0,0,0,0
+factory,Tank Factory,مصنع المدرعات,4,3,1,1500,25,1400,-30,8,0,power,0,0,0,0,0,0,,0,0,0,0,0,0
+logistics,Logistics Center,مركز لوجستي,3,3,1,900,18,800,-10,7,5,power,0,0,0,0,0,0,,0,0,0,0,0,0
+radar,Radar Station,محطة رادار,2,2,1,800,16,600,-25,26,0,power,0,0,0,0,0,0,,0,0,0,0,0,0
+research,Research Center,مركز الأبحاث,3,3,1,1800,28,900,-35,7,0,factory,0,0,0,0,0,0,,0,0,0,0,0,0
+repair,Repair Center,مركز الإصلاح,3,3,1,1000,18,900,-20,7,0,factory,0,0,0,0,0,0,,0,0,0,0,0,0
+turret,Defense Turret,برج دفاعي,2,2,1,700,14,850,-10,11,0,barracks,8,0,70,2,0.4,34,cannon,2.5,0,0,0,0,0
+oilpump,Oil Pumping Station,محطة سحب النفط,2,2,1,600,12,650,-10,7,0,power,0,0,0,0,0,0,,0,12,800,0,0,0
+refinery,Oil Refinery,مصفاة النفط,4,3,1,1400,20,1200,-25,7,0,power,0,0,0,0,0,0,,0,0,0,0,0,0
+airbase,Air Base,قاعدة جوية,6,4,1,2000,30,1600,-30,9,0,radar,0,0,0,0,0,0,,0,0,0,4,0,0
+sam,Air Defense Missiles,صواريخ دفاع جوي,2,2,1,1000,16,700,-20,14,0,radar,13,0,125,2.2,0,22,antiair,3,0,0,0,0,0
+shipyard,Naval Shipyard,حوض بناء السفن,4,4,1,1800,26,1500,-30,10,0,factory,0,0,0,0,0,0,,0,0,0,0,1,9

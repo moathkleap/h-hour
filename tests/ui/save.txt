@@ -1,0 +1,70 @@
+# Saving, loading, the volume sliders, and going on from the main menu.
+wait 3
+press start
+wait 3
+press build:power
+at hq 6 0
+sim 14
+expect power == 1
+look riyadh 28
+wait 2
+key f5
+wait 2
+expect sound:built == 1
+# What happens after the save is undone by loading it.
+look hq 34
+wait 2
+press build:barracks
+at hq 6 5
+wait 1
+sim 16
+expect barracks == 1
+expect seconds > 29
+press menu
+wait 2
+expect paused == 1
+shot OUT/save1_pause.png
+wait 1
+press load
+wait 3
+expect paused == 0
+expect barracks == 0
+expect power == 1
+expect seconds < 16
+expect distance == 28
+# The volume sliders: a click in the middle sets one half.
+press menu
+wait 2
+expect effects == 0.8
+press effects
+wait 2
+expect effects < 0.7
+press language
+wait 2
+shot OUT/save2_pause_english.png
+wait 1
+press language
+wait 2
+# Leaving to the menu saves by itself, and the menu offers to go on from there.
+press resume
+wait 2
+press build:barracks
+look hq 34
+wait 2
+at hq 6 5
+wait 1
+sim 16
+expect barracks == 1
+press menu
+wait 2
+press tomenu
+wait 3
+shot OUT/save3_menu.png
+wait 1
+press continue
+wait 3
+expect barracks == 1
+expect over == 0
+shot OUT/save4_continued.png
+wait 1
+quit

@@ -1,0 +1,94 @@
+# Missions without a base, a defeat, and trying again. In English.
+wait 2
+press language
+wait 2
+expect arabic == 0
+mission convoy
+wait 3
+expect mission == 2
+expect tanker == 6
+# The troops stand where the buildings would be; a click selects all of a kind.
+press force:tanker
+wait 2
+expect selected == 6
+shot OUT/mission1_convoy.png
+wait 1
+# The tankers alone run into the ambush: the mission is lost.
+at map riyadh right
+wait 2
+expect moving == 6
+sim 100
+press force:tanker
+wait 1
+at map hail right
+wait 1
+sim 200
+wait 3
+expect over == 1
+expect won == 0
+expect ending == 4
+expect goal:alive == 3
+expect stars == 0
+expect progress == 0
+shot OUT/mission2_lost.png
+wait 1
+press again
+wait 3
+expect over == 0
+expect mission == 2
+expect tanker == 6
+expect seconds < 1
+# The whole column with the armour in front gets through to Riyadh.
+key f
+wait 2
+expect selected == 8
+print camx camy
+key a
+at map riyadh
+wait 2
+# A, then a click on the small map: an order, and the view stays where it is.
+expect attacking == 8
+expect camx < 239
+expect camy > 240
+sim 55
+press force:tanker
+wait 1
+at map riyadh right
+wait 1
+sim 60
+wait 2
+expect goal:first == 2
+expect goal:half == 1
+expect rewards == 600
+shot OUT/mission3_riyadh.png
+wait 1
+# The landing: the troops on board are listed too, and select the ships that carry them.
+mission landing
+wait 3
+sim 4
+press aboard:mbt
+wait 2
+expect selected == 2
+shot OUT/mission4_landing.png
+wait 1
+# The view that opens a mission flies from the objective to the troops and can be skipped.
+opening
+wait 2
+expect gliding == 1
+wait 130
+shot OUT/mission5_opening.png
+wait 1
+drag 600 450 600 450
+wait 2
+expect gliding == 0
+expect distance == 34
+opening
+wait 340
+expect gliding == 0
+# Frame time with everything of a mission on screen.
+mission storm
+wait 3
+sim 30
+wait 90
+expect ms < 33
+quit

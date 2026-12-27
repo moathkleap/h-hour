@@ -1,0 +1,128 @@
+# Oil: a refinery with its free extractor and tanker, the extractor at work, a well claimed by a unit, a pumping station, income, haul orders.
+wait 3
+press start
+wait 3
+press build:power
+at hq 6 0
+sim 14
+press build:refinery
+expect placing == 1
+at hq 6 5
+wait 2
+expect placing == 0
+sim 24
+expect refinery == 1
+expect tanker == 1
+expect extractor == 1
+expect hauling == 2
+shot OUT/oil1_refinery.png
+wait 1
+# The extractor drives to the nearest well by itself, pumps, and its oil is sold without a pumping station.
+sim 10
+expect pumping == 1
+expect oilpump == 0
+at unit extractor
+wait 2
+look unit extractor 11
+wait 8
+at unit extractor
+wait 2
+expect selected == 1
+wait 40
+shot OUT/oil6_extractor.png
+wait 1
+sim 40
+expect oilsold >= 1000
+# Without a unit nearby the well is refused.
+look 257 205 40
+wait 2
+press build:oilpump
+at well hawtah
+wait 2
+expect placing == 1
+expect oilpump == 0
+shot OUT/oil2_needs_unit.png
+wait 1
+key esc
+wait 1
+expect placing == 0
+look hq 30
+wait 2
+at unit recon
+wait 1
+expect selected == 1
+look khurais 40
+wait 2
+at well khurais right
+sim 40
+press build:power
+look hq 34
+wait 2
+at hq 11 -3
+wait 1
+sim 14
+expect power == 2
+look khurais 30
+wait 2
+press build:oilpump
+at well khurais
+wait 2
+expect placing == 0
+sim 14
+expect oilpump == 1
+sim 70
+expect oilsold >= 2000
+expect oil > 12
+expect hauling == 2
+wait 30
+at own oilpump
+wait 2
+expect selected == 1
+shot OUT/oil3_pump.png
+wait 1
+# The tanker obeys a move order, then a right click on the pump puts it back to work.
+look khurais 60
+wait 2
+sim 1
+at unit tanker
+wait 2
+expect selected == 1
+at cell 280 172 right
+wait 2
+expect hauling == 1
+shot OUT/oil4_tanker.png
+wait 1
+at own oilpump right
+wait 2
+expect hauling == 2
+press stop
+wait 1
+expect hauling == 1
+press haul
+wait 1
+expect hauling == 2
+# The extractor is sent to another well with a right click, and not to one that has a station.
+look unit extractor 40
+wait 2
+at unit extractor
+wait 2
+expect selected == 1
+press stop
+wait 1
+expect hauling == 1
+at own oilpump right
+wait 2
+expect hauling == 1
+look 257 205 30
+wait 2
+at well hawtah right
+wait 2
+expect hauling == 2
+expect sentto:hawtah == 1
+shot OUT/oil7_sent.png
+wait 1
+key tab
+wait 60
+shot OUT/oil5_country.png
+wait 1
+quit

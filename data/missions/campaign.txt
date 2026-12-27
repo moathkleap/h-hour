@@ -1,0 +1,284 @@
+# The campaign, in the order it is played. Read at start-up; nothing needs to be rebuilt after a change.
+# Cities and oil fields are real places on the map. The enemy, the Crimson Force, is invented.
+#
+#   mission <id>                        starts a mission; the lines below belong to it
+#   me|foe base <city> funds <n> tech <1|2>     with a headquarters;  "camp" instead: troops only
+#   commander easy|normal|hard          how well the enemy's headquarters plays at the middle level
+#   limit / par <seconds>               time allowed / time that earns the third star
+#   theatre <x y x y>                  corner to corner; outside it no city can be taken and nothing built
+#   holds me|foe <city>...              cities held at the start
+#   building <who> <place> [tag=x] <type>...     each on the nearest ground that fits
+#   unit <who> <place> [tag=x] [load=type:n+type:n] <type:n>...     enemy troops guard their place
+#   goal <id> [bonus] [after <goal>] [reward <n>] <kind> ... : Arabic | English
+#   cue [after <goal>] <seconds> [every <n>] [grow <share>] [until <goal>] say|warn <text>  or  wave <who> <from> <to> <type:n>...
+#   place: a city, a field or x,y, and an offset after a colon (hail:4,-2)
+# Enemy forces are 0.65 / 1 / 1.25 times as large at the easy / normal / hard level, and the
+# player starts with half as much money again at the easy one.
+
+mission black_gold
+name الذهب الأسود | Black Gold
+place الهفوف وحقل الغوار | Hofuf and the Ghawar field
+pin hofuf
+theatre 262 140 360 235
+brief اقتصاد الحرب يبدأ من هنا: حقل الغوار، أكبر حقول النفط في العالم. | The war economy starts here: Ghawar, the largest oil field in the world.
+brief شغّل الآبار، وبِع أول شحنات النفط، ثم أزل معسكر المغيرين جنوب الحقل. | Open the wells, sell the first oil, then clear the raiders' camp south of the field.
+me base hofuf funds 4000
+foe camp funds 30000
+par 780
+forbid airbase helicopter fighter bomber sam antiair shipyard patrolboat frigate destroyer submarine landingship research radar tech mbt artillery repair
+building foe 300,204 tag=camp barracks power turret
+unit foe 300,206 rifle:5 ifv:2
+goal power build power 1 : ابنِ محطة طاقة قرب المقر | Build a power station near headquarters
+goal wells after power reward 400 build oilpump 2 : ضع محطتي سحب على آبار النفط | Put two pumping stations on oil wells
+goal refinery after power reward 400 build refinery 1 : ابنِ مصفاة، ومعها آلة سحب وصهريج | Build a refinery; an oil extractor and a tanker come with it
+goal sales after refinery reward 800 sell 2500 : بِع نفطًا بقيمة 2,500 MC | Sell oil worth 2,500 MC
+goal camp after sales reward 1000 destroy camp : دمّر معسكر المغيرين جنوب الغوار | Destroy the raiders' camp south of Ghawar
+goal kharj bonus reward 600 take kharj : سيطر على الخرج | Take Al Kharj
+cue 3 say القيادة: ابدأ بالكهرباء، فكل مبنى يحتاج إليها | Command: start with power, every building needs it
+cue after power 2 say القيادة: الآبار معلّمة على الأرض بقطرات. أرسل وحدة إلى البئر ثم ابنِ عليها | Command: wells are marked with drops. Send a unit to a well, then build on it
+cue after refinery 3 say القيادة: آلة السحب خرجت إلى بئر حرة وتبيع نفطها وحدها. احمها من المغيرين | Command: the extractor is off to a free well and sells its oil by itself. Guard it
+cue after refinery 25 warn الاستطلاع: مغيرون يتحركون من الجنوب نحو الحقل. جهّز ثكنة | Scouts: raiders are moving on the field from the south. Get a barracks ready
+cue after refinery 60 every 100 grow 0.2 until camp wave foe 300,200 hofuf:-4,4 rifle:3 recon:1
+cue after sales 2 say القيادة: عثرنا على معسكرهم. اجمع قوة من المشاة والمدرعات واقضِ عليه | Command: we have found their camp. Gather infantry and armour and finish it
+
+mission convoy
+name قافلة الشمال | The Northern Convoy
+place من السليل إلى حائل | From As Sulayyil to Ha'il
+pin quwayiyah
+theatre 135 95 300 290
+brief حائل محاصرة ومخزون وقودها ينفد. ستة صهاريج محمّلة تنتظر في السليل. | Ha'il is cut off and running out of fuel. Six loaded tankers are waiting in As Sulayyil.
+brief رافقها شمالًا عبر الرياض وبريدة. القوة القرمزية نصبت كمائن على الطريق، فأرسل الاستطلاع والمدرعات أمامها. | Escort them north through Riyadh and Buraydah. The Crimson Force has laid ambushes on the road: send scouts and armour ahead.
+me camp funds 4000 tech 2
+foe camp funds 40000
+limit 1200
+par 540
+holds me sulayyil riyadh buraydah hail
+building me riyadh:-10,6 power repair turret
+building me buraydah:8,5 power repair turret
+unit me sulayyil:2,4 tag=convoy tanker:6
+unit me sulayyil:3,-5 recon:2 ifv:4 mbt:2
+building foe 178,121 tag=block power turret turret
+unit foe 238,243 ifv:2 rifle:4
+unit foe 247,212 antitank:3 ifv:1 recon:2
+unit foe 238,161 mbt:1 ifv:2 rifle:4
+unit foe 227,155 antitank:4 recon:2
+unit foe 185,127 ifv:3 antitank:2
+unit foe 176,118 mbt:2 rifle:4 artillery:1
+goal first reward 600 reach riyadh 10 convoy 4 : أوصل أربعة صهاريج على الأقل إلى الرياض | Bring at least four tankers to Riyadh
+goal half after first reward 800 reach buraydah 9 convoy 4 : تابع إلى بريدة | Go on to Buraydah
+goal arrive after half reach hail 8 convoy 4 : اكسر الحصار وأوصل أربعة صهاريج إلى حائل | Break the siege and bring four tankers to Ha'il
+goal alive keep convoy 4 : لا تخسر أكثر من صهريجين | Lose no more than two tankers
+goal whole bonus keep convoy 6 : أوصل الصهاريج الستة سالمة | All six tankers survive
+goal block bonus reward 600 destroy block : دمّر نقطة التفتيش المعادية قبل حائل | Destroy the enemy roadblock before Ha'il
+cue 3 say القيادة: تقدم بالمدرعات أولًا بهجوم متقدم A، وأبقِ الصهاريج خلفها حتى يخلو الطريق | Command: send the armour first with an attack-move (A), and keep the tankers back until the road is clear
+cue 14 warn الاستطلاع: كمين على الطريق شمال السليل | Scouts: an ambush on the road north of As Sulayyil
+cue after first 2 say الرياض: مركز الإصلاح غرب المدينة يعمل. أصلح مدرعاتك قبل أن تتابع | Riyadh: the repair centre west of the city is running. Repair your armour before you go on
+cue after first 4 wave me riyadh:9,-3 riyadh:-3,-7 ifv:2 mbt:1 antiair:1
+cue after first 40 every 150 until half wave foe 238,225 riyadh:0,7 recon:2 ifv:2
+cue after half 2 say بريدة: أهلًا بكم. معنا قوة تنضم إليكم | Buraydah: welcome. We have troops to join you
+cue after half 4 wave me buraydah:10,-4 buraydah:-6,-6 mbt:2 ifv:2 artillery:1
+cue after half 8 warn الاستطلاع: نقطة تفتيش بأبراج مدافع قبل حائل. محطة الطاقة تغذيها | Scouts: a roadblock with gun turrets before Ha'il. A power station feeds them
+cue after half 80 every 130 until arrive wave foe 160,140 buraydah ifv:2 recon:2
+
+mission shield
+name درع الشرقية | Shield of the East
+place الدمام | Dammam
+pin dammam
+theatre 255 80 350 185
+brief الهجوم الرئيسي يتجه إلى الدمام وموانئ الخليج. لا انسحاب من هنا. | The main attack is heading for Dammam and the Gulf ports. There is no falling back from here.
+brief لديك دقيقتان قبل وصول الموجة الأولى. اصمد اثنتي عشرة دقيقة حتى تصل قوات الإغاثة. | You have two minutes before the first wave. Hold for twelve minutes, until relief arrives.
+me base dammam funds 6000
+foe camp funds 60000
+par 721
+holds me dammam jubail hofuf
+forbid shipyard patrolboat frigate destroyer submarine landingship
+building me dammam:-10,-4 power barracks turret turret turret
+unit me dammam:-6,-5 rifle:4 antitank:2 ifv:2
+goal stand reward 1000 survive 720 : اصمد حتى تصل قوات الإغاثة | Hold out until relief arrives
+goal city hold dammam : لا تسمح بسقوط الدمام | Dammam must not fall
+goal jubail bonus hold jubail : احتفظ بالجبيل حتى النهاية | Keep Jubail to the end
+goal guns bonus reward 1200 destroy guns : دمّر بطارية المدفعية التي تقصف من الغرب | Destroy the battery that shells from the west
+cue 3 say القيادة: الموجات تأتي من الشمال الغربي عبر الطريق الساحلي. الأبراج تحتاج إلى الكهرباء | Command: the waves come from the north-west along the coast road. Turrets need power
+cue 100 warn الاستطلاع: الموجة الأولى في الطريق | Scouts: the first wave is on its way
+cue 105 every 85 grow 0.1 until stand wave foe khafji:4,14 dammam rifle:4 ifv:1
+cue 230 every 125 grow 0.1 until stand wave foe 272,112 dammam ifv:2 antitank:2 recon:1
+cue 250 every 170 grow 0.12 until stand wave foe khafji:2,16 jubail rifle:3 recon:1
+cue 300 warn الاستطلاع: مدفعية معادية تتمركز غرب الدمام. لن تتوقف حتى تدمرها | Scouts: enemy artillery is setting up west of Dammam. It will not stop until it is destroyed
+cue 300 wave foe 285,128 309,132 tag=guns artillery:2 ifv:1
+cue 400 every 140 grow 0.2 until stand wave foe 272,112 dammam mbt:1 rifle:4
+cue 540 warn القيادة: ثلاث دقائق فقط. أكبر موجاتهم قادمة | Command: only three minutes to go. Their largest waves are coming
+cue 600 say القيادة: قوات الإغاثة على بعد دقيقتين | Command: relief is two minutes away
+
+mission sky
+name سماء عرعر | Skies over Arar
+place عرعر ورفحاء | Arar and Rafha
+pin arar
+theatre 100 15 325 165
+brief من مطار أقامته في عرعر تضرب القوة القرمزية مدن الشمال. ثلاث بطاريات صواريخ تحميه. | From an airfield it built at Arar the Crimson Force strikes the cities of the north. Three missile batteries protect it.
+brief أسكت البطاريات أولًا، ثم دمّر القاعدة الجوية. الصواريخ والأبراج بلا كهرباء لا تعمل. | Silence the batteries first, then destroy the air base. Missiles and turrets do nothing without power.
+me base rafha funds 8000 tech 2
+foe camp funds 60000 tech 2
+par 900
+holds me rafha hafar hail buraydah
+holds foe arar sakaka
+forbid shipyard patrolboat frigate destroyer submarine landingship
+building me rafha:8,6 power power power barracks factory radar airbase
+unit me rafha:6,2 rifle:4 antiair:2 ifv:2 mbt:1 artillery:1
+unit me rafha:10,8 helicopter:2
+building foe arar:4,8 tag=sam sam
+building foe arar:12,2 tag=sam sam
+building foe arar:-8,6 tag=sam sam
+building foe arar:-4,-9 tag=power power power power
+building foe arar:-10,-4 tag=field airbase radar
+building foe arar:14,8 turret turret
+building foe arar:-2,8 turret
+unit foe arar:-10,-2 fighter:2
+unit foe arar:13,8 mbt:1 rifle:4 antitank:3
+unit foe arar:2,4 ifv:2 rifle:4
+unit foe sakaka:3,2 rifle:3 ifv:1
+goal sams reward 1500 destroy sam : دمّر بطاريات الصواريخ الثلاث حول عرعر | Destroy the three missile batteries around Arar
+goal field after sams destroy field : دمّر القاعدة الجوية والرادار في عرعر | Destroy the air base and the radar at Arar
+goal wing bonus reward 600 have helicopter 4 : جهّز سربًا من أربع مروحيات | Raise a flight of four attack helicopters
+goal power bonus reward 1200 destroy power : اقطع الكهرباء: دمّر محطات الطاقة في عرعر | Cut the power: destroy the power stations at Arar
+cue 3 say القيادة: لديك قاعدة جوية ومروحيتان. البطاريات معلّمة على الخريطة | Command: you have an air base and two helicopters. The batteries are marked on the map
+cue 12 say القيادة: القوات البرية والمدفعية تصل إلى البطاريات بأمان أكبر من الطيران | Command: ground troops and artillery reach the batteries more safely than aircraft
+cue 160 warn الاستطلاع: رتل معادٍ يتحرك من عرعر نحو رفحاء | Scouts: an enemy column is moving from Arar towards Rafha
+cue 170 every 210 grow 0.1 until field wave foe arar:17,6 rafha ifv:1 rifle:3
+cue 480 every 300 grow 0.1 until field wave foe arar:17,6 rafha mbt:1 antitank:2
+cue after sams 2 say القيادة: السماء مفتوحة. أرسل الطائرات إلى القاعدة الجوية | Command: the sky is open. Send the aircraft to the air base
+
+mission gulf
+name مياه الخليج | Gulf Waters
+place الجبيل والخفجي | Jubail and Ras al Khafji
+pin jubail:10,-6
+theatre 255 75 350 185
+brief أسطول قرمزي يخرج من ميناء احتله في الخفجي ويقطع طرق النفط البحرية. | A Crimson fleet sails from a port it seized at Khafji and cuts the sea lanes of the oil trade.
+brief ابنِ أسطولك في الجبيل، واكسر الحصار، ثم دمّر الميناء. | Build your own fleet at Jubail, break the blockade, then destroy the port.
+me base jubail funds 7000 tech 2
+foe camp funds 60000 tech 2
+par 1200
+holds me jubail dammam
+holds foe khafji
+building me jubail:-6,6 power power factory barracks
+building me jubail:6,2 shipyard
+unit me jubail:-5,3 rifle:4 ifv:2 antitank:2
+unit me jubail:10,-3 patrolboat:2 frigate:2
+building foe khafji:5,3 tag=port shipyard
+building foe khafji:-6,4 power power power
+building foe khafji:1,6 turret turret
+building foe khafji:6,7 turret
+unit foe khafji:12,8 frigate:3 patrolboat:2
+unit foe khafji:14,11 patrolboat:2 submarine:2
+unit foe khafji:-2,6 rifle:6 ifv:3 mbt:2 antitank:2
+goal fleet reward 800 have frigate 3 : اجمع ثلاث فرقاطات من حوض الجبيل | Raise three frigates from the Jubail yard
+goal sink after fleet reward 1200 kill sea 10 : أغرق عشر سفن معادية | Sink ten enemy ships
+goal port after sink destroy port : دمّر حوض السفن المعادي في الخفجي | Destroy the enemy shipyard at Khafji
+goal khafji bonus reward 800 take khafji : حرّر الخفجي | Free Ras al Khafji
+goal nosink bonus hold jubail dammam : لا تخسر الجبيل ولا الدمام | Lose neither Jubail nor Dammam
+cue 3 say القيادة: الزوارق تكشف الغواصات، والفرقاطات تغرقها. لا تخرج بسفينة وحدها | Command: patrol boats find submarines and frigates sink them. Never send a ship out alone
+cue 90 warn الرادار: سفن معادية تقترب من الجبيل | Radar: enemy ships are closing on Jubail
+cue 80 every 200 until sink wave foe khafji:12,10 jubail:12,-4 patrolboat:2
+cue 480 every 320 until port wave foe khafji:12,10 jubail:12,-4 frigate:1
+cue 210 every 230 grow 0.12 until khafji wave foe khafji:-4,8 jubail rifle:3 ifv:1
+cue after sink 2 say القيادة: كُسر الحصار. المدمرات تقصف الميناء من خارج مدى أبراجه | Command: the blockade is broken. Destroyers can shell the port from beyond the reach of its turrets
+
+mission landing
+name إنزال القنفذة | Landing at Al Qunfudhah
+place ساحل البحر الأحمر | The Red Sea coast
+pin qunfudhah
+theatre 105 255 190 366
+brief القنفذة في يد القوة القرمزية، والطريق البري إليها مقطوع. الطريق الوحيد من البحر. | Al Qunfudhah is in Crimson hands and the road to it is cut. The only way in is from the sea.
+brief لديك أسطول واحد وثلاث سفن إنزال محمّلة. لا قاعدة ولا إمداد حتى تسقط المدينة. | You have one fleet and three loaded landing ships. There is no base and no supply until the city is yours.
+me camp funds 15000 tech 2
+foe camp funds 40000 tech 2
+limit 1500
+par 660
+holds me jizan
+holds foe qunfudhah baha
+unit me 137,331 destroyer:2 frigate:2 patrolboat:1
+unit me 140,341 tag=ships load=mbt:2+rifle:2 landingship:2
+unit me 146,343 tag=ships load=ifv:2+antitank:2+rifle:2 landingship:1
+building foe qunfudhah:-1,6 tag=guns turret turret
+building foe qunfudhah:0,-6 tag=guns turret turret
+building foe qunfudhah:9,2 power power radar
+unit foe qunfudhah:3,1 rifle:6 ifv:2 antitank:2
+unit foe qunfudhah:5,-7 mbt:2 rifle:3
+unit foe qunfudhah:8,6 artillery:1 ifv:1
+unit foe 128,304 patrolboat:2 frigate:1
+unit foe 131,290 patrolboat:2
+unit foe baha:0,3 rifle:5 ifv:2 antitank:2
+unit foe baha:3,-3 mbt:1 rifle:3
+goal guns reward 800 destroy guns : أسكت مدافع الساحل الأربعة | Silence the four coastal guns
+goal city reward 2500 take qunfudhah : أنزل القوات وسيطر على القنفذة | Land the troops and take Al Qunfudhah
+goal stand after city survive 180 : اصمد ثلاث دقائق أمام الهجوم المضاد | Hold for three minutes against the counter-attack
+goal head after city hold qunfudhah : لا تخسر رأس الشاطئ | Do not lose the beachhead
+goal baha after stand take baha : تقدم في الجبال وحرّر الباحة | Advance into the mountains and free Al Bahah
+goal ships bonus keep ships 3 : لا تخسر أي سفينة إنزال | Lose no landing ship
+cue 3 say القيادة: المدمرات أبعد مدى من أبراج الساحل. اقصفها أولًا ثم اقترب بسفن الإنزال | Command: destroyers outrange the coastal turrets. Shell them first, then bring the landing ships in
+cue 20 warn الرادار: زوارق معادية تحرس الممر إلى القنفذة | Radar: enemy boats guard the way to Al Qunfudhah
+cue after guns 2 say القيادة: الساحل مفتوح. حدد سفن الإنزال وانقر بالزر الأيمن على الشاطئ | Command: the coast is open. Select the landing ships and right click the shore
+cue after city 3 say القيادة: وصلت الإمدادات إلى القنفذة. تمركز حولها، فهم قادمون من الجبال | Command: supplies have reached Al Qunfudhah. Dig in around it, they are coming down from the mountains
+cue after city 5 wave me qunfudhah:5,3 qunfudhah:4,-3 mbt:1 ifv:2 rifle:4 artillery:1
+cue after city 20 every 50 grow 0.2 until stand wave foe baha:-2,6 qunfudhah rifle:4 ifv:2
+cue after city 90 every 80 until stand wave foe baha:-2,6 qunfudhah mbt:2 antitank:2
+cue after stand 3 say القيادة: صددتَ الهجوم. الباحة في الجبال إلى الشمال الشرقي | Command: the attack is beaten off. Al Bahah lies in the mountains to the north-east
+cue after stand 4 wave me qunfudhah:5,3 qunfudhah:6,-3 mbt:2 ifv:1 artillery:1
+
+mission south
+name طريق الجنوب | The Southern Road
+place من السليل إلى أبها | From As Sulayyil to Abha
+pin abha
+theatre 115 140 345 366
+brief للقوة القرمزية مقر ثانٍ في جبال أبها، يقوده ضابط يبني ويتوسع مثلك تمامًا. | The Crimson Force has a second headquarters in the mountains of Abha. Its commander builds and expands just as you do.
+brief اعزله عن نجران وبيشة، ثم اصعد إليه ودمّر مقره. | Cut it off from Najran and Bisha, then climb up to it and destroy it.
+me base sulayyil funds 7000
+foe base abha funds 5000
+commander normal
+par 1800
+holds me sulayyil riyadh kharj quwayiyah
+holds foe najran bisha
+building me sulayyil:8,6 power barracks
+unit me sulayyil:4,6 ifv:2 rifle:4
+unit foe najran:0,2 rifle:4 antitank:1
+unit foe bisha:0,2 rifle:4 antitank:1
+goal cut reward 2000 take najran bisha : سيطر على نجران وبيشة | Take Najran and Bisha
+goal hq after cut destroy foehq : دمّر مقر القوة القرمزية في أبها | Destroy the Crimson headquarters at Abha
+goal jizan bonus reward 1000 take jizan : افتح منفذًا على البحر الأحمر: سيطر على جازان | Open a way to the Red Sea: take Jizan
+cue 3 say القيادة: هذا قائد حقيقي لا حامية. سيستكشف ويهاجم ويأخذ المدن إذا تركته | Command: this is a real commander, not a garrison. Leave him alone and he will scout, attack and take cities
+cue after cut 2 say القيادة: عُزلت أبها. الطرق الجبلية ضيقة، فاستخدم المدفعية والطيران | Command: Abha is cut off. The mountain roads are narrow: use artillery and aircraft
+
+mission storm
+name عاصفة تبوك | Storm over Tabuk
+place تبوك وساحل الشمال | Tabuk and the northern coast
+pin tabuk
+theatre 0 5 335 205
+brief هنا بدأت الحرب وهنا تنتهي. المقر القرمزي الرئيسي في تبوك، ومعه أقوى قواتهم. | The war began here and ends here. The main Crimson headquarters is at Tabuk, with the best of their forces.
+brief إمداداتهم تصل عبر ضباء والوجه، فاقطع الساحل يضعف العدو. ومصفاتنا شرق الرياض تعيش على حقلي أبو جفان وخريص: احمها وزد آلاتها. | Their supplies come in through Duba and Al Wajh: cut the coast and they weaken. Our refinery east of Riyadh lives on the fields of Abu Jifan and Khurais: guard it and add extractors.
+me base hail funds 12000 tech 2
+foe base tabuk funds 5000 tech 2
+commander normal
+par 2100
+holds me hail buraydah rafha hafar riyadh
+holds foe tayma ula duba wajh haql
+building me hail:8,6 power power power barracks factory radar
+building me hail:-10,6 turret turret
+building me hail:-6,-8 factory
+building me 274,166 refinery power turret
+unit me hail:-6,4 mbt:6 ifv:4 rifle:6 antitank:3 antiair:1 artillery:2
+unit me 277,171 extractor:2 tanker:1
+unit foe tayma:0,2 mbt:2 rifle:4 antitank:2
+unit foe ula:0,2 ifv:2 rifle:4
+unit foe duba:2,0 rifle:4 ifv:1
+unit foe wajh:2,0 rifle:4 ifv:1
+building foe tayma:6,4 power turret turret
+building foe tabuk:8,2 power power power barracks factory radar
+building foe tabuk:12,10 turret turret sam
+unit foe tabuk:4,8 mbt:3 ifv:2 antitank:3
+goal road reward 2500 take tayma ula : افتح الطريق: سيطر على تيماء والعلا | Open the road: take Tayma and Al-Ula
+goal hq after road destroy foehq : دمّر المقر القرمزي الرئيسي في تبوك | Destroy the main Crimson headquarters at Tabuk
+goal ports bonus reward 2000 take duba wajh : اقطع الإمداد: سيطر على ضباء والوجه | Cut their supplies: take Duba and Al Wajh
+cue 3 say القيادة: كل ما تعلمته في هذه الحملة تحتاجه هنا: النفط والمدن والجو والبحر | Command: you will need all that this campaign has taught you: oil, cities, air and sea
+cue 280 warn الاستطلاع: إمدادات معادية نزلت في ضباء وتتجه شرقًا | Scouts: enemy supplies have landed at Duba and are moving east
+cue 300 every 330 grow 0.1 until ports wave foe duba:3,2 hail mbt:1 ifv:1 rifle:4
+cue after ports 2 say القيادة: قُطع الإمداد. لن تصلهم قوات أخرى من البحر | Command: the supply line is cut. No more troops will reach them by sea
+cue after road 2 say القيادة: الطريق إلى تبوك مفتوح. أنهِ هذه الحرب | Command: the road to Tabuk is open. End this war

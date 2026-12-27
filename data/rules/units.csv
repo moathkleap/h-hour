@@ -1,0 +1,18 @@
+id,name_en,name_ar,tech,cost,build_time,hp,armor,move,speed,turn_rate,radius,sight,range,min_range,damage,reload,splash,proj_speed,warhead,turret,turret_rate,upkeep,producer,cargo,ammo,fuel,sonar,hold,pump
+rifle,Rifle Squad,فرقة مشاة,1,100,5,60,infantry,foot,1.5,12,0.28,9,4.5,0,6,0.5,0,0,bullet,0,0,0.3,barracks,0,0,0,0,0,0
+antitank,Anti-Tank Team,فرقة مضادة للدروع,1,250,8,55,infantry,foot,1.4,12,0.28,9,6,0,45,3,0,14,missile,0,0,0.6,barracks,0,0,0,0,0,0
+recon,Recon Vehicle,مركبة استطلاع,1,350,9,140,light,wheeled,3.8,5,0.42,15,5,0,9,0.35,0,0,bullet,1,5,0.8,factory,0,0,0,0,0,0
+ifv,Infantry Fighting Vehicle,مدرعة قتال مشاة,1,650,14,300,light,tracked,2.7,3.5,0.5,10,5.5,0,20,0.8,0,30,autocannon,1,3.5,1.5,factory,0,0,0,0,0,0
+mbt,Main Battle Tank,دبابة قتال رئيسية,2,1200,22,650,heavy,tracked,2.2,2.6,0.58,9,6.5,0,95,3,0.5,34,cannon,1,2.2,3,factory,0,0,0,0,0,0
+artillery,Self-Propelled Artillery,مدفعية ذاتية الحركة,2,1400,26,220,light,tracked,1.8,2.2,0.58,8,15,5,110,6,1.6,9,shell,0,0,3,factory,0,0,0,0,0,0
+tanker,Oil Tanker,صهريج نفط,1,500,10,260,light,wheeled,3,4,0.55,6,0,0,0,0,0,0,,0,0,0.5,refinery,400,0,0,0,0,0
+antiair,Air Defense Vehicle,مركبة دفاع جوي,1,800,14,260,light,tracked,2.6,3.5,0.5,12,9.5,0,42,0.9,0,22,antiair,1,4,1.6,factory,0,0,0,0,0,0
+helicopter,Attack Helicopter,مروحية هجومية,1,1300,20,280,helicopter,air,4.6,2.6,0.55,11,6.5,0,70,1.4,0,16,missile,0,0,3,airbase,0,8,150,5,0,0
+fighter,Fighter Jet,مقاتلة اعتراضية,1,1500,20,260,jet,air,9,2.2,0.55,13,7.5,0,85,1.2,0,24,antiair,0,0,3.5,airbase,0,6,110,0,0,0
+bomber,Strike Aircraft,طائرة قصف,2,1900,26,360,jet,air,7.5,1.8,0.6,10,3.2,0,240,0.7,1.4,5,bomb,0,0,4,airbase,0,2,110,0,0,0
+patrolboat,Patrol Boat,زورق دورية,1,600,12,320,ship,ship,4.2,2.4,0.5,12,6,0,18,0.7,0,30,autocannon,1,4,1.2,shipyard,0,0,0,7,0,0
+frigate,Frigate,فرقاطة,1,1500,24,750,ship,ship,2.9,1.4,0.8,13,10,0,60,2.4,0,20,seamissile,1,4,3,shipyard,0,0,0,9,0,0
+destroyer,Destroyer,مدمرة,2,2600,34,1300,ship,ship,2.5,1.1,0.95,13,14,0,120,4.5,1.2,13,shell,1,1.6,5,shipyard,0,0,0,6,0,0
+submarine,Submarine,غواصة,2,2000,28,420,submarine,ship,2.3,1.2,0.8,9,8.5,0,240,5.5,0,7,torpedo,0,0,4,shipyard,0,0,0,8,0,0
+landingship,Landing Ship,سفينة إنزال,1,900,18,900,ship,ship,2.6,1.3,0.9,9,0,0,0,0,0,0,,0,0,1.5,shipyard,0,0,0,0,8,0
+extractor,Oil Extractor,آلة سحب النفط,1,900,14,520,light,wheeled,2.6,2.4,0.62,7,0,0,0,0,0,0,,0,0,1,refinery,1000,0,0,0,0,40

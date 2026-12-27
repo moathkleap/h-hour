@@ -1,0 +1,59 @@
+// Builds all meshes: the slow part (shading) on several threads, the upload on the calling one.
+#include "Models.h"
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <thread>
+
+void Models::build() {
+    struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach; Builder b; };
+    std::vector<Job> jobs;
+    jobs.reserve(256);
+    const auto want = [&](Shape& s, std::function<void(Builder&)> make, float reach, bool ground, float least = 0.11f) {
+        jobs.push_back({make, &s.fine, 0, ground, reach, {}});
+        jobs.push_back({make, &s.coarse, least, ground, reach, {}});
+    };
+    const auto pair = [&](Pair& p, const ModelPlan& plan, float reach, float least) {
+        want(p.body, plan.body, reach, true, least);
+        if (plan.head) want(p.head, plan.head, reach, false, least);
+        p.hasHead = plan.head != nullptr;
+        p.headX = plan.headX; p.headY = plan.headY; p.height = plan.height;
+        p.vents = plan.vents;
+        p.muzzle = plan.muzzle;
+    };
+    for (size_t i = 0; i < units.size(); ++i) pair(units[i], vehiclePlans()[i], gc::GameData::ship(static_cast<gc::UnitType>(i)) ? 0.12f : 0.22f, i < 2 ? 0.03f : 0.06f);
+    for (size_t i = 0; i < buildings.size(); ++i) pair(buildings[i], structurePlans()[i], 0.5f, 0.11f);
+    town.resize(townPlans().size());
+    for (size_t i = 0; i < town.size(); ++i) want(town[i], townPlans()[i].body, 0.3f, true, 0.09f);
+    for (int i = 0; i < 3; ++i) want(rocks[static_cast<size_t>(i)], [i](Builder& b) { rock(b, i); }, 0.15f, true, 0.05f);
+    want(flag, siteFlag, 0.2f, true);
+    want(shrub, ::shrub, 0.12f, true, 0.05f);
+    want(palm, ::palm, 0.2f, true, 0.05f);
+    want(well, oilWell, 0.2f, true);
+    want(shell, ::shell, 0.05f, false, 0.03f);
+    want(missile, ::missile, 0.05f, false, 0.03f);
+    want(bomb, ::bomb, 0.05f, false, 0.03f);
+    want(torpedo, ::torpedo, 0.05f, false, 0.03f);
+    want(crane, ::crane, 0.2f, true);
+    want(outriggers, ::outriggers, 0.12f, true, 0.03f);
+
+    std::atomic<size_t> next{0};
+    std::vector<std::thread> crew;
+    const unsigned hands = std::min(6u, std::max(2u, std::thread::hardware_concurrency()));
+    for (unsigned w = 0; w < hands; ++w)
+        crew.emplace_back([&] {
+            for (size_t i; (i = next++) < jobs.size();) {
+                Job& j = jobs[i];
+                j.b.coarse = j.coarse;
+                j.make(j.b);
+                if (!j.b.v.empty()) j.b.bake(j.coarse > 0 ? 0.6f : std::max(0.09f, j.reach * 0.62f), j.reach * 0.09f, j.reach, j.ground);
+            }
+        });
+    for (std::thread& t : crew) t.join();
+    size_t fine = 0, coarse = 0;
+    for (const Job& j : jobs) (j.coarse > 0 ? coarse : fine) += j.b.v.size() / 3;
+    TraceLog(LOG_INFO, "MODELS: %d meshes, %d triangles close up, %d far away", static_cast<int>(jobs.size()), static_cast<int>(fine), static_cast<int>(coarse));
+    if (GetWindowHandle() && getenv("GC_MODELS")) for (size_t i = 0; i + 1 < jobs.size(); i += 2) std::printf("model %d: %d / %d\n", static_cast<int>(i / 2), static_cast<int>(jobs[i].b.v.size() / 3), static_cast<int>(jobs[i + 1].b.v.size() / 3));
+    for (Job& j : jobs) *j.out = j.b.upload();
+}

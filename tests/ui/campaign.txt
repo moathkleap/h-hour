@@ -1,0 +1,96 @@
+# The campaign from its screen: a locked mission stays locked, the first one is won, the second opens.
+wait 2
+press campaign
+wait 3
+shot OUT/campaign1_screen.png
+wait 1
+# Every text of the campaign file fits where it is shown, in both languages.
+texts
+# A click on the second mission does nothing yet.
+drag 1390 250 1390 250
+wait 3
+press level:easy
+wait 2
+press begin
+wait 3
+expect mission == 1
+expect goal:power == 1
+expect goal:wells == 0
+# What the mission leaves out is not on the sidebar; what it has works.
+press build:power
+at hq -2 7
+sim 14
+wait 2
+expect power == 1
+expect goal:power == 2
+expect goal:wells == 1
+expect sound:goal == 1
+shot OUT/campaign2_objectives.png
+wait 1
+# The list folds away and comes back.
+press objectives
+wait 2
+expect goals == 0
+press objectives
+wait 2
+expect goals == 1
+# A stand-in runs the base until there is an army.
+pilot
+sim 400
+expect goal:refinery == 2
+expect goal:sales == 2
+expect goal:camp == 1
+expect rewards >= 1200
+pilot off
+# The army is sent to the mark of the last objective.
+look goal camp 120
+wait 2
+shot OUT/campaign3_camp.png
+wait 1
+key f
+wait 2
+expect selected > 8
+key a
+at goal camp
+wait 1
+sim 160
+wait 3
+expect over == 1
+expect won == 1
+expect ending == 1
+expect stars >= 1
+expect progress >= 1
+shot OUT/campaign4_won.png
+wait 1
+# On to the next: it is open now and already chosen.
+press next
+wait 3
+shot OUT/campaign5_unlocked.png
+wait 1
+press begin
+wait 3
+expect mission == 2
+expect over == 0
+# A mission is saved and goes on from the main menu as the same mission.
+sim 20
+key f5
+wait 2
+press menu
+wait 2
+press tomenu
+wait 3
+press continue
+wait 3
+expect mission == 2
+expect seconds >= 20
+expect tanker == 6
+# Starting it again really starts it again.
+press menu
+wait 2
+shot OUT/campaign6_pause.png
+wait 1
+press restart
+wait 3
+expect mission == 2
+expect seconds < 1
+quit

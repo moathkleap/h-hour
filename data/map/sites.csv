@@ -1,0 +1,34 @@
+id,name_en,name_ar,x,y,tier,port,airport,protected
+makkah,Makkah,مكة المكرمة,116.5,246.5,1,0,0,1
+madinah,Madinah,المدينة المنورة,111.5,178.5,2,0,1,1
+riyadh,Riyadh,الرياض,256.5,175.5,1,0,1,0
+jeddah,Jeddah,جدة,104.5,244.5,1,1,1,0
+tabuk,Tabuk,تبوك,49.5,91.5,2,0,1,0
+abha,Abha,أبها,171.5,318.5,2,0,0,0
+hofuf,Hofuf,الهفوف,315.5,159.5,2,0,0,0
+jizan,Jizan,جازان,172.5,347.5,2,1,0,0
+qunfudhah,Al Qunfudhah,القنفذة,142.5,297.5,2,0,0,0
+sulayyil,As Sulayyil,السليل,233.5,268.5,2,0,0,0
+wajh,Al Wajh,الوجه,48.5,139.5,2,0,0,0
+arar,Arar,عرعر,140.5,33.5,2,0,0,0
+baha,Al Bahah,الباحة,150.5,278.5,2,0,0,0
+buraydah,Buraydah,بريدة,200.5,136.5,2,0,0,0
+dammam,Dammam,الدمام,325.5,135.5,2,0,1,0
+hafar,Hafar al-Batin,حفر الباطن,241.5,90.5,2,0,0,0
+hail,Ha'il,حائل,154.5,110.5,2,0,0,0
+jubail,Jubail,الجبيل,316.5,122.5,2,1,0,0
+kharj,Al Kharj,الخرج,269.5,185.5,2,0,0,0
+rafha,Rafha,رفحاء,191.5,63.5,2,0,0,0
+bisha,Bisha,بيشة,173.5,278.5,3,0,0,0
+duba,Duba,ضباء,32.5,114.5,3,1,0,0
+haql,Haql,حقل,17.5,71.5,3,0,0,0
+khafji,Ras al Khafji,الخفجي,293.5,90.5,3,1,0,0
+najran,Najran,نجران,204.5,334.5,3,0,0,0
+quwayiyah,Al Quwayiyah,القويعية,227.5,187.5,3,0,0,0
+taif,Taif,الطائف,127.5,250.5,3,0,0,0
+tayma,Tayma,تيماء,90.5,108.5,3,0,0,0
+ula,Al-Ula,العلا,78.5,131.5,3,0,0,0
+umluj,Umluj,أملج,64.5,166.5,3,0,0,0
+yanbu,Yanbu,ينبع,80.5,187.5,3,0,0,0
+sakaka,Sakaka,سكاكا,122.5,55.5,3,0,0,0
+qurayyat,Al Qurayyat,القريات,65.5,25.5,3,0,0,0

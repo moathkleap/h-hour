@@ -1,0 +1,140 @@
+# Aviation: an air base, a helicopter and a fighter, orders in the air, landing, refuelling, a strike, air defence.
+wait 3
+press easy
+wait 1
+press start
+wait 3
+press train:helicopter
+wait 1
+expect queue == 0
+press build:power
+at hq 6 0
+sim 14
+press build:radar
+at hq 6 4
+sim 18
+expect radar == 1
+look hq 44
+wait 5
+press build:airbase
+wait 1
+# Too close to the headquarters: refused, still placing.
+at hq 0 4
+wait 1
+expect placing == 1
+at hq 12 0
+wait 1
+expect placing == 0
+sim 32
+expect airbase == 1
+point build:airbase
+wait 1
+shot OUT/air1_base.png
+wait 1
+press train:helicopter
+wait 1
+expect queue == 1
+sim 22
+expect helicopter == 1
+expect parked == 1
+# Its box in the panel of the base selects it.
+at own airbase
+wait 2
+expect selected == 1
+press pad:0
+wait 1
+expect ammo == 8
+key f
+wait 1
+expect ammo == 0
+key g
+wait 1
+expect selected == 1
+expect ammo == 8
+at cell 262 165 right
+sim 8
+expect aloft == 1
+expect parked == 0
+chase helicopter 13
+wait 2
+shot OUT/air2_helicopter.png
+wait 1
+# A click finds it at its height, not on the ground below.
+key esc
+wait 1
+expect paused == 1
+press resume
+wait 1
+look hq 40
+wait 1
+at cell 268 190
+wait 1
+expect selected == 0
+at unit helicopter
+wait 1
+expect ammo == 8
+# A right click on the base brings it home.
+at own airbase right
+sim 25
+expect aloft == 0
+expect parked == 1
+sim 40
+press build:power
+at hq 6 -4
+sim 40
+press train:fighter
+wait 1
+sim 22
+expect fighter == 1
+expect parked == 2
+at unit fighter
+wait 1
+expect ammo == 6
+press attackmove
+at cell 262 165
+sim 22
+expect aloft == 1
+chase fighter 14
+wait 2
+shot OUT/air3_fighter.png
+wait 1
+press retreat
+sim 45
+expect parked == 2
+# A strike across the country: the helicopter finds the enemy base and fires.
+at unit helicopter
+wait 1
+expect ammo == 8
+at map tabuk right
+sim 53
+expect aloft == 1
+look enemyhq 40
+wait 2
+at enemy any right
+sim 2
+expect helicopter == 1
+expect ammo > 0
+expect ammo < 8
+expect sound:launch >= 1
+chase helicopter 20
+wait 20
+shot OUT/air4_strike.png
+wait 1
+# Air defence missiles
+look hq 40
+wait 2
+press build:sam
+wait 2
+point cell 262 184
+wait 2
+shot OUT/air5_sam_range.png
+at cell 262 184
+wait 1
+expect placing == 0
+sim 20
+expect sam == 1
+key tab
+wait 60
+shot OUT/air6_country.png
+wait 1
+quit

@@ -1,0 +1,165 @@
+// One battle as the player experiences it: camera, selection, orders and the heads-up display.
+// All changes to the battle go through World::execute(), exactly like the computer opponent's.
+#pragma once
+#include <array>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+#include "Audio.h"
+#include "Render.h"
+#include "Storage.h"
+#include "Text.h"
+#include "Ui.h"
+#include "gc/Ai.h"
+
+class Game {
+public:
+    enum class Exit { None, Menu, Again, Next };  // Next: on to the campaign screen
+
+    Game(const gc::GameData& data, const gc::Map& map, Renderer& renderer, Ui& ui, Input& in, Audio& audio, Storage& files, const gc::Campaign& campaign);
+    void start(gc::Difficulty d, uint64_t seed);
+    void begin(const gc::MissionDef& m, gc::Difficulty d, uint64_t seed);
+    const gc::MissionDef* mission() const { return world_->mission(); }
+    bool won() const { return world_->over() && world_->winner() == 0; }
+    bool resume(const std::string& saved);  // false, and nothing changes, if the file is damaged
+    Exit frame(float dt, float realDt);  // reads input, advances the battle and draws everything
+
+    gc::Difficulty difficulty() const { return difficulty_; }
+    void simulate(float seconds);  // scripts only: run the battle without drawing
+    bool locate(const std::string& where, Vector2& out) const;
+    void command(const std::string& verb, const std::vector<std::string>& args);
+    int failures = 0;
+
+private:
+    static constexpr gc::PlayerId kMe = 0;
+    struct Message { std::string text; Color color; float age; };
+    struct Pulse { gc::Vec2 at; Color color; float age; };
+
+    void enter(bool restored);              // everything around the battle itself starts afresh
+    void save(bool automatic);
+    void loadNewest();
+    void keepSettings() const;
+    std::string clientState(const std::string* from);
+    void hear(const gc::Event& e);
+    Audio::Scene scene() const;
+
+    // input
+    void moveCamera(float dt);
+    void battlefieldInput();
+    void selectAt(Vector2 m, bool add, bool twice);
+    void selectBox(Rectangle r, bool add);
+    void orderAt(gc::Vec2 at, gc::EntityId enemy, bool attackMove);
+    void hotkeys();
+    bool overInterface() const;
+    void lookAt(gc::Vec2 p) { rig_.target = {p.x, 0, p.y}; }
+
+    // simulation
+    void tick();
+    void send(const gc::Command& c);
+    void build(gc::BuildingType t);
+    void train(gc::UnitType t);
+    void untrain(gc::UnitType t);
+    void research();
+    gc::Command to(gc::CommandType t) const;
+
+    // drawing
+    void drawMarks(float alpha);
+    void drawOverlay(float alpha);
+    void drawTopBar();
+    void drawSidebar();
+    void drawMinimap(Rectangle r);
+    void drawSelection();
+    void drawMessages(float dt);
+    Exit drawMenus();
+    int tile(const std::string& name, Rectangle r, const Texture2D& icon, const std::string& price, bool available, float progress, int count);
+
+    // missions (GameMission.cpp)
+    struct Glide { gc::Vec2 from, to; float age = 0; };
+    gc::Vec2 home() const;
+    void openingView();
+    void glide(float dt);
+    void drawGlide();
+    void missionNews(const gc::Event& e);
+    float drawGoals(float x, float y, float wide, float size);
+    void drawObjectives();
+    void drawGoalMarks(bool ground);
+    void drawTheatre();
+    void drawForce();
+    Exit drawMissionEnd();
+    int longTexts(const gc::Campaign& c);
+
+    // queries
+    bool groundAt(Vector2 m, gc::Vec2& out) const;
+    gc::EntityId entityAt(Vector2 m, bool own, bool enemy) const;
+    Vector2 screen(gc::Vec2 p, float lift = 0) const;
+    Vector2 screen(const gc::Unit& u, float lift) const;             // where it is drawn, aircraft at their height
+    std::vector<gc::EntityId> selectedUnits() const;
+    const gc::Building* selectedBuilding() const;
+    const gc::Building* hq(gc::PlayerId p) const;
+    int unitCount(gc::PlayerId p) const;
+    std::vector<gc::EntityId> tankers() const;                      // those in the selection that carry oil
+    std::vector<gc::EntityId> machines() const;                     // of these the extractors, which draw it themselves
+    bool worked(size_t well) const;                                 // one of the player's extractors has it
+    std::vector<gc::EntityId> aircraft() const;                     // likewise
+    std::vector<gc::EntityId> ships(bool loaded = false) const;     // likewise; loaded: only those with troops on board
+    bool carryOut(const gc::Command& c, gc::Vec2 at, Color mark);   // gives the order, with sound and mark, or says why not
+    std::string activity(const gc::Unit& u) const;                  // what it is doing, in words
+    void watchSky();
+    enum class WellState { Free, Mine, Theirs };
+    WellState wellState(const gc::Well& w) const;                   // as far as the player knows
+    int siteCount(gc::PlayerId p) const;
+    double metric(const std::string& name) const;
+    void say(const std::string& s, Color c);
+    void fail(gc::Result r);
+
+    const gc::GameData& data_;
+    const gc::Map& map_;
+    Renderer& render_;
+    Ui& ui_;
+    Input& in_;
+    Audio& audio_;
+    Storage& files_;
+    const gc::Campaign& campaign_;
+    std::optional<Glide> glide_;
+    Rectangle goalsBox_{}, newsBox_{};  // where the objectives and the messages stand
+    float goalsHeight_ = 60;
+    bool goalsOpen_ = true, newBest_ = false;
+    std::unique_ptr<gc::World> world_;
+    std::unique_ptr<gc::AiPlayer> ai_, pilot_;  // pilot_ plays the human side in test scripts only
+    std::vector<gc::PlayerId> owners_;             // site owners before the last tick
+    gc::Difficulty difficulty_ = gc::Difficulty::Normal;
+
+    CameraRig rig_, tactical_;
+    Camera3D camera_{};
+    float want_ = 34;
+    bool country_ = false;
+    std::set<gc::EntityId> selected_;
+    gc::EntityId inspected_ = 0, hovered_ = 0;
+    std::array<std::vector<gc::EntityId>, 10> groups_;
+    std::optional<gc::BuildingType> placing_;
+    int placeX_ = 0, placeY_ = 0;
+    gc::Result placeResult_ = gc::Result::Ok;
+    bool ordered_ = false;  // the button held down on the minimap has given an order and must not move the view
+    bool attackMove_ = false, landing_ = false, dragging_ = false, panning_ = false, paused_ = false, reveal_ = false, sellArmed_ = false, soldOil_ = false;
+    Vector2 dragFrom_{};
+    double lastClick_ = -1, lastGroupKey_ = -1;
+    Vector2 lastClickAt_{-100, -100};
+    int lastGroup_ = -1;
+    float speed_ = 1, clock_ = 0, alpha_ = 0, frameMs_ = 16, lastAlarm_ = -100;
+    double time_ = 0;
+    gc::Vec2 alarm_;
+    std::map<const gc::Site*, float> alarmed_;  // when an attack near each city was last reported
+    float saved_ = 0;                        // battle time of the last automatic save
+    float fighting_ = 0;                     // rises with shots the player can see, falls in quiet
+    float lastSale_ = -100;
+    float lastStray_ = -100;                 // last warning about aircraft that have nowhere to land
+    bool raided_ = false;                    // enemy aircraft have been seen
+    bool fleetSeen_ = false;                 // so have enemy ships
+    float lastLanding_ = -100;
+    gc::Money sold_ = 0;
+    std::vector<Message> messages_;
+    std::vector<Pulse> pulses_;
+    std::string infoTitle_, infoLine_, infoText_, infoMore_, infoFlight_, infoNeed_;
+};

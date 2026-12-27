@@ -1,0 +1,133 @@
+# The sea: a coastal city, a shipyard, ships, troops on board and ashore, the harbour, battles between fleets.
+wait 3
+press easy
+wait 1
+press start
+wait 3
+press build:power
+at hq 6 0
+sim 14
+press build:barracks
+at hq 6 5
+sim 12
+press build:factory
+at hq 11 3
+sim 24
+expect barracks == 1
+expect factory == 1
+press train:rifle
+press train:rifle
+press train:antitank
+press train:recon
+wait 1
+sim 14
+expect recon == 1
+key f
+wait 1
+at map dammam right
+sim 20
+key f
+wait 1
+expect selected >= 5
+at map dammam right
+sim 62
+look dammam 44
+wait 2
+# Inland there is no place for a shipyard.
+press build:shipyard
+wait 1
+at cell 318 141
+wait 1
+expect placing == 1
+expect shipyard == 0
+point cell 330 139
+wait 2
+shot OUT/sea1_place.png
+at cell 330 139
+wait 1
+expect placing == 0
+sim 28
+expect shipyard == 1
+at own shipyard
+wait 1
+expect selected == 1
+press train:patrolboat
+wait 1
+expect queue == 1
+sim 14
+expect patrolboat == 1
+expect sound:horn >= 1
+look own shipyard 18
+wait 2
+shot OUT/sea2_yard.png
+# Troops walk up the ramp, sail and land in another city.
+press train:landingship
+sim 21
+expect landingship == 1
+look dammam 30
+wait 1
+key f
+wait 1
+expect selected >= 5
+at unit landingship right
+sim 26
+expect riders >= 4
+expect rifle == 0
+at unit landingship
+wait 1
+expect fleet == 1
+look own shipyard 16
+wait 2
+shot OUT/sea3_loaded.png
+look jubail 34
+wait 2
+press unload
+wait 1
+at site jubail
+sim 9
+chase landingship 12
+wait 8
+shot OUT/sea4_underway.png
+sim 25
+expect riders == 0
+expect rifle >= 2
+expect recon == 1
+expect sound:splash >= 1
+look jubail 24
+wait 2
+shot OUT/sea5_ashore.png
+sim 12
+expect sites >= 2
+# The fleet key selects both ships; R sends them home.
+key n
+wait 1
+expect fleet == 2
+press retreat
+sim 25
+look own shipyard 24
+wait 1
+shot OUT/sea6_harbour.png
+# A long war between two equal computer players, with fleets on both sides
+press menu
+wait 2
+press tomenu
+wait 3
+press hard
+wait 1
+press start
+wait 3
+pilot hard
+reveal 1
+strike 1500 15 8
+wait 14
+shot OUT/sea7_missiles.png
+strike 900 15 7
+wait 30
+shot OUT/sea8_torpedo.png
+wait 40
+shot OUT/sea9_hit.png
+expect sound:torpedo >= 1
+key tab
+wait 60
+shot OUT/sea10_country.png
+quit

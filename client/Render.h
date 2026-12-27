@@ -1,0 +1,130 @@
+// Drawing of the 3D world with raylib (OpenGL 3.3). Reads the simulation, never changes it.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <map>
+#include <string>
+#include <vector>
+#include "Materials.h"
+#include "Models.h"
+#include "gc/World.h"
+#include "raylib.h"
+
+struct CameraRig {
+    Vector3 target{0, 0, 0};
+    float distance = 40, yaw = 0, tilt = 0;
+    float pitch() const;
+    Camera3D camera() const;
+};
+
+class Renderer {
+public:
+    std::string load(const gc::World& world, const std::string& dataDir);  // empty on success
+    void reset(const gc::World& world);                                    // for a new match on the same map
+    void onTick(const gc::World& world, gc::PlayerId me, bool revealAll);
+
+    // begin() draws the world and leaves 3D mode open for ghost() and ring(); end() adds effects and closes it.
+    void begin(const gc::World& world, const CameraRig& rig, float alpha, float dt, gc::PlayerId me, bool revealAll);
+    void ghost(const gc::World& world, gc::BuildingType t, int cx, int cy, bool ok, gc::PlayerId me);
+    void settle() { particles_.clear(); tracers_.clear(); wakes_.clear(); std::erase_if(wrecks_, [](const Wreck& k) { return k.falling; }); }  // after ticks nobody watched
+    void ring(gc::Vec2 at, float radius, Color c, float width = 0.07f, float level = -100) const;  // follows the ground, but never below the level
+    void end(const gc::World& world, float alpha, float dt);
+
+    gc::Vec2 unitPos(const gc::Unit& u, float alpha) const;
+    float unitHeight(const gc::Unit& u, float alpha) const;  // where the unit is drawn, above the sea; aircraft fly above a smoothed ground
+    std::vector<gc::Vec2> crashes;                            // places where a falling aircraft has just hit the ground
+    float ground(gc::Vec2 p) const { return std::max(0.0f, map_->height(p)); }
+    const Texture2D& icon(gc::UnitType t) const { return unitIcons_[static_cast<size_t>(t)].texture; }
+    const Texture2D& icon(gc::BuildingType t) const { return buildingIcons_[static_cast<size_t>(t)].texture; }
+    const Texture2D& mapTexture() const { return albedo_; }
+    const Texture2D& fogTexture() const { return fogView_; }
+    struct Remembered { gc::BuildingType type; gc::PlayerId owner; gc::Vec2 pos; float progress; };
+    const std::map<gc::EntityId, Remembered>& remembered() const { return remembered_; }
+    void remember(std::map<gc::EntityId, Remembered> m) { remembered_ = std::move(m); }
+    static Color teamColor(gc::PlayerId p);
+
+    bool shadows = true;
+    // Models placed for close-up screenshots by the test scripts; no part of the match.
+    struct Exhibit { int building = -1, unit = -1, town = -1; gc::Vec2 pos; float yaw = 0; gc::PlayerId owner = 0; float damage = 0, done = 1; };
+    std::vector<Exhibit> exhibits;
+
+private:
+    struct Chunk { std::array<Mesh, 3> lod{}; Vector3 centre{}; float radius = 0; };
+    struct Pose { gc::EntityId id = 0; gc::Vec2 pos; float heading = 0, turret = 0, travel = 0, floor = 0, y = 0, roll = 0, pitch = 0, engine = 0; };  // y: where aircraft and ships are drawn; engine: 0..1, of an extractor how far it is set up (its roll is the time it pumped)
+    struct Wreck { gc::UnitType type; gc::Vec2 pos; float heading, age; bool falling = false; float y = 0, rise = 0, roll = 0, pitch = 0; gc::Vec2 speed{}; };
+    struct Trail { gc::EntityId id = 0; std::vector<std::array<Vector3, 2>> tips; float strength = 0; };  // vapour from the wing tips
+    struct Disc { Vector3 at, up; float radius, strength; };                                             // blur of a turning rotor
+    struct Tracer { Vector3 from, to; float age, life, width; Color color; };
+    struct Particle { Vector3 pos, vel; float age, life, size, grow; Color color; bool glow; float turn, spin; int look; };  // look: tile of the puff texture, 0 = soft light
+    struct Spark { Vector3 pos, vel; float age, life; };
+    struct Scorch { gc::Vec2 pos; float size, turn, age; bool foam = false; };  // foam: churned water in place of burnt ground
+    struct WakePoint { gc::Vec2 at, aside; float age, force, turn; };
+    struct Wake { gc::EntityId id = 0; float beam = 0.15f; std::vector<WakePoint> points; };
+    struct Batch { const Models::Shape* shape; bool coarse; gc::PlayerId owner; std::vector<Matrix> at; };
+    struct Plane { Vector3 n; float d; };
+    struct Extra { float damage = 0, cut = 1000, ghost = 0, phase = 0; };  // travels in the unused row of the instance matrix; phase drives moving parts
+
+    void buildTerrain();
+    std::string buildLines(const std::string& file);
+    void buildCities();
+    void makeIcons();
+    Shader makeShader(const char* vs, const char* fs, bool instanced);
+    void setUniforms(const Shader& s, Vector3 eye, float distance, bool shadowsOn, bool fogOn);
+    void setFrustum(const Matrix& viewProjection);
+    bool inView(Vector3 c, float r) const;
+    void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
+    void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f);
+    void addAircraft(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float pitch, float roll, bool part, float turn, Extra e, float fineRange = 1e9f);
+    float standHeight(const gc::World& w, const gc::Building& b) const;  // concrete under a building
+    void collect(const gc::World& w, const CameraRig& rig, float alpha, gc::PlayerId me, bool all);
+    void flush(Material& mat, bool shadow = false);
+    void shadowPass(const CameraRig& rig);
+    void updateFog(const gc::World& w, float dt, gc::PlayerId me, bool all);
+    void burst(Vector3 at, float size, bool fire, bool ground = true);
+    void splash(gc::Vec2 at, float size);
+    bool wet(gc::Vec2 p) const { return map_->inside(p) && map_->terrain(map_->index(p)) == gc::Terrain::Sea; }
+    float yardTurn(gc::BuildingType t, const gc::GameData& d, gc::Vec2 pos) const;  // a shipyard faces the sea
+    void addLoad(const gc::World& w, const gc::Unit& ship, Vector3 at, float heading);
+    void puff(Vector3 at, Vector3 vel, float life, float size, float grow, Color c, bool glow);
+    float rnd() { return rng_.unit(); }
+    float rnd(float a, float b) { return a + (b - a) * rng_.unit(); }
+
+    const gc::Map* map_ = nullptr;
+    Models models_;
+    Materials materials_;
+    std::vector<Chunk> chunks_;
+    std::vector<Mesh> lines_;
+    Shader terrainShader_{}, lineShader_{}, objectShader_{}, depthShader_{};
+    Material terrainMat_{}, lineMat_{}, objectMat_{}, depthMat_{};
+    Texture2D albedo_{}, normal_{}, fog_{}, fogView_{}, dot_{};
+    RenderTexture2D shadow_{};
+    Matrix lightVP_{};
+    bool shadowOn_ = false;
+    std::array<Plane, 6> planes_{};
+    std::vector<float> fogNow_;
+    std::vector<unsigned char> fogPixels_, fogViewPixels_;
+    std::vector<Pose> before_, after_;
+    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; };
+    std::vector<std::vector<CityBlock>> cities_;
+    static constexpr int kFine = 4;              // road mask squares per cell side
+    std::vector<bool> roadMask_;                  // where roads really run, finer than the map cells
+    bool onRoad(gc::Vec2 p) const { const int x = static_cast<int>(p.x * kFine), y = static_cast<int>(p.y * kFine); return x >= 0 && y >= 0 && x < map_->w * kFine && y < map_->h * kFine && roadMask_[static_cast<size_t>(y * map_->w * kFine + x)]; }
+    std::vector<Batch> batches_;
+    std::vector<Particle> particles_;
+    std::vector<Wreck> wrecks_;
+    std::vector<Tracer> tracers_;
+    std::vector<Trail> trails_;
+    std::vector<Wake> wakes_;
+    std::vector<Disc> discs_;
+    std::vector<Spark> sparks_;
+    std::vector<Scorch> scorches_;
+    std::map<gc::EntityId, Remembered> remembered_;
+    std::array<RenderTexture2D, gc::kUnitTypes> unitIcons_{};
+    std::array<RenderTexture2D, gc::kBuildingTypes> buildingIcons_{};
+    gc::Rng rng_;
+    Camera3D camera_{};
+    float time_ = 0, distance_ = 40;
+    std::array<float, 2> work_{};  // running time of each player's pumps, slower when power is short
+    gc::PlayerId me_ = 0;
+    bool all_ = false;
+};

@@ -1,0 +1,5 @@
+# Files are stored byte for byte: maps and saved battles are binary, and a clone has to match what was tested.
+* -text
+*.gcsave binary
+*.gcmap binary
+*.bin binary

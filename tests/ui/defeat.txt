@@ -1,0 +1,17 @@
+# The player does nothing against "hard" and loses; "new battle" then starts afresh.
+wait 3
+press hard
+press start
+wait 3
+sim 1500
+expect over == 1
+expect won == 0
+wait 10
+shot OUT/defeat1.png
+wait 1
+press again
+wait 3
+expect over == 0
+expect units == 3
+expect money == 5000
+quit

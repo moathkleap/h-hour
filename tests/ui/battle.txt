@@ -1,0 +1,33 @@
+# A real match in which the test pilot (the hard computer player) plays the human side against "easy".
+wait 3
+press easy
+press start
+wait 3
+pilot hard
+sim 200
+look hq 40
+wait 4
+shot OUT/battle1_base.png
+wait 1
+battle 1500 7 21
+wait 25
+shot OUT/battle2_fight.png
+wait 90
+shot OUT/battle3_fight.png
+print ms units enemies seconds
+expect ms < 34
+wait 1
+key tab
+wait 50
+shot OUT/battle4_country.png
+wait 1
+sim 2400
+expect over == 1
+expect won == 1
+wait 30
+shot OUT/battle5_victory.png
+wait 1
+press tomenu
+wait 5
+shot OUT/battle6_menu.png
+quit

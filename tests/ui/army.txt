@@ -1,0 +1,74 @@
+# Selecting and ordering units with the mouse and the keyboard, taking a city.
+wait 3
+press start
+wait 3
+at unit rifle
+wait 2
+expect selected == 1
+at unit recon
+wait 2
+expect selected == 1
+wait 30
+at unit rifle double
+wait 2
+expect selected == 2
+key f
+wait 2
+expect selected == 3
+key ctrl 1
+wait 2
+drag 700 700 760 760
+wait 6
+expect selected == 0
+key 1
+wait 2
+expect selected == 3
+shot OUT/army1_selected.png
+wait 1
+look 267 183 34
+wait 2
+at site kharj right
+wait 3
+expect moving == 3
+shot OUT/army2_move.png
+sim 50
+wait 2
+expect sites == 2
+shot OUT/army3_captured.png
+wait 1
+look 262 178 40
+wait 2
+at site riyadh right
+wait 2
+expect moving == 3
+press stop
+wait 2
+expect moving == 0
+press retreat
+wait 2
+expect moving >= 1
+key s
+wait 2
+expect moving == 0
+# attack-move: key, then a click; Escape cancels it without opening the menu
+key a
+wait 1
+key esc
+wait 1
+expect paused == 0
+key a
+wait 1
+at hq 0 5
+wait 2
+expect moving >= 1
+# the minimap moves the camera and takes orders
+at map buraydah
+wait 3
+expect camx < 215
+at map buraydah right
+wait 2
+expect moving == 3
+key h
+wait 3
+expect camx > 250
+quit

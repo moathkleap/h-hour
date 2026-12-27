@@ -1,0 +1,6 @@
+bin/
+*.pdb
+*.log
+__pycache__/
+.gc-toolchain/
+saves/
