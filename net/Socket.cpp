@@ -99,6 +99,11 @@ Socket Socket::accept(std::string& from) const {
     const Native s = ::accept(native(h_), reinterpret_cast<sockaddr*>(&a), &n);
     if (static_cast<Handle>(s) == kNone) return {};
     prepare(s);
+    // One household has a whole range of the newer addresses: the first half tells them apart.
+    if (a.ss_family == AF_INET6) {
+        in6_addr& six = reinterpret_cast<sockaddr_in6*>(&a)->sin6_addr;
+        if (!IN6_IS_ADDR_V4MAPPED(&six)) std::memset(reinterpret_cast<char*>(&six) + 8, 0, 8);
+    }
     from = text(reinterpret_cast<sockaddr*>(&a), n, false);
     return Socket(static_cast<Handle>(s));
 }

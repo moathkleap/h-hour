@@ -2646,9 +2646,37 @@ void net_view_survives_damaged_messages() {
         for (int k = 0; k < hits; ++k) bad[r.next() % bad.size()] = static_cast<char>(r.next());
         if (n % 7 == 0) bad.resize(r.next() % bad.size());
         refused += !reader.apply(bad, m);
-        for (const Unit& u : m.units()) if (u.alive) CHECK(gMap.inside(u.pos) && u.type < UnitType::Count && u.owner < 2);
+        // Refused or not, what is left can be shown: the screen goes on drawing it until the server has told everything again.
+        const auto player = [](PlayerId p) { return p < 2; };
+        const auto anyone = [&](PlayerId p) { return p == kNeutral || player(p); };
+        for (const Unit& u : m.units()) if (u.alive) CHECK(gMap.inside(u.pos) && u.type < UnitType::Count && player(u.owner));
+        for (const Building& b : m.buildings()) if (b.alive) CHECK(b.type < BuildingType::Count && player(b.owner) && gMap.inside(b.rally));
+        for (const SiteState& site : m.siteStates()) CHECK(anyone(site.owner) && anyone(site.capturer));
+        CHECK(anyone(m.winner()) && m.player(0).tech >= 1 && m.player(0).tech <= 2 && m.player(0).research <= 1);
     }
     CHECK(refused > 50);
+
+    // The same for the values at the front of a message, which chance seldom hits: tick, what follows, the winner.
+    for (int winner = 0; winner < 256; ++winner) {
+        World m(gData, gMap, s);
+        m.mirror(0, [](const Command&) {});
+        Archive a;
+        uint32_t tick = 1;
+        uint8_t over = 8, who = static_cast<uint8_t>(winner), none = 0;
+        a(tick); a(over); a(who); a(none);
+        ViewReader().apply(a.bytes(), m);
+        CHECK(m.winner() == kNeutral || m.winner() < 2);
+    }
+    for (int owner = 0; owner < 256; ++owner) {
+        World m(gData, gMap, s);
+        m.mirror(0, [](const Command&) {});
+        Archive a;
+        uint32_t tick = 1;
+        uint8_t what = 0, city = 1, who = static_cast<uint8_t>(owner), part = 0, none = 0;
+        a(tick); a(what); a(city); a(who); a(who); a(part); a(none); a(none);
+        ViewReader().apply(a.bytes(), m);
+        CHECK(m.siteStates()[0].owner == kNeutral || m.siteStates()[0].owner < 2);
+    }
 }
 
 void net_names_are_tidied() {
@@ -2829,6 +2857,7 @@ void net_a_false_server_does_no_harm() {
     const std::string tails(20, static_cast<char>(0x80));  // bytes that only ever continue a letter
     room(tails, 1);
     CHECK(turn([&] { return player.phase() == net::Client::Phase::Room; }) && player.room().slots[1].name.empty());
+    line->send(static_cast<uint8_t>(net::Tell::View), "too early");
     net::Opening bad = good;
     bad.seats[1].team = 200;
     start(bad);
@@ -2837,6 +2866,29 @@ void net_a_false_server_does_no_harm() {
     start(bad);
     CHECK(turn([&] { return player.opening.has_value(); }));
     if (player.opening) CHECK(player.opening->seats[1].name == "two" && player.opening->seats[1].team == 1);
+    CHECK(player.views.empty());
+    for (int i = 0; i < 4000; ++i) line->send(static_cast<uint8_t>(net::Tell::View), std::string(50, 'x'));
+    CHECK(turn([&] { return player.phase() != net::Client::Phase::Battle; }) && player.views.empty());  // it does not fill the memory
+}
+
+// A connection that never says who it is does not keep a place, however busy it looks.
+void net_a_slow_greeting_is_cut() {
+    net::Server::Options o = here(1);
+    o.greeting = 0.5f;
+    Table t(o);
+    std::string error;
+    net::Link slow(net::Socket::connect("127.0.0.1 " + std::to_string(t.server.port()), error), 1 << 16);
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto passed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+    bool open = true;
+    double next = 0.05;
+    while (open && passed() < 5) {
+        t.turn();
+        if (passed() > next) { const char one = next < 0.1 ? 100 : 0; slow.socket.write(&one, 1); next += 0.05; }  // the length of a message that never comes
+        open = slow.pump();
+    }
+    CHECK(!open && passed() > 0.4);
+    CHECK(t.join("host", "new").phase() == net::Client::Phase::Room);
 }
 
 // Three computers' worth of players, one of them driven by the machine on the server, over TCP from the room to the battle.
@@ -2940,7 +2992,7 @@ struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
     T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live),
-    T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_match_over_a_real_connection),
+    T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),

@@ -285,8 +285,26 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
     a(w.tick_);
     uint8_t what = 0;
     a(what);
-    if (what & kOver) { w.over_ = true; a(w.winner_); a.require(w.winner_ == kNeutral || w.winner_ < w.players_.size()); }
-    if (what & kOwn) { Money balance = 0; purse(a, w.players_[me], balance); w.players_[me].ledger.show(balance); }
+    // Nothing is stored before it is checked: a refused message leaves a mirror that can still be shown.
+    if (what & kOver) {
+        PlayerId winner = kNeutral;
+        a(winner);
+        a.require(winner == kNeutral || winner < w.players_.size());
+        if (!a.ok()) return false;
+        w.over_ = true;
+        w.winner_ = winner;
+    }
+    if (what & kOwn) {
+        Player told;
+        Money balance = 0;
+        purse(a, told, balance);
+        if (!a.ok()) return false;
+        Player& p = w.players_[me];
+        p.tech = told.tech; p.research = told.research; p.unpaid = told.unpaid; p.powerMade = told.powerMade; p.powerUsed = told.powerUsed;
+        p.incomePerSecond = told.incomePerSecond; p.upkeepPerSecond = told.upkeepPerSecond; p.oilPerSecond = told.oilPerSecond; p.trade = told.trade;
+        p.stats = told.stats;
+        p.ledger.show(balance);
+    }
     if (what & kOthers) {
         std::string s;
         a(s);
@@ -309,11 +327,13 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         if (!a.ok() || !n) break;
         a.require(n <= w.sites_.size());
         if (!a.ok()) break;
-        SiteState& s = w.sites_[n - 1u];
+        SiteState s = w.sites_[n - 1u];
         uint8_t part = 0;
         a(s.owner); a(s.capturer); a(part); a(s.seat);
         s.progress = static_cast<float>(part) / 250;
         for (PlayerId p : {s.owner, s.capturer}) a.require(p == kNeutral || p < w.players_.size());
+        if (!a.ok()) return false;
+        w.sites_[n - 1u] = s;
     }
 
     size_t i = 0;
@@ -382,7 +402,8 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         a.require(v.type < BuildingType::Count && isBuildingId(v.id));
         if (!a.ok() || !somebody(v.owner)) return false;
         const BuildingDef& d = w.data_[v.type];
-        a.require(v.cx + d.w <= map.w && v.cy + d.h <= map.h);
+        const Vec2 rally{static_cast<float>(v.rx) / kCells, static_cast<float>(v.ry) / kCells};
+        a.require(v.cx + d.w <= map.w && v.cy + d.h <= map.h && map.inside(rally) && v.queue.size() <= static_cast<size_t>(World::kQueueMax));
         if (!a.ok()) return false;
         if (w.buildings_.size() <= i) w.buildings_.resize(i + 1);
         Building& b = w.buildings_[i];
@@ -404,9 +425,8 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         b.turret = angle(v.turret);
         b.repairing = v.flags & 1;
         b.hasRally = v.flags >> 1 & 1;
-        b.rally = {static_cast<float>(v.rx) / kCells, static_cast<float>(v.ry) / kCells};
+        b.rally = rally;
         b.oil = v.oil;
-        a.require(map.inside(b.rally) && v.queue.size() <= static_cast<size_t>(World::kQueueMax));
         b.queue.clear();
         for (uint16_t q : v.queue) {
             a.require(static_cast<UnitType>(q & 63) < UnitType::Count);

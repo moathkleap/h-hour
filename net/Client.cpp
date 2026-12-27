@@ -4,6 +4,9 @@
 #include <thread>
 
 namespace net {
+namespace {
+constexpr size_t kViews = 2400, kViewBytes = 32 << 20, kReports = 256;  // what may wait to be shown: two minutes of a battle
+}
 
 void Client::connect(const std::string& address, const std::string& name, Aim aim, const std::string& code) {
     given_ = host_ = address;
@@ -144,10 +147,17 @@ void Client::hear(Tell kind, const std::string& content) {
         phase_ = Phase::Battle;
         break;
     }
-    case Tell::View: views.push_back(content); break;
-    case Tell::Refused: { gc::Result r{}; a(r); if (a.finished() && r <= gc::Result::NotAllowed) refusals.push_back(r); break; }
+    case Tell::View: {
+        if (phase_ != Phase::Battle) break;
+        size_t held = content.size();
+        for (const std::string& v : views) held += v.size();
+        if (views.size() >= kViews || held > kViewBytes) { views.clear(); lose(); break; }  // shown far too slowly, or sent by someone who means harm
+        views.push_back(content);
+        break;
+    }
+    case Tell::Refused: { gc::Result r{}; a(r); if (a.finished() && r <= gc::Result::NotAllowed && refusals.size() < kReports) refusals.push_back(r); break; }
     case Tell::Pong: { uint32_t n = 0; a(n); if (n == pings_) ping_ = std::chrono::duration<float, std::milli>(Clock::now() - pinged_).count(); break; }
-    case Tell::News: { Report r{}; a(r.what); a(r.player); if (a.finished() && r.what <= News::Left && r.player < gc::World::kMaxPlayers) news.push_back(r); break; }
+    case Tell::News: { Report r{}; a(r.what); a(r.player); if (a.finished() && r.what <= News::Left && r.player < gc::World::kMaxPlayers && news.size() < kReports) news.push_back(r); break; }
     default: break;
     }
 }

@@ -5,7 +5,7 @@ namespace net {
 namespace {
 constexpr float kRate = 12, kBurst = 40;              // messages a second, and at once: more than any hand gives, too few to keep the server busy with finding ways
 constexpr size_t kBacklog = 4 << 20;                  // unsent bytes until a connection counts as dead
-constexpr std::chrono::seconds kSilence{20}, kEmptyRoom{300}, kGreeting{8};
+constexpr std::chrono::seconds kSilence{20}, kEmptyRoom{300};
 constexpr const char* kLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";  // none that are mistaken for another
 }  // namespace
 
@@ -40,17 +40,17 @@ void Server::step(int patience) {
     for (size_t i = 0; i < guests_.size(); ++i) {
         Guest& g = *guests_[i];
         g.allowance = std::min(kBurst, g.allowance + passed * kRate * options_.speed);
-        const uint64_t before = g.link.received;
         if (!g.link.pump()) g.gone = true;
-        if (g.link.received != before) g.heard = now;
         uint8_t kind = 0;
         std::string content;
         for (int n = 0; n < 64 && !g.gone && g.link.next(kind, content); ++n) {
+            g.heard = now;  // whole messages count, not bytes that trickle in
             if ((g.allowance -= 1) < -kBurst * 2) { refuse(g, Error::TooFast); g.gone = true; break; }
             if (g.allowance < 0) { if (kind == static_cast<uint8_t>(Ask::Command)) refuse(g, Error::TooFast); if (kind != static_cast<uint8_t>(Ask::Leave)) continue; }
             hear(g, static_cast<Ask>(kind), content);
         }
-        if (now - g.heard > (g.greeted ? kSilence : kGreeting) || g.link.waiting() > kBacklog) g.gone = true;
+        const bool late = g.greeted ? now - g.heard > kSilence : std::chrono::duration<float>(now - g.since).count() > options_.greeting;
+        if (late || g.link.waiting() > kBacklog) g.gone = true;
     }
     for (const auto& h : halls_)
         if (h->world && !h->world->over()) for (int n = 0; n < 5 && Clock::now() >= h->due && !h->world->over(); ++n) move(*h);
@@ -75,7 +75,7 @@ void Server::greet() {
         if (static_cast<int>(guests_.size()) >= options_.guests || same >= 16) continue;  // closes it again
         guests_.push_back(std::make_unique<Guest>(std::move(s)));
         guests_.back()->from = from;
-        guests_.back()->heard = Clock::now();
+        guests_.back()->since = guests_.back()->heard = Clock::now();
     }
 }
 

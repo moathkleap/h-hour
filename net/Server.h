@@ -19,6 +19,7 @@ public:
         uint16_t port = kPort;       // 0: any free one
         bool local = false;          // reachable from this computer only
         int rooms = 4, guests = 64;  // rooms at the same time, connections at the same time
+        float greeting = 8;          // seconds a new connection has to say who it is
         float standIn = 60;          // seconds until a computer takes over for a player whose connection is gone
         float speed = 1;             // tests only: faster than real time
         void (*log)(const std::string&) = nullptr;
@@ -45,7 +46,7 @@ private:
         int slot = -1;
         float allowance = 40;  // messages this guest may still send at once
         int misses = 0;        // wrong room codes
-        Clock::time_point heard;
+        Clock::time_point since, heard;  // connected, and last message
     };
     struct Commander {         // one player number of a battle
         uint8_t slot = 0;
