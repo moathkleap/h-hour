@@ -134,6 +134,7 @@ private:
     bool advance();                         // the next twentieth of a second, worked out here or told by the server
     void follow(float dt);
     void hearLine();
+    void tryAgain();                           // when the connection is gone: every few seconds
     std::string who(gc::PlayerId p) const;
     bool halted() const { return paused_ && !line_; }  // a match online waits for nobody
     void drawPlayers();

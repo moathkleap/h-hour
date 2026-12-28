@@ -21,6 +21,7 @@ void Client::connect(const std::string& address, const std::string& name, Aim ai
     aim_ = aim;
     code_ = code;
     room_ = Room{};
+    begun_.reset();  // only here, where the player asks for it: a server can bring about a reconnect()
     reconnect();
 }
 
@@ -88,7 +89,6 @@ void Client::update() {
         ask(Ask::Hello, a);
         phase_ = Phase::Greeting;
         heard_ = pinged_ = now;
-        begun_.reset();
     }
     if (!link_) return;
     const uint64_t before = link_->received;
@@ -143,7 +143,7 @@ void Client::hear(Tell kind, const std::string& content) {
         Opening o;
         o.io(a);
         // Each start builds a whole world. So a match that is under way is not started again, and a server that opens the room
-        // and starts anew faster than any host could press the button is left.
+        // and starts anew faster than any host could press the button is left. Someone who truly returns that soon tries again.
         if (!a.finished() || (phase_ != Phase::Room && phase_ != Phase::Lobby)) break;
         if (const auto now = Clock::now(); begun_ && now - *begun_ < std::chrono::seconds(2)) { lose(); break; }
         else begun_ = now;

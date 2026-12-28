@@ -63,6 +63,7 @@ bool Game::advance() {
     line_->views.pop_front();
     if (!reader_->apply(view, *world_)) {  // cannot be repaired from here: ask for everything again
         std::printf("a view of the match makes no sense\n");
+        retry_ = GetTime();
         line_->reconnect();
         return false;
     }
@@ -88,11 +89,18 @@ void Game::hearLine() {
     line_->news.clear();
 }
 
+// By the clock on the wall: the game's own stands still while the window is minimised.
+void Game::tryAgain() {
+    if (line_->phase() != net::Client::Phase::Lost || GetTime() - retry_ < 3) return;
+    retry_ = GetTime();
+    line_->reconnect();
+}
+
 // Twenty ticks a second, whatever the network does. A few are kept in hand, so that an uneven connection does not show;
 // when more pile up, they are shown a little faster until the picture is up to date.
 void Game::follow(float dt) {
     hearLine();
-    if (line_->phase() == net::Client::Phase::Lost && time_ - retry_ > 3) { retry_ = time_; line_->reconnect(); }
+    tryAgain();
     auto& ready = line_->views;
     while (ready.size() > 40 && !world_->over()) { render_.settle(); tick(); }
     if (starved_ && ready.size() < 3) { alpha_ = 1; return; }
@@ -105,7 +113,7 @@ void Game::follow(float dt) {
 
 void Game::idle() {
     hearLine();
-    if (line_->phase() == net::Client::Phase::Lost && GetTime() - retry_ > 3) { retry_ = GetTime(); line_->reconnect(); }
+    tryAgain();
     while (line_ && !line_->views.empty() && !world_->over()) { render_.settle(); tick(); }
 }
 

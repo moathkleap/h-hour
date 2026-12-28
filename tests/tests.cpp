@@ -2914,6 +2914,28 @@ void net_a_false_server_does_no_harm() {
     room("two", 1);
     start(good);
     CHECK(turn([&] { return player.phase() == net::Client::Phase::Lost; }) && !player.opening);
+
+    // Nor does a new connection to the same match open the way: the server could break the old one at will.
+    const auto back = [&] {
+        line.reset();
+        player.reconnect();
+        CHECK(turn([&] { return line && player.phase() == net::Client::Phase::Greeting; }));
+        if (!line) return;
+        line->send(static_cast<uint8_t>(net::Tell::Welcome), "");
+        net::Room r;
+        r.code = "ABCDE";
+        r.token = 7;
+        r.started = true;
+        Archive a;
+        r.io(a);
+        line->send(static_cast<uint8_t>(net::Tell::Room), a.bytes());
+        start(good);
+    };
+    back();
+    CHECK(turn([&] { return player.phase() == net::Client::Phase::Lost; }) && !player.opening);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    back();  // a true return, a little later
+    CHECK(turn([&] { return player.opening.has_value(); }) && player.phase() == net::Client::Phase::Battle);
 }
 
 // A connection that never says who it is does not keep a place, however busy it looks.
