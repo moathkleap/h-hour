@@ -52,8 +52,9 @@ std::string Renderer::toneName(PlayerId p) {
 void Renderer::iconsFor(PlayerId p) {
     const uint8_t tone = p < kTones ? tones[p] : 0;
     if (tone == iconTone_) return;
-    for (RenderTexture2D& t : unitIcons_) UnloadRenderTexture(t);
-    for (RenderTexture2D& t : buildingIcons_) UnloadRenderTexture(t);
+    // makeIcons() kept only the pictures, and UnloadRenderTexture() frees nothing once the framebuffer is gone.
+    for (RenderTexture2D& t : unitIcons_) { UnloadTexture(t.texture); t = {}; }
+    for (RenderTexture2D& t : buildingIcons_) { UnloadTexture(t.texture); t = {}; }
     const std::array<uint8_t, kTones> kept = tones;
     tones[0] = iconTone_ = tone;  // they are drawn as those of the first player
     makeIcons([](float) {});

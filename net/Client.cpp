@@ -140,7 +140,8 @@ void Client::hear(Tell kind, const std::string& content) {
     case Tell::Start: {
         Opening o;
         o.io(a);
-        if (!a.finished()) break;
+        // Each start builds a whole world, so a match that is under way is not started again.
+        if (!a.finished() || (phase_ != Phase::Room && phase_ != Phase::Lobby)) break;
         for (Seat& s : o.seats) s.name = tidyName(s.name);
         views.clear();
         opening = o;

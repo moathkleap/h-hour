@@ -2891,6 +2891,10 @@ void net_a_false_server_does_no_harm() {
     CHECK(turn([&] { return player.opening.has_value(); }));
     if (player.opening) CHECK(player.opening->seats[1].name == "two" && player.opening->seats[1].team == 1);
     CHECK(player.views.empty());
+    player.opening.reset();
+    start(good);
+    turn([n = 0]() mutable { return ++n > 100; });
+    CHECK(!player.opening && player.phase() == net::Client::Phase::Battle);  // a match under way is not started again
     for (int i = 0; i < 4000; ++i) line->send(static_cast<uint8_t>(net::Tell::View), std::string(50, 'x'));
     CHECK(turn([&] { return player.phase() != net::Client::Phase::Battle; }) && player.views.empty());  // it does not fill the memory
 }
