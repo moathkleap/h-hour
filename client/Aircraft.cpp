@@ -6,7 +6,7 @@
 namespace {
 
 constexpr float kPadTop = 0.06f;
-constexpr Paint kSky{158, 166, 172, Armour}, kSkyDark{112, 120, 128, Armour}, kSlate{92, 98, 104, Armour}, kSlateDark{66, 71, 77, Armour}, kDrab{120, 118, 88, Armour}, kDrabDark{88, 88, 66, Armour};
+constexpr Paint kSky{158, 166, 172, Armour, 128}, kSkyDark{112, 120, 128, Armour, 128}, kSlate{92, 98, 104, Armour, 128}, kSlateDark{66, 71, 77, Armour, 128}, kDrab{120, 118, 88, Armour, 128}, kDrabDark{88, 88, 66, Armour, 128};
 constexpr Paint kCanopy{54, 74, 88, Glass}, kSoot{40, 40, 42, Steel}, kNozzle{92, 88, 84, Steel}, kGreen{80, 255, 120, Painted, 64}, kLineWhite{232, 230, 222, Painted}, kLineYellow{226, 176, 44, Painted}, kTar{74, 73, 74, Concrete}, kTarPale{116, 114, 110, Concrete};
 
 void gearLeg(Builder& b, float x, float z, float top, float r, float width, bool twin) {
@@ -209,12 +209,12 @@ void hangar(Builder& b, float x, float z, float w, float depth) {
     for (float s : {-1.0f, 1.0f}) b.box({x + s * r, y0, z}, {0.05f, 0.14f, depth}, kConcreteDark, 0.006f);
     for (int i = 0; i < n; ++i) {
         Vector3 p = arch(i, 1), q = arch(i + 1, 1);
-        b.sheet({p.x, p.y, front}, {q.x, q.y, front}, {q.x, q.y, back}, {p.x, p.y, back}, i == 6 || i == 7 ? kTeamSheet : kSheetTan);
+        b.sheet({p.x, p.y, front}, {q.x, q.y, front}, {q.x, q.y, back}, {p.x, p.y, back}, i == 6 || i == 7 ? kTeamSheet : own(kSheetTan));
         for (float fz : {front, back}) {  // ribs at both ends
             const Vector3 u = arch(i, 1.045f), v = arch(i + 1, 1.045f);
             b.sheet({p.x, p.y, fz}, {q.x, q.y, fz}, {v.x, v.y, fz}, {u.x, u.y, fz}, kSteelDark);
         }
-        b.sheet({p.x, p.y, back - 0.01f}, {q.x, q.y, back - 0.01f}, {q.x, y0, back - 0.01f}, {p.x, y0, back - 0.01f}, kSheet);
+        b.sheet({p.x, p.y, back - 0.01f}, {q.x, q.y, back - 0.01f}, {q.x, y0, back - 0.01f}, {p.x, y0, back - 0.01f}, own(kSheet));
     }
     // Doors slid open to both sides, floor, lamps, tool benches inside
     for (float s : {-1.0f, 1.0f}) for (int i = 0; i < 2; ++i) b.box({x + s * (r - 0.09f - 0.06f * static_cast<float>(i)), y0, front - 0.02f - 0.018f * static_cast<float>(i)}, {0.16f, 0.3f, 0.014f}, {150, 152, 148, Corrugated}, 0.002f);
@@ -273,15 +273,15 @@ void airbase(Builder& b) {
     // Hangars, tower, offices, fuel
     for (float x : {-1.35f, -0.1f}) hangar(b, x, 1.55f, 1.05f, 0.72f);
     const float tx = 2.35f, tz = 1.35f;
-    b.walls({1.25f, kPadTop, 1.62f}, {1.15f, 0.36f, 0.52f}, Office, kWallPale, 2, 0.14f, kRoofPale, 0.05f);
+    b.walls({1.25f, kPadTop, 1.62f}, {1.15f, 0.36f, 0.52f}, Office, kWallPale, 2, 0.14f, own(kRoofPale), 0.05f);
     b.box({1.25f, 0.4f, 1.62f}, {1.19f, 0.045f, 0.56f}, kTeam, 0.005f);
     b.cooler({1.0f, 0.42f, 1.6f}, 1); b.cooler({1.5f, 0.42f, 1.68f}, 1);
-    b.walls({tx, kPadTop, tz}, {0.36f, 1.0f, 0.36f}, Facade, kWallPale, 4, 0.16f, kRoof, 0);
+    b.walls({tx, kPadTop, tz}, {0.36f, 1.0f, 0.36f}, Facade, kWallPale, 4, 0.16f, own(kRoof), 0);
     const auto ring = [&](float r) { std::vector<Vector2> p; for (int i = 0; i < 8; ++i) { const float a = 0.3927f + 0.7854f * static_cast<float>(i); p.push_back({tx + std::cos(a) * r, tz + std::sin(a) * r}); } return p; };
     b.loft(ring(0.24f), ring(0.33f), 1.04f, 1.12f, kConcrete, kConcrete);
     b.loft(ring(0.27f), ring(0.33f), 1.12f, 1.33f, {112, 146, 166, Glass}, kSteelDark);
     for (int i = 0; i < 8; ++i) { const auto lo = ring(0.275f), hi = ring(0.335f); const size_t k = static_cast<size_t>(i); b.beam({lo[k].x, 1.12f, lo[k].y}, {hi[k].x, 1.33f, hi[k].y}, 0.016f, kWhite); }
-    b.loft(ring(0.37f), ring(0.34f), 1.33f, 1.39f, kTeam, kRoofPale);
+    b.loft(ring(0.37f), ring(0.34f), 1.33f, 1.39f, kTeam, own(kRoofPale));
     b.railing({{tx - 0.3f, 1.12f, tz - 0.3f}, {tx + 0.3f, 1.12f, tz - 0.3f}, {tx + 0.3f, 1.12f, tz + 0.3f}, {tx - 0.3f, 1.12f, tz + 0.3f}, {tx - 0.3f, 1.12f, tz - 0.3f}}, 0.07f, kSteel);
     b.tube({tx, 1.39f, tz}, {tx, 1.85f, tz}, 0.01f, 0.005f, kSteel, 8);
     b.ball({tx, 1.87f, tz}, 0.02f, kBeacon, 8);

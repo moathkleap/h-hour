@@ -152,7 +152,16 @@ void Game::loadNewest() {
     else if (!resume(files_.load())) say(pick("الملف المحفوظ تالف ولا يمكن فتحه", "The saved file is damaged and cannot be opened"), theme::red);
 }
 
-void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music}); }
+// Two buttons side by side: the graphics level, and shadows. True when one of them was pressed.
+bool Game::pictureRow(Rectangle r) {
+    const bool shadows = render_.shadows, level = render_.wanted;
+    const float half = render_.canBeRich() ? r.width / 2 - 4 : r.width;
+    if (render_.canBeRich() && ui_.button("graphics", level ? pick("الجرافيك: محسّن", "Graphics: high") : pick("الجرافيك: خفيف", "Graphics: light"), {ui_.rtl ? r.x + half + 8 : r.x, r.y, half, r.height}, 17)) render_.wanted = !level;
+    if (ui_.button("shadows", shadows ? pick("الظلال: تعمل", "Shadows: on") : pick("الظلال: متوقفة", "Shadows: off"), {ui_.rtl || !render_.canBeRich() ? r.x : r.x + half + 8, r.y, half, r.height}, 17)) render_.shadows = !shadows;
+    return shadows != render_.shadows || level != render_.wanted;
+}
+
+void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted}); }
 
 // ---------------------------------------------------------------- sound
 
@@ -1029,6 +1038,10 @@ void Game::drawOverlay(float alpha) {
             diamond(p, (data_[u.type].armor == Armor::Infantry ? 4.0f : 5.5f) * s, ColorBrightness(Renderer::teamColor(u.owner), 0.25f));
         }
     } else {
+        const auto badge = [&](float x, float y, float h, PlayerId owner) {  // whose it is, in front of the bar
+            DrawRectangleRec({x - h - 3 * s - 1, y - 1.5f * s - 1, h + 3 * s + 1, h + 3 * s + 2}, {0, 0, 0, 220});
+            DrawRectangleRec({x - h - 3 * s, y - 1.5f * s, h + 3 * s - 1, h + 3 * s}, Renderer::teamColor(owner));
+        };
         for (const Unit& u : world_->units()) {
             if (!u.alive || (!reveal_ && !world_->sees(me_, u))) continue;
             const float part = u.hp / data_[u.type].hp;
@@ -1056,6 +1069,7 @@ void Game::drawOverlay(float alpha) {
             }
             DrawRectangleRec({p.x - w / 2 - 1, p.y - 1, w + 2, h + 2}, {0, 0, 0, 190});
             DrawRectangleRec({p.x - w / 2, p.y, w * part, h}, health(part));
+            badge(p.x - w / 2, p.y, h, u.owner);
             if (u.owner == me_ && !u.supplied) ui_.labelPx("!", p.x + w / 2 + 7 * s, p.y + 2 * s, 15, theme::amber, true);
         }
         for (const Building& b : world_->buildings()) {
@@ -1066,6 +1080,7 @@ void Game::drawOverlay(float alpha) {
             const float w = 64 * s, h = 7 * s;
             DrawRectangleRec({p.x - w / 2 - 1, p.y - 1, w + 2, h + 2}, {0, 0, 0, 190});
             DrawRectangleRec({p.x - w / 2, p.y, w * part, h}, b.done() ? health(part) : theme::blue);
+            badge(p.x - w / 2, p.y, h, b.owner);
             if (b.repairing && std::fmod(time_, 0.8) < 0.5) ui_.labelPx("+", p.x, p.y - 12 * s, 22, theme::green, true);
         }
     }
@@ -1652,7 +1667,7 @@ Game::Exit Game::drawMenus() {
     const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
     bool changed = (a || b) && in_.pressed(Input::Left);
     if (row("language", pick("English", "العربية"))) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
-    if (row("shadows", render_.shadows ? pick("الظلال: تعمل", "Shadows: on") : pick("الظلال: متوقفة", "Shadows: off"))) { render_.shadows = !render_.shadows; changed = true; }
+    if (pictureRow(place())) changed = true;
     if (row("restart", mission() ? pick("بدء المهمة من جديد", "Restart the mission") : pick("بدء المعركة من جديد", "Restart the battle"))) return Exit::Again;
     if (row("tomenu", pick("القائمة الرئيسية", "Main menu"))) { save(true); return Exit::Menu; }
     if (changed || in_.released(Input::Left)) keepSettings();
@@ -1721,6 +1736,7 @@ double Game::metric(const std::string& n) const {
     if (n == "camy") return static_cast<double>(rig_.target.z);
     if (n == "yaw") return static_cast<double>(rig_.yaw);
     if (n == "seconds") return static_cast<double>(world_->seconds());
+    if (n == "rich") return render_.rich();
     if (n == "ms") return static_cast<double>(frameMs_);
     if (n == "share") return static_cast<double>(render_.share);
     if (n == "effects") return audio_.effects;
@@ -1754,7 +1770,8 @@ double Game::metric(const std::string& n) const {
 
 void Game::command(const std::string& verb, const std::vector<std::string>& a) {
     const auto num = [&](size_t i, double fallback) { return i < a.size() ? std::atof(a[i].c_str()) : fallback; };
-    if (verb == "share") render_.share = std::clamp(static_cast<float>(num(0, 1)), 0.2f, 1.0f);  // how finely the world is drawn
+    if (verb == "graphics") render_.wanted = !a.empty() && a[0] != "light";
+    else if (verb == "share") render_.share = std::clamp(static_cast<float>(num(0, 1)), 0.2f, 1.0f);  // how finely the world is drawn
     else if (verb == "sim") simulate(static_cast<float>(num(0, 1)));
     else if (verb == "look") {  // look <site or x y> [distance]: for screenshots only
         const Site* s = a.empty() ? nullptr : map_.site(a[0]);

@@ -2536,8 +2536,8 @@ void teams_last_one_standing_wins() {
 
 void teams_every_start_city_can_live() {
     const std::vector<uint8_t> cities = net::startCities(gData, gMap);
-    CHECK(cities.size() >= 20);
-    for (const char* id : {"riyadh", "tabuk", "jeddah", "abha", "dammam", "hail", "najran"})
+    CHECK(cities.size() == net::kSeats && net::kSeats == 5);
+    for (const char* id : {"riyadh", "jeddah", "dammam", "tabuk", "jizan"})
         CHECK(std::any_of(cities.begin(), cities.end(), [&](uint8_t c) { return gMap.sites[c].id == id; }));
     for (uint8_t c : cities) {
         CHECK(!gMap.sites[c].isProtected);
@@ -2547,6 +2547,11 @@ void teams_every_start_city_can_live() {
         Result why{};
         if (!placeNear(w, 0, BuildingType::Factory, &why) && why != Result::NeedsBuilding && why != Result::NoFunds) { std::printf("    no factory fits at %s\n", gMap.sites[c].id.c_str()); ++gFailures; }
     }
+    // The city in the midst of the others trades more, the one far off no more than its oil leaves it. Two alone, or an ally next door, change nothing.
+    World five(gData, gMap, party({"riyadh", "jeddah", "dammam", "tabuk", "jizan"}, {0, 1, 2, 3, 4}));
+    for (PlayerId p = 0; p < 5; ++p) CHECK(find(five, p, BuildingType::Hq));
+    CHECK(five.player(0).trade > five.player(3).trade && five.player(0).trade > five.player(2).trade);
+    CHECK(World(gData, gMap, party({"riyadh", "tabuk"}, {0, 1})).player(0).trade == 0);
     World w(gData, gMap, party({"jeddah", "dammam"}, {0, 1}));
     CHECK(w.player(0).trade > 100 * kCredit && w.player(1).trade == 0);  // far from the oil fields, and in the middle of them
     run(w, 60);
@@ -2712,6 +2717,22 @@ struct Table {  // a server and some players around it, all in one thread
 net::Server::Options here(float speed = 1) { net::Server::Options o; o.port = 0; o.local = true; o.speed = speed; return o; }
 uint8_t cityNumber(const char* id) { return static_cast<uint8_t>(gMap.site(id) - gMap.sites.data()); }
 
+void net_a_room_holds_five_each_in_a_city_of_their_own() {
+    Table t(here());
+    std::vector<net::Client*> five{&t.join("p1", "new")};
+    const std::string code = five[0]->room().code;
+    for (const char* name : {"p2", "p3", "p4", "p5"}) five.push_back(&t.join(name, code));
+    t.settle();
+    std::set<uint8_t> cities, seats;
+    for (const net::Client* c : five) { CHECK(c->phase() == net::Client::Phase::Room); seats.insert(c->room().me); cities.insert(c->room().slots[c->room().me].city); }
+    CHECK(seats.size() == 5 && cities.size() == 5 && !cities.count(0xFF));  // the seat decides the colour
+    CHECK(t.join("p6", code).trouble == net::Error::RoomFull);
+    for (net::Client* c : five) c->ready(true);
+    t.settle();
+    five[0]->start();
+    CHECK(t.until([&] { return std::all_of(five.begin(), five.end(), [](const net::Client* c) { return c->opening.has_value(); }); }));
+}
+
 void net_room_rules() {
     using net::Error;
     using net::Who;
@@ -2734,17 +2755,17 @@ void net_room_rules() {
     t.settle();
     CHECK(guest.trouble == Error::BadCity);
     guest.trouble.reset();
-    guest.place(cityNumber("abha"), 3);
+    guest.place(cityNumber("jizan"), 3);
     t.settle();
-    CHECK(!guest.trouble && host.room().slots[1].city == cityNumber("abha") && host.room().slots[1].team == 3);
-    guest.slot(2, Who::Hard, cityNumber("hail"), 2);      // only the host does that
+    CHECK(!guest.trouble && host.room().slots[1].city == cityNumber("jizan") && host.room().slots[1].team == 3);
+    guest.slot(2, Who::Hard, cityNumber("dammam"), 2);      // only the host does that
     guest.start();
     t.settle();
     CHECK(guest.trouble == Error::NotAllowed && host.room().slots[2].who == Who::Open);
-    host.slot(2, Who::Normal, cityNumber("hail"), 3);
+    host.slot(2, Who::Normal, cityNumber("dammam"), 3);
     host.start();
     t.settle();
-    CHECK(host.trouble == Error::NotReady && host.room().slots[2].who == Who::Normal && host.room().slots[2].city == cityNumber("hail"));
+    CHECK(host.trouble == Error::NotReady && host.room().slots[2].who == Who::Normal && host.room().slots[2].city == cityNumber("dammam"));
     host.trouble.reset();
     guest.ready(true);
     host.place(host.room().slots[0].city, 3);
@@ -2816,6 +2837,8 @@ void net_a_false_server_does_no_harm() {
     const auto spoilt = [&](auto change) { net::Opening o = good; change(o); return !net::sound(o, cities); };
     CHECK(spoilt([](net::Opening& o) { o.seats[1].city = 250; }));                      // no such city
     CHECK(spoilt([](net::Opening& o) { o.seats[1].city = cityNumber("makkah"); }));     // no place for a base
+    CHECK(spoilt([](net::Opening& o) { o.seats[1].city = cityNumber("abha"); }));       // not one of the five
+    CHECK(spoilt([](net::Opening& o) { o.seats[1].slot = 5; }) && spoilt([](net::Opening& o) { o.seats[1].team = 5; }));
     CHECK(spoilt([](net::Opening& o) { o.seats[1].city = o.seats[0].city; }));
     CHECK(spoilt([](net::Opening& o) { o.seats[1].slot = 0; }) && spoilt([](net::Opening& o) { o.seats[1].slot = 200; }));
     CHECK(spoilt([](net::Opening& o) { o.seats[0].team = 99; }) && spoilt([](net::Opening& o) { o.me = 2; }) && spoilt([](net::Opening& o) { o.seats.pop_back(); }));
@@ -2905,7 +2928,7 @@ void net_match_over_a_real_connection() {
     seats[2].line = &t.join("three", code);
     const char* cities[] = {"riyadh", "tabuk", "jeddah"};
     for (size_t i = 0; i < 3; ++i) { seats[i].line->place(cityNumber(cities[i]), static_cast<uint8_t>(i % 2)); seats[i].line->ready(true); }
-    seats[0].line->slot(3, net::Who::Normal, cityNumber("abha"), 1);
+    seats[0].line->slot(3, net::Who::Normal, cityNumber("jizan"), 1);
     t.settle();
     seats[0].line->start();
     int shown = 0;
@@ -3018,7 +3041,7 @@ struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
     T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live),
-    T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
+    T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),

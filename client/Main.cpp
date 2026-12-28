@@ -1,5 +1,5 @@
 // H-HOUR: the client for Windows and Android. Opens the window, shows the main menu and runs battles.
-//   H-Hour.exe [--script file] [--size 1600x900] [--lang en] [--touch 420]   (the interface of a phone with so many dots per inch)
+//   H-Hour.exe [--script file] [--size 1600x900] [--lang en] [--graphics light] [--touch 420]   (the interface of a phone with so many dots per inch)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -163,13 +163,14 @@ int main(int argc, char** argv) {
         argc = static_cast<int>(given.size());
         argv = given.data();
     }
-    std::string script, saves, tape;
+    std::string script, saves, tape, graphics;
     int width = 0, height = 0;
     float serverSpeed = 1, dots = 0, cut[2] = {};
     for (int i = 1; i + 1 < argc; ++i) {
         if (!std::strcmp(argv[i], "--script")) script = argv[i + 1];
         if (!std::strcmp(argv[i], "--saves")) saves = argv[i + 1];
         if (!std::strcmp(argv[i], "--tape")) tape = argv[i + 1];
+        if (!std::strcmp(argv[i], "--graphics")) graphics = argv[i + 1];  // light or enhanced, whatever the settings say
         if (!std::strcmp(argv[i], "--touch")) dots = std::max(60.0f, static_cast<float>(std::atof(argv[i + 1])));
         if (!std::strcmp(argv[i], "--cut")) std::sscanf(argv[i + 1], "%f,%f", &cut[0], &cut[1]);  // as if a camera took these pixels of the left and right end
         if (!std::strcmp(argv[i], "--server-speed")) serverSpeed = std::clamp(static_cast<float>(std::atof(argv[i + 1])), 1.0f, 60.0f);  // scripts only
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
     Settings settings;
     if (!automatic || !saves.empty()) settings = files.settings();
     if (!settings.arabic) text::lang = text::Lang::En;
+    if (!graphics.empty()) settings.rich = graphics != "light";
 
     Input in;
     if (!script.empty())
@@ -233,27 +235,27 @@ int main(int argc, char** argv) {
     ui.cutLeft = cut[0];
     ui.cutRight = cut[1];
     Renderer renderer;
+    // Drawing again and again also answers the system, which would otherwise take the game for hung.
+    double last = -1;
+    const auto waiting = [&](float part) {
+        if (GetTime() - last < 0.04) return;
+        last = GetTime();
+        BeginDrawing();
+        ClearBackground({10, 13, 18, 255});
+        ui.begin(in);
+        const float middle = ui.h() / 2, wide = 420, left = (ui.w() - wide) / 2;
+        ui.label(pick("ساعة الصفر", "H-HOUR"), ui.w() / 2, middle - 74, 40, theme::gold, Ui::Centre, true);
+        ui.label(pick("جارٍ تجهيز ساحة المعركة…", "Preparing the battlefield…"), ui.w() / 2, middle, 19, theme::text, Ui::Centre);
+        DrawRectangleRec(ui.px({left, middle + 42, wide, 6}), {32, 40, 50, 255});
+        DrawRectangleRec(ui.px({ui.rtl ? left + wide * (1 - part) : left, middle + 42, wide * part, 6}), theme::gold);
+        EndDrawing();
+    };
     {
-        // Drawing again and again also answers the system, which would otherwise take the game for hung.
-        double last = -1;
-        const auto waiting = [&](float part) {
-            if (GetTime() - last < 0.04) return;
-            last = GetTime();
-            BeginDrawing();
-            ClearBackground({10, 13, 18, 255});
-            ui.begin(in);
-            const float middle = ui.h() / 2, wide = 420, left = (ui.w() - wide) / 2;
-            ui.label(pick("ساعة الصفر", "H-HOUR"), ui.w() / 2, middle - 74, 40, theme::gold, Ui::Centre, true);
-            ui.label(pick("جارٍ تجهيز ساحة المعركة…", "Preparing the battlefield…"), ui.w() / 2, middle, 19, theme::text, Ui::Centre);
-            DrawRectangleRec(ui.px({left, middle + 42, wide, 6}), {32, 40, 50, 255});
-            DrawRectangleRec(ui.px({ui.rtl ? left + wide * (1 - part) : left, middle + 42, wide * part, 6}), theme::gold);
-            EndDrawing();
-        };
         waiting(0);
         gc::Setup setup;
         setup.startSites = {"riyadh", "tabuk"};
         const gc::World first(*data, *map, setup);
-        if (const std::string err = renderer.load(first, dir, waiting); !err.empty()) return fatal(err);
+        if (const std::string err = renderer.load(first, dir, settings.rich, waiting); !err.empty()) return fatal(err);
     }
     device::takeFingers();  // whoever touched the screen meanwhile did not mean a button
     Audio audio;
@@ -300,7 +302,7 @@ int main(int argc, char** argv) {
     while (!WindowShouldClose() && !in.quit) {
         if (device::kPhone && !IsWindowFocused()) {  // the player left the app, and Android may end it at any time
             if (playing) game.leave();
-            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music});
+            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted});
             device::sound(false);
             PollInputEvents();  // stops here until the app is back
             if (IsWindowFocused()) device::sound(true);
@@ -311,7 +313,12 @@ int main(int argc, char** argv) {
             ui.cutLeft = s.cutLeft * shrink;
             ui.cutRight = s.cutRight * shrink;
         }
-        if (device::kPhone && !in.scripted() && pace.step(GetFrameTime())) renderer.share = pace.share();
+        if (renderer.wanted != renderer.rich()) {  // the player chose the other graphics level
+            if (const std::string err = renderer.change(waiting); !err.empty()) return fatal(err);
+            pace = {};
+            if (!in.scripted()) renderer.share = 1;
+        }
+        if (!in.scripted() && pace.step(GetFrameTime())) renderer.share = pace.share();
         const float dt = in.scripted() ? 1.0f / 60 : std::min(GetFrameTime(), 0.1f);
         in.poll();
         if (in.keyPressed(KEY_F11)) ToggleBorderlessWindowed();
@@ -358,7 +365,7 @@ int main(int argc, char** argv) {
             const Menu::Choice c = choosing || online ? Menu::Choice::None : menu.draw(ui, in, files.when(), stars, screen.most());
             if (ui.presses != pressed) audio.play(synth::Cue::Click);
             audio.update({}, dt);
-            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music});
+            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted});
             if (c == Menu::Choice::Continue) {
                 playing = game.resume(files.load());
                 menu.trouble = playing ? "" : pick("الملف المحفوظ تالف ولا يمكن فتحه", "The saved file is damaged and cannot be opened");

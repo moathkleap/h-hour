@@ -238,6 +238,7 @@ public:
 
     static constexpr int kMaxPlayers = 8;
     static constexpr Money kTrade = 130 * kCredit;  // of a seat without any oil in reach
+    static constexpr Money kTradeAmidst = 100 * kCredit;  // more for a seat in the midst of its enemies
     static constexpr float kTradeSeconds = 300;     // until trade is in full swing
     static constexpr int kQueueMax = 5;
     static constexpr int kMaxSites = 2;             // buildings under construction at once
@@ -307,6 +308,7 @@ private:
     void updateProjectiles();
     void checkVictory();
     // The mission (Mission.cpp)
+    void shareTrade();
     void beginMission();
     void updateMission();
     void commandSquads();

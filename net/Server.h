@@ -57,8 +57,8 @@ private:
     };
     struct Hall {              // a room and its battle
         Room room;
-        std::array<uint64_t, gc::World::kMaxPlayers> tokens{};
-        std::array<Guest*, gc::World::kMaxPlayers> guests{};
+        std::array<uint64_t, kSeats> tokens{};
+        std::array<Guest*, kSeats> guests{};
         std::unique_ptr<gc::World> world;
         std::vector<Commander> commanders;
         Opening opening;

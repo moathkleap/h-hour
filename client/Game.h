@@ -51,6 +51,7 @@ private:
     void enter(bool restored);              // everything around the battle itself starts afresh
     void save(bool automatic);
     void loadNewest();
+    bool pictureRow(Rectangle r);
     void keepSettings() const;
     std::string clientState(const std::string* from);
     void hear(const gc::Event& e);

@@ -26,6 +26,7 @@ public:
 private:
     Choice drawDoor(Ui& ui, Input& in);
     Choice drawRoom(Ui& ui, Input& in, const Texture2D& country, float time);
+    std::string cityName(uint8_t c) const;
     void drawCountry(Ui& ui, Input& in, const Texture2D& country, Rectangle r, float time);
     bool host();                     // opens a server on this computer
     void remember();

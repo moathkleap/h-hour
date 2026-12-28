@@ -6,8 +6,10 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "Device.h"
 #include "Materials.h"
 #include "Models.h"
+#include "Picture.h"
 #include "gc/World.h"
 #include "raylib.h"
 
@@ -21,7 +23,13 @@ struct CameraRig {
 class Renderer {
 public:
     // Empty on success. It takes a while: `told` is called often with how far it is, 0 to 1, and may draw a picture.
-    std::string load(const gc::World& world, const std::string& dataDir, const std::function<void(float)>& told);
+    std::string load(const gc::World& world, const std::string& dataDir, bool rich, const std::function<void(float)>& told);
+    // The two graphics levels, light and enhanced (rich). They change nothing but the picture. `wanted` is what the player
+    // chose; change() makes it so between two pictures and takes a moment.
+    bool rich() const { return rich_; }
+    bool canBeRich() const { return able_; }
+    bool wanted = false;
+    std::string change(const std::function<void(float)>& told);
     void reset(const gc::World& world);                                    // for a new match on the same map
     void onTick(const gc::World& world, gc::PlayerId me, bool revealAll);
 
@@ -45,6 +53,8 @@ public:
     void remember(std::map<gc::EntityId, Remembered> m) { remembered_ = std::move(m); }
     static Color teamColor(gc::PlayerId p);
     static constexpr size_t kTones = 8;
+    static std::string toneName(gc::PlayerId p);
+    void iconsFor(gc::PlayerId p);             // the pictures on the buttons in the colour of this player
     static std::array<uint8_t, kTones> tones;  // which colour each player has: in a match online, that of the seat in the room
 
     bool shadows = true;
@@ -54,7 +64,7 @@ public:
     std::vector<Exhibit> exhibits;
 
 private:
-    struct Chunk { std::array<Mesh, 3> lod{}; Vector3 centre{}; float radius = 0; };
+    struct Chunk { std::array<Mesh, 3> lod{}; Vector3 centre{}; float radius = 0; size_t kind = 1; };  // kind: 0 land, 1 land and water, 2 water
     struct Pose { gc::EntityId id = 0; gc::Vec2 pos; float heading = 0, turret = 0, travel = 0, floor = 0, y = 0, roll = 0, pitch = 0, engine = 0; };  // y: where aircraft and ships are drawn; engine: 0..1, of an extractor how far it is set up (its roll is the time it pumped)
     struct Wreck { gc::UnitType type; gc::Vec2 pos; float heading, age; bool falling = false; float y = 0, rise = 0, roll = 0, pitch = 0; gc::Vec2 speed{}; };
     struct Trail { gc::EntityId id = 0; std::vector<std::array<Vector3, 2>> tips; float strength = 0; };  // vapour from the wing tips
@@ -65,16 +75,23 @@ private:
     struct Scorch { gc::Vec2 pos; float size, turn, age; bool foam = false; };  // foam: churned water in place of burnt ground
     struct WakePoint { gc::Vec2 at, aside; float age, force, turn; };
     struct Wake { gc::EntityId id = 0; float beam = 0.15f; std::vector<WakePoint> points; };
-    struct Batch { const Models::Shape* shape; bool coarse; gc::PlayerId owner; std::vector<Matrix> at; };
+    struct Batch { const Models::Shape* shape; bool coarse, unfinished; gc::PlayerId owner; std::vector<Matrix> at; };
     struct Plane { Vector3 n; float d; };
+    struct Lamp { Vector3 at; float reach; Vector3 glow; float age, life; };    // light thrown by an explosion, a shot or a fire
+    struct RutPoint { gc::Vec2 at, aside; float age; };
+    struct Rut { gc::EntityId id = 0; std::vector<RutPoint> points; };           // tracks a vehicle leaves in the sand
     struct Extra { float damage = 0, cut = 1000, ghost = 0, phase = 0; };  // travels in the unused row of the instance matrix; phase drives moving parts
 
-    void buildTerrain(const std::function<void(float)>& told);
+    void buildTerrain(const Image& ground, const std::function<void(float)>& told);
     std::string buildLines(const std::string& file);
     void buildCities();
     void makeIcons(const std::function<void(float)>& told);
-    Shader makeShader(const char* vs, const char* fs, bool instanced);
-    void setUniforms(const Shader& s, Vector3 eye, float distance, bool shadowsOn, bool fogOn);
+    Shader makeShader(const char* vs, const char* fs, bool instanced, bool rich, const char* with = "") const;  // with: names to define
+    void shine(Vector3 at, float reach, Vector3 glow, float life) { if (rich_ && lamps_.size() < 200) lamps_.push_back({at, reach, glow, 0, life}); }
+    void drawRuts() const;
+    std::vector<Shader*> programs(bool depth);
+    void setUniforms(const Shader& s, Vector3 eye, float distance, bool shadowsOn, bool fogOn) const;
+    void setLamps(const Shader& s) const;
     void setFrustum(const Matrix& viewProjection);
     bool inView(Vector3 c, float r) const;
     void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
@@ -82,7 +99,7 @@ private:
     void addAircraft(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float pitch, float roll, bool part, float turn, Extra e, float fineRange = 1e9f);
     float standHeight(const gc::World& w, const gc::Building& b) const;  // concrete under a building
     void collect(const gc::World& w, const CameraRig& rig, float alpha, gc::PlayerId me, bool all);
-    void flush(Material& mat, bool shadow = false);
+    void flush(bool shadow = false);
     void shadowPass(const CameraRig& rig);
     void updateFog(const gc::World& w, float dt, gc::PlayerId me, bool all);
     void burst(Vector3 at, float size, bool fire, bool ground = true);
@@ -99,8 +116,19 @@ private:
     Materials materials_;
     std::vector<Chunk> chunks_;
     std::vector<Mesh> lines_;
-    Shader terrainShader_{}, lineShader_{}, objectShader_{}, depthShader_{};
-    Material terrainMat_{}, lineMat_{}, objectMat_{}, depthMat_{};
+    Picture picture_;
+    bool rich_ = false, able_ = !device::kPhone, made_ = false, developed_ = false;  // developed_: this picture goes through picture_
+    int shadowSize_ = 0;
+    std::vector<Lamp> lamps_;
+    std::array<Vector4, 8> lampAt_{};        // the ones that count most in this picture
+    std::array<Vector3, 8> lampGlow_{};
+    int lampCount_ = 0;
+    std::vector<Rut> ruts_;
+    std::array<Shader, 6> terrainShader_{};  // kind of piece * 2, + 1 far from the camera
+    Shader lineShader_{}, effectShader_{};
+    std::array<Shader, 2> objectShader_{}, depthShader_{};  // for finished things, and for buildings under construction
+    Material terrainMat_{}, lineMat_{}, objectMat_{};
+    Material depthMat_{};
     Texture2D albedo_{}, normal_{}, fog_{}, fogView_{}, dot_{};
     RenderTexture2D shadow_{}, small_{};  // small_: the world when share < 1
     bool shrunk_ = false;
@@ -125,6 +153,7 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Scorch> scorches_;
     std::map<gc::EntityId, Remembered> remembered_;
+    uint8_t iconTone_ = 0;
     std::array<RenderTexture2D, gc::kUnitTypes> unitIcons_{};
     std::array<RenderTexture2D, gc::kBuildingTypes> buildingIcons_{};
     gc::Rng rng_;

@@ -1,0 +1,51 @@
+# The two graphics levels: changed in the middle of a battle, both ways, with everything still in its place.
+# arguments: --graphics enhanced
+wait 3
+press normal
+wait 1
+press start
+wait 3
+expect rich == 1
+press build:power
+at hq 6 0
+sim 14
+expect power == 1
+look hq 20
+wait 20
+shot OUT/graphics1_enhanced.png
+wait 2
+press menu
+wait 2
+press graphics
+wait 5
+expect rich == 0
+press shadows                   # both can be changed one after the other
+wait 2
+press shadows
+wait 2
+press resume
+wait 5
+expect power == 1
+shot OUT/graphics2_light.png
+wait 2
+press build:barracks
+at hq 6 5
+sim 16
+expect barracks == 1
+press menu
+wait 2
+press graphics
+wait 5
+expect rich == 1
+press language
+wait 3
+shot OUT/graphics3_menu.png
+press resume
+wait 5
+pilot
+battle
+wait 10
+expect rich == 1
+shot OUT/graphics4_battle.png
+wait 2
+quit

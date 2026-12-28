@@ -55,9 +55,13 @@ bool World::startAt(const GameData& data, const Map& map, const Site& site, bool
         const Terrain t = map.inside(i, j) ? map.terrain(map.index(i, j)) : Terrain::Sea;
         return (t == Terrain::Plain || t == Terrain::Sand) && !map.road(map.index(i, j));
     };
-    const auto fits = [&](int x, int y) {
+    // Best with clear ground all around. Where the plain is too narrow for that, as at Jizan, a road may pass right beside it.
+    const auto fits = [&](int x, int y, bool narrow) {
         for (int j = y - 1; j <= y + hq.h; ++j)
-            for (int i = x - 1; i <= x + hq.w; ++i) if (!clear(i, j)) return false;
+            for (int i = x - 1; i <= x + hq.w; ++i) {
+                const bool edge = i < x || j < y || i == x + hq.w || j == y + hq.h;
+                if (!clear(i, j) && !(narrow && edge && map.inside(i, j) && map.moveCost(MoveClass::Tracked, map.index(i, j)))) return false;
+            }
         for (const Well& k : map.wells) if (!(k.cx + 2 < x || k.cy + 2 < y || k.cx > x + hq.w || k.cy > y + hq.h)) return false;
         return true;
     };
@@ -69,12 +73,15 @@ bool World::startAt(const GameData& data, const Map& map, const Site& site, bool
     // Closest clear ground to the city, leaving the city itself free.
     float best = 1e9f;
     cx = cy = -1;
-    for (int y = sy - 20; y <= sy + 20; ++y)
-        for (int x = sx - 20; x <= sx + 20; ++x) {
-            const float d = distance({static_cast<float>(x) + 2, static_cast<float>(y) + 2}, site.pos);
-            if (d >= 5 && d < best && fits(x, y)) { best = d; cx = x; cy = y; }
-        }
-    return cx >= 0 && (!roomy || space(cx, cy) >= 190);
+    for (const bool narrow : {false, true}) {
+        for (int y = sy - 20; y <= sy + 20 && (!narrow || roomy); ++y)
+            for (int x = sx - 20; x <= sx + 20; ++x) {
+                const float d = distance({static_cast<float>(x) + 2, static_cast<float>(y) + 2}, site.pos);
+                if (d >= 5 && d < best && fits(x, y, narrow)) { best = d; cx = x; cy = y; }
+            }
+        if (cx >= 0) break;
+    }
+    return cx >= 0 && (!roomy || space(cx, cy) >= 170);
 }
 
 float World::oilNear(const Map& map, const Site& site) {
@@ -129,9 +136,24 @@ World::World(const GameData& data, const Map& map, const Setup& setup)
         spawnUnit(owner, UnitType::Rifle, gate + Vec2{0, 0});
         spawnUnit(owner, UnitType::Recon, gate + Vec2{1.5f, 0});
     }
+    if (setup.fair) shareTrade();
     if (def_) beginMission();
     updatePower();
     updateVision();
+}
+
+// Whoever has the enemies all around, like Riyadh in the middle of the country, falls first. Its city trades more.
+void World::shareTrade() {
+    std::vector<float> near(players_.size());
+    float least = 1e9f;
+    for (size_t p = 0; p < players_.size(); ++p) {
+        for (size_t q = 0; q < players_.size(); ++q)
+            if (players_[p].team != players_[q].team) near[p] += 1 / std::max(40.0f, distance(map_.sites[static_cast<size_t>(players_[p].seat)].pos, map_.sites[static_cast<size_t>(players_[q].seat)].pos));
+        least = std::min(least, near[p]);
+    }
+    if (least <= 0) return;
+    for (size_t p = 0; p < players_.size(); ++p)
+        players_[p].trade += std::llround(std::clamp((near[p] / least - 1) / 0.6f, 0.0f, 1.0f) * static_cast<float>(kTradeAmidst / kCredit)) * kCredit;
 }
 
 EntityId World::spawnUnit(PlayerId owner, UnitType t, Vec2 pos) {

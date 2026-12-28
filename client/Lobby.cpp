@@ -189,43 +189,44 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
         ui.label(all, ui.w() - 210, low ? 19 : 34, 25, theme::text, Ui::End, true);
     } else if (!host_) ui.label(pick("الخادم ", "Server ") + line.address(), ui.w() - 210, low ? 20 : 36, 18, theme::dim, Ui::End);
 
-    // The seats.
-    const float left = 24, wide = low ? 524 : 590, top = low ? 58 : 88, bottom = low ? ui.h() - 6 : 876, row = low ? (bottom - 66 - top - 16) / 8 : 84;
-    ui.panel({left, top, wide, 8 * row + 16});
+    // The seats. The colour of a seat is the colour of its player.
+    const float bar = low ? 16 : 22, left = 24, wide = low ? 524 : 590, top = low ? 58 : 88, bottom = low ? ui.h() - 6 : 876, row = low ? (bottom - 66 - top - 16) / net::kSeats : 104, seats = row * net::kSeats + 16;
+    ui.panel({left, top, wide, seats});
     for (uint8_t i = 0; i < room.slots.size(); ++i) {
         const net::Slot& s = room.slots[i];
         const std::string n = std::to_string(i);
         const Rectangle r{left + 10, top + 10 + row * static_cast<float>(i), wide - 20, row - 6};
         const bool mine = i == room.me, now = i == selected_;
+        const float mid = r.y + r.height / 2;
         ui.box(r, now ? Color{24, 48, 72, 245} : Color{17, 21, 27, 235}, now ? theme::blue : Color{60, 68, 78, 255});
-        DrawRectangleRec(ui.px({r.x + 1, r.y + 1, 9, r.height - 2}), s.taken() ? Renderer::teamColor(i) : Color{44, 50, 58, 255});
+        DrawRectangleRec(ui.px({r.x + 1, r.y + 1, bar, r.height - 2}), s.taken() ? Renderer::teamColor(i) : Fade(Renderer::teamColor(i), 0.28f));
         const std::string name = s.who == Who::Person ? s.name : s.who == Who::Open ? pick("مقعد مفتوح", "Open seat") : s.who == Who::Closed ? pick("مغلق", "Closed") : levelName(s.who);
-        ui.label(name, r.x + (low ? 18 : 24), r.y + (low ? r.height / 2 - 21 : 10), low ? 17.0f : 21.0f, mine ? theme::gold : s.taken() ? theme::text : theme::dim, Ui::Start, true);
-        const std::string city = s.city < map_.sites.size() ? nameOf(map_.sites[s.city]) : "";
-        if (s.taken()) ui.label(city.empty() ? pick("اختر مدينة من الخريطة", "Pick a city on the map") : city, r.x + (low ? 18 : 24), r.y + (low ? r.height / 2 + 1 : 42), low ? 14.0f : 17.0f, city.empty() ? theme::amber : theme::blue, Ui::Start, true);
+        ui.label(name, r.x + bar + 14, mid - (low ? 25 : 33), low ? 18.0f : 22.0f, mine ? theme::gold : s.taken() ? theme::text : theme::dim, Ui::Start, true);
+        const std::string city = s.city < map_.sites.size() ? cityName(s.city) : "";
+        ui.label((!s.taken() ? "" : city.empty() ? pick("اختر مدينة من الخريطة · ", "Pick a city on the map · ") : city + " · ") + pick("اللون: ", "") + Renderer::toneName(i), r.x + bar + 14, mid + (low ? 1 : 5), low ? 15.0f : 18.0f, !s.taken() ? theme::dim : city.empty() ? theme::amber : theme::text, Ui::Start, true);
         if (s.taken() && ui.clicked({r.x, r.y, 270, r.height}) && host && s.computer()) { selected_ = i; wish_ = -1; }
         if (mine && ui.clicked({r.x, r.y, 270, r.height})) { selected_ = i; wish_ = -1; }
 
         const float bx = r.x + r.width - 8;
         if (s.who == Who::Person) {
             const std::string state = i == room.host ? pick("المضيف", "Host") : s.ready ? pick("جاهز", "Ready") : pick("لم يجهز بعد", "Not ready");
-            ui.label(state, bx - (low && host && !mine ? 200 : low ? 102 : 116), r.y + (low ? r.height / 2 - 12 : 12), low ? 15.0f : 16.0f, i == room.host ? theme::gold : s.ready ? theme::green : theme::amber, Ui::End, true);
-            if (host && !mine && ui.button("kick:" + n, pick("إخراج", "Remove"), low ? Rectangle{bx - 190, r.y + 3, 92, r.height - 6} : Rectangle{bx - 206, r.y + 40, 90, 30}, 15)) line.slot(i, Who::Closed, 0xFF, s.team);
+            ui.label(state, bx - (low && host && !mine ? 200 : low ? 102 : 116), low ? mid - 12 : r.y + 16, low ? 15.0f : 16.0f, i == room.host ? theme::gold : s.ready ? theme::green : theme::amber, Ui::End, true);
+            if (host && !mine && ui.button("kick:" + n, pick("إخراج", "Remove"), low ? Rectangle{bx - 190, r.y + 3, 92, r.height - 6} : Rectangle{bx - 206, mid + 4, 90, 32}, 15)) line.slot(i, Who::Closed, 0xFF, s.team);
         } else if (host) {
             const std::string say = s.who == Who::Open ? pick("ضع حاسوبًا", "Add computer") : s.who == Who::Closed ? pick("افتح", "Open") : pick("المستوى", "Level");
-            if (ui.button("who:" + n, say, low ? Rectangle{bx - 216, r.y + 3, 118, r.height - 6} : Rectangle{bx - 246, r.y + 22, 126, 34}, low ? 15.0f : 16.0f)) {
+            if (ui.button("who:" + n, say, low ? Rectangle{bx - 216, r.y + 3, 118, r.height - 6} : Rectangle{bx - 246, mid - 19, 126, 38}, low ? 15.0f : 16.0f)) {
                 const Who next = s.who == Who::Open ? Who::Normal : s.who == Who::Normal ? Who::Hard : s.who == Who::Hard ? Who::Easy : s.who == Who::Easy ? Who::Closed : Who::Open;
                 line.slot(i, next, 0xFF, s.team);
                 if (next == Who::Normal) wish_ = i;
             }
         }
         if (s.taken()) {
-            const Rectangle b = low ? Rectangle{bx - 92, r.y + 3, 92, r.height - 6} : Rectangle{bx - 104, r.y + 22, 104, 34};
+            const Rectangle b = low ? Rectangle{bx - 92, r.y + 3, 92, r.height - 6} : Rectangle{bx - 104, mid - 19, 104, 38};
             const std::string team = pick("فريق ", "Team ") + std::to_string(s.team + 1);
             if (mine || host) {
-                const int step = ui.button("team:" + n, team, b, 17) ? 1 : ui.rightClicked(b) ? 7 : 0;
+                const int step = ui.button("team:" + n, team, b, 17) ? 1 : ui.rightClicked(b) ? static_cast<int>(net::kSeats) - 1 : 0;
                 if (step) {
-                    const uint8_t t = static_cast<uint8_t>((s.team + step) % World::kMaxPlayers);
+                    const uint8_t t = static_cast<uint8_t>((s.team + step) % static_cast<int>(net::kSeats));
                     if (mine) line.place(s.city, t);
                     else line.slot(i, s.who, s.city, t);
                 }
@@ -234,12 +235,20 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
     }
 
     // The country.
-    const float x = left + wide + 16, w = ui.w() - 24 - x, high = 8 * row + 16;
+    const float high = low ? seats : 688;
+    if (!low) {  // under the seats: what the colours are for
+        const Rectangle r{left, top + seats + 12, wide, high - seats - 12};
+        ui.panel(r);
+        DrawRectangleRec(ui.px({r.x + 18, r.y + 20, 44, 44}), Renderer::teamColor(room.me));
+        ui.label(pick("لونك في المعركة: ", "Your colour in the battle: ") + Renderer::toneName(room.me), r.x + 76, r.y + 14, 20, theme::gold, Ui::Start, true);
+        ui.paragraph(pick("كل مبانيك ومعداتك بهذا اللون. لكل لاعب لونه، ومدينته من بين خمس مدن.", "All your buildings and vehicles wear it. Each player has a colour, and one of five cities."), r.x + 76, r.y + 44, 17, theme::text, wide - 100);
+    }
+    const float x = left + wide + 16, w = ui.w() - 24 - x;
     drawCountry(ui, in, country, {x, top, w, high}, time);
 
     // What is left to do.
     int teams = 0, waiting = 0, players = 0;
-    for (uint8_t t = 0; t < World::kMaxPlayers; ++t) teams += std::any_of(room.slots.begin(), room.slots.end(), [&](const net::Slot& s) { return s.taken() && s.team == t; });
+    for (uint8_t t = 0; t < net::kSeats; ++t) teams += std::any_of(room.slots.begin(), room.slots.end(), [&](const net::Slot& s) { return s.taken() && s.team == t; });
     for (uint8_t i = 0; i < room.slots.size(); ++i) { players += room.slots[i].taken(); waiting += room.slots[i].who == Who::Person && !room.slots[i].ready && i != room.host; }
     const float y = top + high + (low ? 8 : 14), main = low ? 300 : 380;
     const std::string hint = !trouble_.empty() ? trouble_ : players < 2 ? pick("أضف خصمًا: صديقًا يدخل بالعنوان، أو حاسوبًا في مقعد", "Add an opponent: a friend who joins with the address, or a computer")
@@ -254,6 +263,9 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
     return Choice::None;
 }
 
+// Dammam is known as the Eastern Province as well.
+std::string Lobby::cityName(uint8_t c) const { return nameOf(map_.sites[c]) + (map_.sites[c].id == "dammam" ? pick(" (الشرقية)", " (Eastern Province)") : ""); }
+
 void Lobby::drawCountry(Ui& ui, Input& in, const Texture2D& country, Rectangle r, float time) {
     const net::Room& room = line.room();
     ui.panel(r);
@@ -263,7 +275,7 @@ void Lobby::drawCountry(Ui& ui, Input& in, const Texture2D& country, Rectangle r
     const auto at = [&](Vec2 p) { return Vector2{view.x + p.x / static_cast<float>(map_.w) * view.width, view.y + p.y / static_cast<float>(map_.h) * view.height}; };
     const auto holder = [&](uint8_t c) { for (size_t i = 0; i < room.slots.size(); ++i) if (room.slots[i].taken() && room.slots[i].city == c) return static_cast<int>(i); return -1; };
     uint8_t over = 0xFF;
-    float best = (ui.touch() ? 30 : 22) * s;
+    float best = (ui.touch() ? 44 : 34) * s;
     for (const uint8_t c : cities_) {
         const Vector2 p = at(map_.sites[c].pos);
         in.widgets["city:" + map_.sites[c].id] = {p.x - 6, p.y - 6, 12, 12};
@@ -275,14 +287,15 @@ void Lobby::drawCountry(Ui& ui, Input& in, const Texture2D& country, Rectangle r
             const int who = holder(c);
             if ((who >= 0) != held) continue;
             const Vector2 p = at(map_.sites[c].pos);
-            const float size = held ? 17.0f : 13.0f, radius = (held ? 11.0f : c == over ? 9.0f : 6.5f) * s;
+            const float size = held ? 21.0f : 19.0f, radius = (held ? 16.0f : c == over ? 14.0f : 11.0f) * s;
             if (held && who == selected_) DrawCircleLinesV(p, radius + (5 + 3 * std::sin(time * 4)) * s, theme::gold);
             DrawCircleV(p, radius + 2 * s, {0, 0, 0, 215});
             DrawCircleV(p, radius, held ? Renderer::teamColor(static_cast<PlayerId>(who)) : c == over ? theme::gold : Color{216, 220, 222, 255});
-            const std::string text = nameOf(map_.sites[c]);
+            const std::string text = cityName(c);
             const float w = ui.width(text, size, true) * s, h = size * s;
             for (const Vector2 o : {Vector2{0, radius + h * 0.8f}, Vector2{0, -radius - h * 0.8f}, Vector2{w / 2 + radius + 5 * s, 0}, Vector2{-w / 2 - radius - 5 * s, 0}}) {
                 const Rectangle box{p.x + o.x - w / 2, p.y + o.y - h / 2, w, h};
+                if (box.y + h > view.y + view.height) continue;  // Jizan lies at the lower edge
                 if (std::any_of(taken.begin(), taken.end(), [&](const Rectangle& t) { return CheckCollisionRecs(t, box); })) continue;
                 taken.push_back(box);
                 ui.labelPx(text, p.x + o.x, p.y + o.y, size, held ? WHITE : c == over ? theme::gold : theme::text, true);

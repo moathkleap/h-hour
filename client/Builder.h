@@ -14,8 +14,9 @@ inline constexpr float kTile[MatCount] = {1.0f, 1.3f, 0.64f, 1.7f, 1.3f, 1.0f, 1
 struct Paint {
     unsigned char r, g, b;
     Mat m = Painted;
-    unsigned char mask = 0;  // 255: team colour, 64: glowing lamp
+    unsigned char mask = 0;  // 255: the owner's colour, 128: painted in the owner's colour as light or dark as this paint, 64: glowing lamp
 };
+constexpr Paint own(Paint p) { p.mask = 128; return p; }
 constexpr Paint dye(Paint p, int r, int g, int b) { return {static_cast<unsigned char>(r), static_cast<unsigned char>(g), static_cast<unsigned char>(b), p.m, p.mask}; }
 
 class Builder {
@@ -88,9 +89,11 @@ private:
     std::vector<Frame> stack_;
 };
 
+void onCard(Mesh& m);  // uploads a mesh and lets go of its copy in memory
+
 // Shared paints
 inline constexpr Paint kTeam{255, 255, 255, Painted, 255}, kTeamArmour{255, 255, 255, Armour, 255}, kTeamSheet{255, 255, 255, Corrugated, 255};
-inline constexpr Paint kTan{196, 172, 128, Armour}, kTanDark{150, 130, 96, Armour}, kGun{74, 74, 70, Steel}, kBlack{34, 34, 36, Painted}, kRubber{58, 56, 54, Rubber};
+inline constexpr Paint kTan{196, 172, 128, Armour, 128}, kTanDark{138, 122, 92, Armour, 128}, kGun{74, 74, 70, Steel}, kBlack{34, 34, 36, Painted}, kRubber{58, 56, 54, Rubber};
 inline constexpr Paint kSteel{168, 172, 176, Steel}, kSteelDark{96, 100, 106, Steel}, kWhite{226, 224, 216, Painted}, kYellow{222, 170, 40, Painted}, kRed{176, 44, 34, Painted}, kRustPipe{178, 112, 76, Rust};
 inline constexpr Paint kConcrete{190, 184, 170, Concrete}, kConcreteDark{146, 141, 130, Concrete}, kPad{176, 168, 150, Apron}, kAsphalt{92, 90, 88, Apron}, kRoof{150, 142, 130, Roof}, kRoofPale{204, 196, 180, Roof};
 inline constexpr Paint kWall{216, 200, 168, Plaster}, kWallPale{232, 224, 206, Plaster}, kSheet{188, 190, 186, Corrugated}, kSheetTan{196, 180, 146, Corrugated}, kGlass{150, 178, 192, Glass}, kVent{150, 152, 150, Louver}, kCanvas{160, 146, 108, Cloth}, kLamp{255, 232, 176, Painted, 64}, kBeacon{255, 60, 40, Painted, 64};

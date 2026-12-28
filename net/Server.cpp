@@ -87,10 +87,7 @@ int Server::commanderOf(const Hall& h, int slot) const {
 }
 
 uint8_t Server::freeCity(const Hall& h) const {
-    // The well-known ones first, then whatever is left.
     const auto free = [&](uint8_t c) { return std::none_of(h.room.slots.begin(), h.room.slots.end(), [&](const Slot& s) { return s.taken() && s.city == c; }); };
-    for (const char* id : {"riyadh", "tabuk", "jeddah", "abha", "dammam", "hail", "najran", "arar"})
-        for (uint8_t c : cities_) if (map_.sites[c].id == id && free(c)) return c;
     for (uint8_t c : cities_) if (free(c)) return c;
     return 0xFF;
 }
@@ -179,7 +176,7 @@ void Server::hear(Guest& g, Ask kind, const std::string& content) {
             h->room.code.clear();
             for (int i = 0; i < 5; ++i, r /= 32) h->room.code += kLetters[r % 32];
         } while (std::any_of(halls_.begin(), halls_.end(), [&](const auto& o) { return o->room.code == h->room.code; }));
-        for (size_t i = 0; i < h->room.slots.size(); ++i) { h->room.slots[i].team = static_cast<uint8_t>(i); if (i >= 4) h->room.slots[i].who = Who::Closed; }
+        for (size_t i = 0; i < h->room.slots.size(); ++i) { h->room.slots[i].team = static_cast<uint8_t>(i); }
         halls_.push_back(std::move(h));
         Hall& mine = *halls_.back();
         mine.room.slots[0] = {Who::Person, g.name, freeCity(mine), 0, false, false};
@@ -242,7 +239,7 @@ void Server::hear(Guest& g, Ask kind, const std::string& content) {
         uint8_t city = 0, team = 0;
         a(city); a(team);
         if (!a.finished() || h.world) return;
-        if (team >= gc::World::kMaxPlayers || !cityFree(city, g.slot)) { refuse(g, Error::BadCity); return; }
+        if (team >= kSeats || !cityFree(city, g.slot)) { refuse(g, Error::BadCity); return; }
         me.city = city;
         me.team = team;
         tellRoom(h);
@@ -261,7 +258,7 @@ void Server::hear(Guest& g, Ask kind, const std::string& content) {
         Who who = Who::Open;
         a(slot); a(who); a(city); a(team);
         if (!a.finished() || h.world) return;
-        if (!host || slot >= h.room.slots.size() || slot == g.slot || who >= Who::Count || team >= gc::World::kMaxPlayers) { refuse(g, Error::NotAllowed); return; }
+        if (!host || slot >= h.room.slots.size() || slot == g.slot || who >= Who::Count || team >= kSeats) { refuse(g, Error::NotAllowed); return; }
         Slot& s = h.room.slots[slot];
         if (city != 0xFF && city != s.city && !cityFree(city, slot)) { refuse(g, Error::BadCity); return; }
         if (who == Who::Person) { if (s.who == Who::Person) s.team = team; tellRoom(h); return; }

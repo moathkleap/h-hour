@@ -31,8 +31,8 @@ press city:tabuk                # its city: the new seat is chosen at once
 until net:city:tabuk == 2 10
 press who:3
 until net:players == 4 10
-press city:abha
-until net:city:abha == 3 10
+press city:jizan
+until net:city:jizan == 3 10
 press team:3
 until net:team:3 == 4 5
 until net:players == 4 10

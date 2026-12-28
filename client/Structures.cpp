@@ -103,14 +103,14 @@ void lorry(Builder& b, float x, float z, float yaw, Paint load) {
 void hq(Builder& b) {
     pad(b, 4, 4);
     // Office wing, command block, and the control room above it.
-    b.walls({0.95f, kPadTop, -0.35f}, {1.45f, 0.86f, 2.3f}, Office, kWallPale, 3, 0.145f, kRoofPale, 0.06f);
-    b.walls({-0.75f, kPadTop, -0.55f}, {1.95f, 1.15f, 1.9f}, Office, kWall, 4, 0.145f, kRoof, 0.06f);
+    b.walls({0.95f, kPadTop, -0.35f}, {1.45f, 0.86f, 2.3f}, Office, kWallPale, 3, 0.145f, own(kRoofPale), 0.06f);
+    b.walls({-0.75f, kPadTop, -0.55f}, {1.95f, 1.15f, 1.9f}, Office, kWall, 4, 0.145f, own(kRoof), 0.06f);
     b.box({-0.75f, 1.12f, -0.55f}, {2.02f, 0.075f, 1.97f}, kTeam, 0.008f);
-    b.walls({-1.0f, 1.21f, -0.75f}, {1.05f, 0.42f, 1.05f}, Facade, kWallPale, 1, 0.21f, kRoof, 0);
+    b.walls({-1.0f, 1.21f, -0.75f}, {1.05f, 0.42f, 1.05f}, Facade, kWallPale, 1, 0.21f, own(kRoof), 0);
     const auto ring = [](float r) { return std::vector<Vector2>{{-1.0f - r, -0.75f - r * 0.6f}, {-1.0f - r * 0.6f, -0.75f - r}, {-1.0f + r * 0.6f, -0.75f - r}, {-1.0f + r, -0.75f - r * 0.6f}, {-1.0f + r, -0.75f + r * 0.6f}, {-1.0f + r * 0.6f, -0.75f + r}, {-1.0f - r * 0.6f, -0.75f + r}, {-1.0f - r, -0.75f + r * 0.6f}}; };
     b.loft(ring(0.60f), ring(0.64f), 1.62f, 1.68f, kConcrete, kConcrete);
     b.loft(ring(0.55f), ring(0.66f), 1.68f, 1.93f, {120, 150, 168, Glass}, kSteelDark);
-    b.loft(ring(0.72f), ring(0.68f), 1.93f, 2.0f, kTeam, kRoofPale);
+    b.loft(ring(0.72f), ring(0.68f), 1.93f, 2.0f, kTeam, own(kRoofPale));
     for (int i = 0; i < 8; ++i) {
         const auto lo = ring(0.555f), hi = ring(0.665f);
         b.beam({lo[static_cast<size_t>(i)].x, 1.68f, lo[static_cast<size_t>(i)].y}, {hi[static_cast<size_t>(i)].x, 1.93f, hi[static_cast<size_t>(i)].y}, 0.022f, kSteelDark);
@@ -130,7 +130,7 @@ void hq(Builder& b) {
     for (int i = 0; i < 12; ++i) { const float a = PI / 6 * static_cast<float>(i); b.ball({0.95f + std::cos(a) * 0.57f, 0.975f, -0.85f + std::sin(a) * 0.57f}, 0.014f, kLamp, 6); }
     roofClutter(b, 0.45f, 1.45f, 0.05f, 0.65f, 0.92f, 9, 7);
     // Entrance hall with a colonnade.
-    b.walls({-0.75f, kPadTop, 0.62f}, {1.2f, 0.42f, 0.5f}, Glass, {168, 190, 200, Glass}, 2, 0.15f, kRoofPale, 0.05f);
+    b.walls({-0.75f, kPadTop, 0.62f}, {1.2f, 0.42f, 0.5f}, Glass, {168, 190, 200, Glass}, 2, 0.15f, own(kRoofPale), 0.05f);
     b.box({-0.75f, 0.5f, 0.95f}, {1.45f, 0.05f, 0.42f}, kConcrete, 0.012f);
     for (int i = 0; i < 5; ++i) b.tube({-1.38f + 0.315f * static_cast<float>(i), kPadTop, 1.1f}, {-1.38f + 0.315f * static_cast<float>(i), 0.5f, 1.1f}, 0.034f, 0.03f, kConcrete, 14);
     for (int i = 0; i < 3; ++i) b.box({-0.75f, kPadTop + 0.02f * static_cast<float>(i) - 0.005f, 1.22f - 0.06f * static_cast<float>(i)}, {1.4f, 0.025f, 0.14f}, kConcrete, 0.004f);
@@ -201,13 +201,13 @@ void power(Builder& b) {
     coolingTower(b, -0.47f, 0.45f, 0.92f);
     // Turbine hall
     b.box({0.45f, kPadTop, -0.3f}, {0.72f, 0.12f, 1.12f}, kConcrete, 0.01f);
-    b.hull({{0.1f, 0.18f}, {0.8f, 0.18f}, {0.8f, 0.55f}, {0.45f, 0.68f}, {0.1f, 0.55f}}, 0.55f, kSheet);
+    b.hull({{0.1f, 0.18f}, {0.8f, 0.18f}, {0.8f, 0.55f}, {0.45f, 0.68f}, {0.1f, 0.55f}}, 0.55f, own(kSheet));
     b.box({0.45f, 0.66f, 0}, {0.16f, 0.07f, 0.95f}, kVent, 0.008f);
     b.box({0.45f, 0.42f, 0.555f}, {0.5f, 0.09f, 0.012f}, {90, 116, 130, Glass}, 0);
     gate(b, 0.45f, 0.555f, 0.3f, 0.26f, {150, 158, 160, Louver});
     for (float z : {-0.38f, 0.0f, 0.38f}) b.box({0.812f, 0.36f, z}, {0.012f, 0.1f, 0.24f}, {90, 116, 130, Glass}, 0);
     for (float z : {-0.72f, -0.86f}) {
-        b.tube({0.18f, kPadTop, z}, {0.18f, 1.12f, z}, 0.05f, 0.042f, kSheet, 16);
+        b.tube({0.18f, kPadTop, z}, {0.18f, 1.12f, z}, 0.05f, 0.042f, own(kSheet), 16);
         b.tube({0.18f, 0.98f, z}, {0.18f, 1.06f, z}, 0.047f, 0.046f, kRed, 16, false);
     }
     // Transformer yard
@@ -236,10 +236,10 @@ void tent(Builder& b, float x, float z, float len) {
 
 void barracks(Builder& b) {
     pad(b, 3, 2);
-    b.walls({-0.25f, kPadTop, -0.52f}, {2.2f, 0.62f, 0.74f}, Facade, kWall, 3, 0.2f, kRoofPale, 0.05f);
+    b.walls({-0.25f, kPadTop, -0.52f}, {2.2f, 0.62f, 0.74f}, Facade, kWall, 3, 0.2f, own(kRoofPale), 0.05f);
     b.box({-0.25f, kPadTop, -0.52f}, {2.24f, 0.07f, 0.78f}, kConcreteDark, 0.008f);
     b.box({-0.25f, 0.6f, -0.52f}, {2.25f, 0.045f, 0.79f}, kTeam, 0.006f);
-    b.walls({-0.25f, kPadTop, -0.1f}, {0.42f, 0.78f, 0.24f}, Plaster, kWallPale, 1, 0.2f, kRoofPale, 0.04f);  // stair tower
+    b.walls({-0.25f, kPadTop, -0.1f}, {0.42f, 0.78f, 0.24f}, Plaster, kWallPale, 1, 0.2f, own(kRoofPale), 0.04f);  // stair tower
     b.box({-0.25f, 0.34f, 0.025f}, {0.12f, 0.36f, 0.01f}, {96, 122, 136, Glass}, 0);
     door(b, -0.25f, kPadTop, 0.025f, 0.15f, 0.2f);
     b.box({-0.25f, 0.3f, 0.12f}, {0.4f, 0.025f, 0.2f}, kConcrete, 0.005f);
@@ -258,7 +258,7 @@ void barracks(Builder& b) {
         b.box({1.22f, 0.7f, -0.62f + s * 0.165f}, {0.35f, 0.12f, 0.018f}, {150, 130, 98, Corrugated}, 0.003f);
         for (float t : {-1.0f, 1.0f}) b.beam({1.22f + s * 0.16f, 0.7f, -0.62f + t * 0.16f}, {1.22f + s * 0.16f, 0.98f, -0.62f + t * 0.16f}, 0.014f, kSteelDark);
     }
-    b.loft({{0.99f, -0.85f}, {1.45f, -0.85f}, {1.45f, -0.39f}, {0.99f, -0.39f}}, {{1.17f, -0.67f}, {1.27f, -0.67f}, {1.27f, -0.57f}, {1.17f, -0.57f}}, 0.97f, 1.07f, kSheetTan, kSheetTan);
+    b.loft({{0.99f, -0.85f}, {1.45f, -0.85f}, {1.45f, -0.39f}, {0.99f, -0.39f}}, {{1.17f, -0.67f}, {1.27f, -0.67f}, {1.27f, -0.57f}, {1.17f, -0.57f}}, 0.97f, 1.07f, own(kSheetTan), own(kSheetTan));
     b.tube({1.22f, 0.86f, -0.45f}, {1.3f, 0.85f, -0.4f}, 0.035f, 0.045f, kLamp, 10);
     b.ladder({1.05f, kPadTop, -0.42f}, 0.62f, 0.5f, kSteelDark);
     // Parade ground with obstacles, sandbag post at the gate
@@ -304,7 +304,7 @@ void shipyard(Builder& b) {
     // Building hall with its door to the slipway
     const float x0 = -1.72f, x1 = -0.12f, half = 1.02f, eaves = y + 0.92f, ridge = y + 1.24f, xm = (x0 + x1) / 2;
     b.box({xm, y, 0}, {x1 - x0 + 0.05f, 0.12f, half * 2 + 0.05f}, kConcrete, 0.008f);
-    b.box({xm, y + 0.1f, 0}, {x1 - x0, 0.82f, half * 2}, kSheet, 0.006f);
+    b.box({xm, y + 0.1f, 0}, {x1 - x0, 0.82f, half * 2}, own(kSheet), 0.006f);
     const Vector3 in{xm, y + 0.8f, 0};
     for (float s : {-1.0f, 1.0f}) {
         const auto roof = [&](float a, float c, float lift, Paint p) { b.face({{a, eaves + lift, s * (half + 0.03f)}, {c, eaves + lift, s * (half + 0.03f)}, {c, ridge + lift, 0}, {a, ridge + lift, 0}}, in, p); };
@@ -317,7 +317,7 @@ void shipyard(Builder& b) {
         for (int i = 0; i < 6; ++i) b.box({x0 + 0.05f + 0.3f * static_cast<float>(i), y + 0.1f, s * (half + 0.01f)}, {0.045f, 0.82f, 0.03f}, kSteelDark, 0.004f);
         b.beam({x0 - 0.03f, eaves, s * (half + 0.035f)}, {x1 + 0.03f, eaves, s * (half + 0.035f)}, 0.022f, kSteelDark);
     }
-    for (float x : {x0, x1}) b.face({{x, eaves - 0.01f, -half}, {x, eaves - 0.01f, half}, {x, ridge, 0}}, in, kSheet);
+    for (float x : {x0, x1}) b.face({{x, eaves - 0.01f, -half}, {x, eaves - 0.01f, half}, {x, ridge, 0}}, in, own(kSheet));
     b.beam({x0 - 0.04f, ridge + 0.004f, 0}, {x1 + 0.04f, ridge + 0.004f, 0}, 0.03f, kSteelDark);
     for (int i = 0; i < 4; ++i) b.tube({x0 + 0.2f + 0.36f * static_cast<float>(i), ridge - 0.02f, 0}, {x0 + 0.2f + 0.36f * static_cast<float>(i), ridge + 0.1f, 0}, 0.045f, 0.045f, kSteel, 12);
     b.enter({x1 + 0.01f, y - kPadTop, 0}, -PI / 2);
@@ -345,10 +345,10 @@ void shipyard(Builder& b) {
     b.beam({1.36f, y + 0.84f, -1.64f}, {1.92f, y + 1.72f, -1.64f}, 0.007f, kBlack);
     b.beam({1.92f, y + 0.5f, -1.64f}, {1.92f, y + 1.72f, -1.64f}, 0.006f, kBlack);
     // Offices, stores, steel for the next hull
-    b.walls({-1.35f, y, 1.54f}, {0.95f, 0.5f, 0.56f}, Facade, kWallPale, 2, 0.2f, kRoofPale, 0.05f);
+    b.walls({-1.35f, y, 1.54f}, {0.95f, 0.5f, 0.56f}, Facade, kWallPale, 2, 0.2f, own(kRoofPale), 0.05f);
     door(b, -1.35f, y, 1.83f, 0.12f, 0.2f);
     antenna(b, {-1.7f, y + 0.55f, 1.4f}, 0.45f);
-    b.walls({-1.5f, y, -1.55f}, {0.62f, 0.4f, 0.5f}, Plaster, kWall, 1, 0.3f, kRoof, 0.04f);
+    b.walls({-1.5f, y, -1.55f}, {0.62f, 0.4f, 0.5f}, Plaster, kWall, 1, 0.3f, own(kRoof), 0.04f);
     b.tube({-1.55f, y + 0.4f, -1.55f}, {-1.55f, y + 0.82f, -1.55f}, 0.045f, 0.036f, kSteel, 14);
     for (int i = 0; i < 5; ++i) b.box({-0.62f, y + 0.02f * static_cast<float>(i), -1.55f}, {0.62f, 0.016f, 0.34f}, i % 2 ? kSteelDark : kRustPipe, 0.002f);
     for (int i = 0; i < 5; ++i) b.tube({-0.05f, y + 0.035f + 0.06f * static_cast<float>(i / 3), -1.72f + 0.075f * static_cast<float>(i % 3) + 0.037f * static_cast<float>(i / 3)}, {0.62f, y + 0.035f + 0.06f * static_cast<float>(i / 3), -1.72f + 0.075f * static_cast<float>(i % 3) + 0.037f * static_cast<float>(i / 3)}, 0.034f, 0.034f, i % 2 ? kSteel : kRustPipe, 12);
@@ -363,14 +363,14 @@ void factory(Builder& b) {
     pad(b, 4, 3);
     // Assembly hall: concrete plinth, sheet walls, saw-tooth roof with skylights to the north
     b.box({-0.35f, kPadTop, -0.4f}, {2.75f, 0.16f, 1.75f}, kConcrete, 0.01f);
-    b.box({-0.35f, 0.2f, -0.4f}, {2.7f, 0.72f, 1.7f}, kSheetTan, 0.008f);
+    b.box({-0.35f, 0.2f, -0.4f}, {2.7f, 0.72f, 1.7f}, own(kSheetTan), 0.008f);
     b.box({-0.35f, 0.84f, -0.4f}, {2.74f, 0.1f, 1.74f}, kTeamSheet, 0.006f);
     for (int i = 0; i < 5; ++i) {
         const float x0 = -1.7f + 0.54f * static_cast<float>(i), x1 = x0 + 0.54f, y = 0.94f, h = 0.27f, z0 = -1.25f, z1 = 0.45f;
         const Vector3 in{x0 + 0.2f, y + 0.05f, -0.4f};
-        b.face({{x0, y + h, z0}, {x1, y, z0}, {x1, y, z1}, {x0, y + h, z1}}, in, kSheet);
+        b.face({{x0, y + h, z0}, {x1, y, z0}, {x1, y, z1}, {x0, y + h, z1}}, in, own(kSheet));
         b.face({{x0, y, z0}, {x0, y + h, z0}, {x0, y + h, z1}, {x0, y, z1}}, in, {112, 140, 154, Glass});
-        for (float z : {z0, z1}) b.face({{x0, y, z}, {x1, y, z}, {x0, y + h, z}}, in, kSheetTan);
+        for (float z : {z0, z1}) b.face({{x0, y, z}, {x1, y, z}, {x0, y + h, z}}, in, own(kSheetTan));
         b.beam({x0, y + h, z0 - 0.01f}, {x0, y + h, z1 + 0.01f}, 0.02f, kSteelDark);
         for (float z : {-0.95f, -0.4f, 0.15f}) b.tube({x0 + 0.3f, y + 0.08f, z}, {x0 + 0.3f, y + 0.2f, z}, 0.035f, 0.035f, kSteel, 10);
     }
@@ -383,7 +383,7 @@ void factory(Builder& b) {
         line(b, x + 0.46f, 0.95f, 0.02f, 0.85f, kYellow);
     }
     // Offices, stack, services
-    b.walls({1.42f, kPadTop, -0.85f}, {0.85f, 0.62f, 0.85f}, Facade, kWallPale, 3, 0.2f, kRoofPale, 0.05f);
+    b.walls({1.42f, kPadTop, -0.85f}, {0.85f, 0.62f, 0.85f}, Facade, kWallPale, 3, 0.2f, own(kRoofPale), 0.05f);
     door(b, 1.42f, kPadTop, -0.42f, 0.13f, 0.2f);
     roofClutter(b, 1.15f, 1.65f, -1.1f, -0.6f, 0.68f, 12, 4);
     b.tube({1.45f, kPadTop, -0.05f}, {1.45f, 1.72f, -0.05f}, 0.1f, 0.072f, dye(kConcrete, 196, 186, 172), 18);
@@ -416,7 +416,7 @@ void logistics(Builder& b) {
     pad(b, 3, 3);
     b.box({-0.35f, kPadTop, -0.72f}, {2.05f, 0.14f, 1.2f}, kConcrete, 0.01f);
     b.enter({0, 0, -0.72f});
-    b.hull({{-1.36f, 0.18f}, {0.66f, 0.18f}, {0.66f, 0.62f}, {-0.35f, 0.82f}, {-1.36f, 0.62f}}, 0.58f, kSheet);
+    b.hull({{-1.36f, 0.18f}, {0.66f, 0.18f}, {0.66f, 0.62f}, {-0.35f, 0.82f}, {-1.36f, 0.62f}}, 0.58f, own(kSheet));
     b.box({-0.35f, 0.8f, 0}, {0.2f, 0.07f, 1.0f}, kVent, 0.008f);
     for (float x : {-1.0f, 0.3f}) for (float z : {-0.3f, 0.3f}) b.box({x, 0.68f, z}, {0.12f, 0.05f, 0.12f}, kVent, 0.006f);
     b.leave();
@@ -442,7 +442,7 @@ void logistics(Builder& b) {
     b.box({-0.34f, 0.93f, 0.71f}, {0.2f, 0.1f, 0.2f}, kSteelDark, 0.008f);
     for (float s : {-0.07f, 0.07f}) b.beam({-0.34f + s, 0.74f, 0.71f}, {-0.34f + s, 0.95f, 0.71f}, 0.006f, kBlack);
     // Control building, trucks, pallets
-    b.walls({1.05f, kPadTop, -0.95f}, {0.6f, 0.62f, 0.7f}, Office, kWallPale, 2, 0.15f, kRoofPale, 0.05f);
+    b.walls({1.05f, kPadTop, -0.95f}, {0.6f, 0.62f, 0.7f}, Office, kWallPale, 2, 0.15f, own(kRoofPale), 0.05f);
     b.box({1.05f, 0.62f, -0.95f}, {0.64f, 0.05f, 0.74f}, kTeam, 0.006f);
     door(b, 1.05f, kPadTop, -0.595f, 0.12f, 0.2f);
     b.dish({1.05f, 0.7f, -1.05f}, 0.14f, 0.5f, 0.7f);
@@ -460,7 +460,7 @@ void logistics(Builder& b) {
 
 void radar(Builder& b) {
     pad(b, 2, 2);
-    b.walls({-0.42f, kPadTop, -0.45f}, {0.9f, 0.42f, 0.8f}, Facade, kWall, 2, 0.2f, kRoofPale, 0.045f);
+    b.walls({-0.42f, kPadTop, -0.45f}, {0.9f, 0.42f, 0.8f}, Facade, kWall, 2, 0.2f, own(kRoofPale), 0.045f);
     b.box({-0.42f, 0.42f, -0.45f}, {0.94f, 0.045f, 0.84f}, kTeam, 0.006f);
     door(b, -0.42f, kPadTop, -0.045f, 0.12f, 0.2f);
     roofClutter(b, -0.75f, -0.45f, -0.7f, -0.2f, 0.48f, 21, 4);
@@ -507,10 +507,10 @@ void radarHead(Builder& b) {
 
 void research(Builder& b) {
     pad(b, 3, 3);
-    b.walls({-0.55f, kPadTop, -0.62f}, {1.6f, 0.66f, 1.3f}, Office, {236, 236, 230}, 3, 0.15f, kRoofPale, 0.06f);
+    b.walls({-0.55f, kPadTop, -0.62f}, {1.6f, 0.66f, 1.3f}, Office, {236, 236, 230}, 3, 0.15f, own(kRoofPale), 0.06f);
     b.box({-0.55f, 0.665f, -0.62f}, {1.66f, 0.045f, 1.36f}, kTeam, 0.006f);
     // Glass atrium
-    b.loft({{0.27f, -1.2f}, {1.05f, -1.2f}, {1.25f, -0.9f}, {1.25f, -0.1f}, {0.95f, 0.2f}, {0.27f, 0.2f}}, {{0.27f, -1.1f}, {0.92f, -1.1f}, {1.08f, -0.85f}, {1.08f, -0.18f}, {0.85f, 0.05f}, {0.27f, 0.05f}}, kPadTop, 0.86f, {140, 176, 192, Glass}, kRoofPale);
+    b.loft({{0.27f, -1.2f}, {1.05f, -1.2f}, {1.25f, -0.9f}, {1.25f, -0.1f}, {0.95f, 0.2f}, {0.27f, 0.2f}}, {{0.27f, -1.1f}, {0.92f, -1.1f}, {1.08f, -0.85f}, {1.08f, -0.18f}, {0.85f, 0.05f}, {0.27f, 0.05f}}, kPadTop, 0.86f, {140, 176, 192, Glass}, own(kRoofPale));
     b.box({0.72f, 0.86f, -0.52f}, {0.5f, 0.08f, 0.7f}, {150, 184, 198, Glass}, 0.01f);
     for (float z : {-1.2f, -0.5f, 0.2f}) b.beam({0.27f, kPadTop, z}, {0.27f, 0.88f, z * 0.93f - 0.06f}, 0.03f, kWhite);
     // Observatory dome on its drum
@@ -524,7 +524,7 @@ void research(Builder& b) {
     }
     roofClutter(b, -1.2f, -0.9f, -0.35f, -0.1f, 0.72f, 31, 3);
     // Test hall with pressure vessels and pipes
-    b.walls({-0.75f, kPadTop, 0.55f}, {1.2f, 0.42f, 0.62f}, Corrugated, kSheet, 1, 0.3f, kRoof, 0.03f);
+    b.walls({-0.75f, kPadTop, 0.55f}, {1.2f, 0.42f, 0.62f}, Corrugated, own(kSheet), 1, 0.3f, own(kRoof), 0.03f);
     gate(b, -0.95f, 0.87f, 0.4f, 0.3f, {166, 172, 172, Louver});
     door(b, -0.42f, kPadTop, 0.865f, 0.11f, 0.19f);
     roofClutter(b, -1.2f, -0.3f, 0.4f, 0.7f, 0.48f, 33, 4);
@@ -551,11 +551,11 @@ void repair(Builder& b) {
     for (float x : {-1.2f, -0.4f, 0.4f}) b.truss({x, 0.96f, -1.18f}, {x, 0.96f, 0.13f}, 0.12f, 8, 0.02f, kSteelDark);
     for (int i = 0; i < 2; ++i) {
         const float z0 = i ? -0.52f : -1.25f, z1 = i ? 0.22f : -0.52f, y0 = i ? 1.08f : 0.97f, y1 = i ? 0.97f : 1.08f;
-        b.face({{-1.3f, y0, z0}, {0.5f, y0, z0}, {0.5f, y1, z1}, {-1.3f, y1, z1}}, {0, 0.5f, -0.52f}, kSheet);
-        b.face({{-1.3f, y0 - 0.02f, z0}, {0.5f, y0 - 0.02f, z0}, {0.5f, y1 - 0.02f, z1}, {-1.3f, y1 - 0.02f, z1}}, {0, 3, -0.52f}, kSheet);
+        b.face({{-1.3f, y0, z0}, {0.5f, y0, z0}, {0.5f, y1, z1}, {-1.3f, y1, z1}}, {0, 0.5f, -0.52f}, own(kSheet));
+        b.face({{-1.3f, y0 - 0.02f, z0}, {0.5f, y0 - 0.02f, z0}, {0.5f, y1 - 0.02f, z1}, {-1.3f, y1 - 0.02f, z1}}, {0, 3, -0.52f}, own(kSheet));
         b.box({-0.4f, 0.93f, i ? 0.22f : -1.25f}, {1.82f, 0.07f, 0.04f}, kTeam, 0.004f);
     }
-    b.box({-0.4f, kPadTop, -1.2f}, {1.7f, 0.5f, 0.05f}, kSheetTan, 0.004f);
+    b.box({-0.4f, kPadTop, -1.2f}, {1.7f, 0.5f, 0.05f}, own(kSheetTan), 0.004f);
     b.box({-0.4f, 0.74f, -0.9f}, {1.7f, 0.04f, 0.05f}, kYellow, 0.004f);
     b.box({-0.4f, 0.74f, -0.15f}, {1.7f, 0.04f, 0.05f}, kYellow, 0.004f);
     b.box({-0.75f, 0.77f, -0.52f}, {0.1f, 0.07f, 0.85f}, kYellow, 0.006f);
@@ -570,7 +570,7 @@ void repair(Builder& b) {
     b.box({0.08f, kPadTop - 0.012f, -0.5f}, {0.24f, 0.014f, 0.9f}, kBlack, 0);
     for (float s : {-1.0f, 1.0f}) line(b, 0.08f + s * 0.15f, -0.5f, 0.025f, 0.95f, kYellow);
     // Workshop building
-    b.walls({1.0f, kPadTop, -0.6f}, {0.72f, 0.52f, 1.35f}, Corrugated, kSheetTan, 1, 0.3f, kRoof, 0.04f);
+    b.walls({1.0f, kPadTop, -0.6f}, {0.72f, 0.52f, 1.35f}, Corrugated, own(kSheetTan), 1, 0.3f, own(kRoof), 0.04f);
     b.box({1.0f, 0.5f, -0.6f}, {0.76f, 0.05f, 1.39f}, kTeam, 0.006f);
     gate(b, 1.0f, 0.085f, 0.42f, 0.34f, {166, 172, 172, Louver});
     roofClutter(b, 0.8f, 1.2f, -1.1f, -0.2f, 0.58f, 41, 5);
@@ -754,13 +754,13 @@ void refinery(Builder& b) {
     b.tube({1.72f, 1.88f, -1.2f}, {1.72f, 1.95f, -1.2f}, 0.036f, 0.042f, kSteelDark, 12);
     b.pipe({{1.72f, 0.14f, -1.18f}, {1.72f, 0.14f, -0.9f}, {1.4f, 0.14f, -0.72f}}, 0.022f, kRustPipe, 8);
     // Control building
-    b.walls({1.35f, kPadTop, 0.55f}, {0.85f, 0.42f, 0.5f}, Office, kWallPale, 2, 0.15f, kRoofPale, 0.05f);
+    b.walls({1.35f, kPadTop, 0.55f}, {0.85f, 0.42f, 0.5f}, Office, kWallPale, 2, 0.15f, own(kRoofPale), 0.05f);
     b.box({1.35f, 0.425f, 0.55f}, {0.89f, 0.045f, 0.54f}, kTeam, 0.005f);
     door(b, 1.35f, kPadTop, 0.805f, 0.12f, 0.2f);
     roofClutter(b, 1.05f, 1.65f, 0.42f, 0.7f, 0.5f, 51, 4);
     // Loading bay for tankers on the +Z side
     for (float x : {-1.5f, -0.65f, 0.2f}) for (float z : {0.42f, 1.0f}) { b.box({x, kPadTop, z}, {0.09f, 0.06f, 0.09f}, kConcrete, 0.006f); b.beam({x, 0.1f, z}, {x, 0.72f, z}, 0.034f, kSteelDark); }
-    b.box({-0.65f, 0.71f, 0.71f}, {1.95f, 0.05f, 0.82f}, kSheet, 0.006f);
+    b.box({-0.65f, 0.71f, 0.71f}, {1.95f, 0.05f, 0.82f}, own(kSheet), 0.006f);
     b.box({-0.65f, 0.69f, 1.125f}, {1.97f, 0.09f, 0.03f}, kTeam, 0.004f);
     for (float x : {-1.08f, -0.22f}) {
         b.box({x, kPadTop, 0.56f}, {0.1f, 0.24f, 0.1f}, kWhite, 0.008f);

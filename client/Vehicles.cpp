@@ -3,7 +3,7 @@
 
 namespace {
 
-constexpr Paint kSkin{186, 140, 104, Plaster}, kUniform{232, 212, 168, Cloth}, kVest{168, 150, 108, Cloth}, kBoot{120, 96, 70, Painted}, kOlive{104, 108, 76, Painted}, kDarkGlass{44, 62, 74, Glass};
+constexpr Paint kSkin{186, 140, 104, Plaster}, kUniform{232, 212, 168, Cloth, 128}, kVest{168, 150, 108, Cloth}, kBoot{120, 96, 70, Painted}, kOlive{104, 108, 76, Painted}, kDarkGlass{44, 62, 74, Glass};
 
 struct Stance { float aim = 0; bool kneel = false; int weapon = 0; };  // weapon: 0 rifle, 1 machine gun, 2 launcher, 3 spare tube
 

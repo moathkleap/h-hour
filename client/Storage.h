@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <string>
+#include "Device.h"
 
 // Stars won in the campaign, by mission and level. It opens missions and decides nothing in a battle.
 struct Progress {
@@ -13,7 +14,7 @@ struct Progress {
     int total() const { int n = 0; for (const auto& [id, s] : stars) n += of(id); return n; }
 };
 
-struct Settings { bool arabic = true, shadows = true; float effects = 0.8f, music = 0.5f; };
+struct Settings { bool arabic = true, shadows = true; float effects = 0.8f, music = 0.5f; bool rich = !device::kPhone; };  // rich: the enhanced graphics level
 
 // For playing online: the name others see, the last server, and the way back into a match after a crash.
 struct Online { std::string name, address, code, token; };

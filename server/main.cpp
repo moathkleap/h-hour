@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--local")) o.local = true;
         else { std::printf("H-Hour-server [--port 7420] [--rooms 4] [--data <folder>] [--local]\n"); return 2; }
     }
-    o.guests = o.rooms * gc::World::kMaxPlayers + 16;
+    o.guests = o.rooms * net::kSeats + 16;
     const std::string exe = argv[0];
     const size_t cut = exe.find_last_of("/\\");
     const std::string here = cut == std::string::npos ? "." : exe.substr(0, cut);

@@ -4,8 +4,8 @@
 
 namespace {
 
-constexpr Paint kHaze{146, 154, 160, Armour}, kHazeDark{104, 112, 118, Armour}, kDeck{86, 92, 94, Armour}, kBoot{70, 38, 34, Painted}, kSootTop{44, 44, 46, Painted};
-constexpr Paint kPane{44, 60, 72, Glass}, kMark{226, 226, 218, Painted}, kRaft{232, 232, 226, Painted}, kHullBlack{58, 62, 66, Painted}, kHullBlackPale{74, 78, 82, Painted}, kBronze{170, 128, 64, Steel}, kBoat{204, 92, 34, Painted};
+constexpr Paint kHaze{146, 154, 160, Armour, 128}, kHazeDark{104, 112, 118, Armour, 128}, kDeck{86, 92, 94, Armour}, kBoot{70, 38, 34, Painted}, kSootTop{44, 44, 46, Painted};
+constexpr Paint kPane{44, 60, 72, Glass}, kMark{226, 226, 218, Painted}, kRaft{232, 232, 226, Painted}, kHullBlack{58, 62, 66, Painted, 128}, kHullBlackPale{74, 78, 82, Painted, 128}, kBronze{170, 128, 64, Steel}, kBoat{204, 92, 34, Painted};
 
 // One cross-section: half widths at the waterline and of the deck, height of the deck, how far the deck reaches ahead of the waterline.
 struct Section { float x, water, deck, y, rake = 0; };

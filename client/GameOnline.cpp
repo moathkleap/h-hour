@@ -15,6 +15,7 @@ void Game::offline() {
     line_ = nullptr;
     me_ = 0;
     for (size_t i = 0; i < Renderer::tones.size(); ++i) Renderer::tones[i] = static_cast<uint8_t>(i);
+    render_.iconsFor(me_);
 }
 
 void Game::join(net::Client& line) {
@@ -26,6 +27,7 @@ void Game::join(net::Client& line) {
     line_ = &line;
     me_ = opening_.me;
     for (size_t p = 0; p < opening_.seats.size(); ++p) Renderer::tones[p] = opening_.seats[p].slot;
+    render_.iconsFor(me_);
     ai_.reset();
     world_ = std::make_unique<World>(data_, map_, net::setupOf(map_, opening_.seats));
     world_->mirror(me_, [&line](const Command& c) { line.command(c); });
@@ -36,7 +38,8 @@ void Game::join(net::Client& line) {
     seen_ = again;
     if (again) { rig_ = rig; want_ = want; say(pick("عاد الاتصال بالخادم", "The connection is back"), theme::green); return; }
     lookAt(map_.sites[opening_.seats[me_].city].pos + Vec2{0, 2});
-    say(pick("بدأت المباراة. ابنِ محطة طاقة ثم ثكنة، وسيطر على المدن لزيادة الدخل", "The match has begun. Build a power station, then barracks, and take cities for income"), theme::gold);
+    say(pick("بدأت المباراة. لونك ", "The match has begun. Your colour is ") + Renderer::toneName(me_) + pick("، فكل ما بهذا اللون لك", ": everything in it is yours"), bright(Renderer::teamColor(me_)));
+    say(pick("ابنِ محطة طاقة ثم ثكنة، وسيطر على المدن لزيادة الدخل", "Build a power station, then barracks, and take cities for income"), theme::gold);
     std::string friends;
     for (PlayerId p = 0; p < opening_.seats.size(); ++p) if (p != me_ && world_->allied(p, me_)) friends += (friends.empty() ? "" : pick("، ", ", ")) + who(p);
     if (!friends.empty()) say(pick("معك في الفريق: ", "On your team: ") + friends, theme::blue);
@@ -175,7 +178,7 @@ Game::Exit Game::drawOnlineMenu() {
     const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
     bool changed = (a || b) && in_.pressed(Input::Left);
     if (ui_.button("language", pick("English", "العربية"), place(), 19)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
-    if (ui_.button("shadows", render_.shadows ? pick("الظلال: تعمل", "Shadows: on") : pick("الظلال: متوقفة", "Shadows: off"), place(), 19)) { render_.shadows = !render_.shadows; changed = true; }
+    if (pictureRow(place())) changed = true;
     if (!world_->player(me_).defeated) {
         if (ui_.button("concede", giveUp_ ? pick("تأكيد الاستسلام", "Confirm: give up") : pick("استسلام", "Give up"), place(), 19, giveUp_)) {
             if (giveUp_) { line_->concede(); paused_ = false; }

@@ -8,19 +8,11 @@
 #include <thread>
 #include <vector>
 #include "Builder.h"
+#include "Gl.h"
 #include "Materials.h"
 
-#ifdef __ANDROID__
-#include <EGL/egl.h>
-#define GC_CALL
-#else
-extern "C" void* glfwGetProcAddress(const char* name);  // GLFW is part of raylib
-#define GC_CALL __stdcall
-#endif
 
 namespace {
-
-constexpr int N = 512;
 
 struct Texel { float r, g, b, gloss, metal, height, shade; };
 
@@ -237,27 +229,11 @@ Texel surface(Mat m, float u, float v) {
 
 }  // namespace
 
-bool Materials::create(const std::function<void(float)>& told) {
-    using ImageFn = void(GC_CALL*)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*);
-    using SubFn = void(GC_CALL*)(unsigned, int, int, int, int, int, int, int, unsigned, unsigned, const void*);
-    using GenFn = void(GC_CALL*)(int, unsigned*);
-    using TwoFn = void(GC_CALL*)(unsigned, unsigned);
-    using OneFn = void(GC_CALL*)(unsigned);
-    using ParamFn = void(GC_CALL*)(unsigned, unsigned, float);
-#ifdef __ANDROID__
-    const auto fn = [](const char* n) { return eglGetProcAddress(n); };
-#else
-    const auto fn = [](const char* n) { return glfwGetProcAddress(n); };
-#endif
-    const auto image = reinterpret_cast<ImageFn>(fn("glTexImage3D"));
-    const auto part3 = reinterpret_cast<SubFn>(fn("glTexSubImage3D"));
-    const auto gen = reinterpret_cast<GenFn>(fn("glGenTextures"));
-    const auto bind = reinterpret_cast<TwoFn>(fn("glBindTexture"));
-    const auto unit = reinterpret_cast<OneFn>(fn("glActiveTexture"));
-    const auto mips = reinterpret_cast<OneFn>(fn("glGenerateMipmap"));
-    const auto param = reinterpret_cast<ParamFn>(fn("glTexParameterf"));
-    if (!image || !part3 || !gen || !bind || !unit || !mips || !param) return false;
-
+bool Materials::create(int size, const std::function<void(float)>& told) {
+    const gl::Api& g = gl::api();
+    if (!g.texImage3D || !g.genTextures || !g.bindTexture || !g.activeTexture || !g.generateMipmap || !g.texParameteri || !g.texParameterf) return false;
+    if (size == size_) return true;
+    const int N = size;
     std::vector<unsigned char> colour(static_cast<size_t>(N * N * 4) * MatCount), detail(colour.size());
     std::vector<std::thread> crew;
     std::atomic<int> done{0};
@@ -286,19 +262,20 @@ bool Materials::create(const std::function<void(float)>& told) {
     }
     for (std::thread& w : crew) w.join();
 
-    constexpr unsigned kArray = 0x8C1A, kRgba = 0x1908, kRgba8 = 0x8058, kByte = 0x1401;
     const std::vector<unsigned char>* source[2] = {&colour, &detail};
     for (int i = 0; i < 2; ++i) {
-        gen(1, &ids_[i]);
-        unit(0x84C0 + static_cast<unsigned>(kFirstUnit + i));
-        bind(kArray, ids_[i]);
-        image(kArray, 0, static_cast<int>(kRgba8), N, N, MatCount, 0, kRgba, kByte, source[i]->data());
-        param(kArray, 0x2801, static_cast<float>(0x2703));  // trilinear
-        param(kArray, 0x2800, static_cast<float>(0x2601));
-        param(kArray, 0x84FE, 8);                             // anisotropy keeps roofs sharp at a low angle
-        mips(kArray);
+        if (ids_[i]) g.deleteTextures(1, &ids_[i]);
+        g.genTextures(1, &ids_[i]);
+        g.activeTexture(gl::kUnit0 + static_cast<unsigned>(kFirstUnit + i));
+        g.bindTexture(gl::kArray, ids_[i]);
+        g.texImage3D(gl::kArray, 0, static_cast<int>(gl::kRgba8), N, N, MatCount, 0, gl::kRgba, gl::kByte, source[i]->data());
+        g.texParameteri(gl::kArray, gl::kMinFilter, static_cast<int>(gl::kTrilinear));
+        g.texParameteri(gl::kArray, gl::kMagFilter, static_cast<int>(gl::kLinear));
+        g.texParameterf(gl::kArray, gl::kAnisotropy, 8);  // keeps roofs sharp at a low angle
+        g.generateMipmap(gl::kArray);
     }
-    unit(0x84C0);
+    g.activeTexture(gl::kUnit0);
+    size_ = size;
     return true;
 }
 

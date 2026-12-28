@@ -514,6 +514,17 @@ void Builder::bake(float edge, float voxel, float reach, bool ground) {
     }
 }
 
+void onCard(Mesh& m) {
+    static unsigned short some = 0;  // raylib only asks whether there are indices; none of these meshes is ever unloaded
+    UploadMesh(&m, false);
+    for (float** p : {&m.vertices, &m.normals, &m.texcoords, &m.texcoords2, &m.tangents}) { MemFree(*p); *p = nullptr; }
+    MemFree(m.colors);
+    m.colors = nullptr;
+    if (!m.indices) return;
+    MemFree(m.indices);
+    m.indices = &some;
+}
+
 Mesh Builder::upload() const {
     std::vector<Vert> unique;
     std::vector<unsigned> index;
@@ -554,10 +565,6 @@ Mesh Builder::upload() const {
         m.indices = static_cast<unsigned short*>(MemAlloc(static_cast<unsigned>(index.size() * 2)));
         for (size_t i = 0; i < index.size(); ++i) m.indices[i] = static_cast<unsigned short>(index[i]);
     }
-    UploadMesh(&m, false);
-    // The copy on the graphics card is enough. The indices stay: raylib looks at them to see how to draw the mesh.
-    for (float** p : {&m.vertices, &m.normals, &m.texcoords, &m.texcoords2, &m.tangents}) { MemFree(*p); *p = nullptr; }
-    MemFree(m.colors);
-    m.colors = nullptr;
+    onCard(m);
     return m;
 }

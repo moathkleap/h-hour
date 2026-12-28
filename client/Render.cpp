@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "Device.h"
+#include "Gl.h"
 #include "Shaders.h"
 #include "Text.h"
 #include "raymath.h"
@@ -14,7 +15,7 @@ using namespace gc;
 
 namespace {
 constexpr int kChunk = 32;            // cells per terrain chunk
-constexpr int kShadowSize = device::kPhone ? 1024 : 2048;
+constexpr int kNoiseUnit = 14;        // raylib uses the units below 12, Materials 12 and 13, Picture 15
 constexpr Vector3 kSun{-0.5145f, 0.7409f, -0.4322f};
 
 float mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -37,8 +38,26 @@ Matrix basis(Vector3 pos, Vector3 f, Vector3 u, float s) {
 std::array<uint8_t, Renderer::kTones> Renderer::tones{0, 1, 2, 3, 4, 5, 6, 7};
 
 Color Renderer::teamColor(PlayerId p) {
-    constexpr Color all[kTones] = {{38, 150, 92, 255}, {196, 48, 40, 255}, {40, 104, 204, 255}, {222, 168, 34, 255}, {132, 66, 184, 255}, {34, 172, 184, 255}, {232, 106, 32, 255}, {222, 92, 156, 255}};
+    constexpr Color all[kTones] = {{16, 138, 62, 255}, {214, 30, 28, 255}, {24, 88, 226, 255}, {60, 212, 226, 255}, {196, 58, 206, 255},  // far apart from each other and from sand
+                                       {255, 214, 20, 255}, {240, 112, 20, 255}, {236, 236, 240, 255}};
     return p < kTones ? all[tones[p] % kTones] : Color{206, 204, 196, 255};
+}
+
+std::string Renderer::toneName(PlayerId p) {
+    constexpr std::pair<const char*, const char*> all[kTones] = {{"أخضر", "green"}, {"أحمر", "red"}, {"أزرق", "blue"}, {"سماوي", "cyan"}, {"بنفسجي", "purple"}, {"أصفر", "yellow"}, {"برتقالي", "orange"}, {"أبيض", "white"}};
+    const auto& n = all[p < kTones ? tones[p] % kTones : kTones - 1];
+    return text::pick(n.first, n.second);
+}
+
+void Renderer::iconsFor(PlayerId p) {
+    const uint8_t tone = p < kTones ? tones[p] : 0;
+    if (tone == iconTone_) return;
+    for (RenderTexture2D& t : unitIcons_) UnloadRenderTexture(t);
+    for (RenderTexture2D& t : buildingIcons_) UnloadRenderTexture(t);
+    const std::array<uint8_t, kTones> kept = tones;
+    tones[0] = iconTone_ = tone;  // they are drawn as those of the first player
+    makeIcons([](float) {});
+    tones = kept;
 }
 
 float CameraRig::pitch() const {
@@ -57,17 +76,14 @@ Camera3D CameraRig::camera() const {
     return c;
 }
 
-Shader Renderer::makeShader(const char* vs, const char* fs, bool instanced) {
-#ifdef __ANDROID__
-    const std::string start = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\n";
-#else
-    const std::string start = "#version 330\n";
-#endif
-    const std::string head = start + (device::kPhone ? "#define PHONE\n" : "") + "#define SHADOW " + std::to_string(kShadowSize) + ".0\n";
+Shader Renderer::makeShader(const char* vs, const char* fs, bool instanced, bool rich, const char* with) const {
+    const std::string head = glslStart() + (rich ? "#define RICH\n" : "") + with + "#define SHADOW " + std::to_string(shadowSize_) + ".0\n";
     const std::string v = head + vs, f = head + kGlslCommon + fs;
     Shader s = LoadShaderFromMemory(v.c_str(), f.c_str());
     s.locs[SHADER_LOC_MAP_ROUGHNESS] = GetShaderLocation(s, "shadowMap");
     if (instanced) s.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(s, "instanceTransform");
+    const std::pair<const char*, int> units[] = {{"noiseMap", kNoiseUnit}, {"farMap", Picture::kFarUnit}};
+    for (const auto& [name, unit] : units) if (const int at = GetShaderLocation(s, name); at >= 0) SetShaderValue(s, at, &unit, SHADER_UNIFORM_INT);
     return s;
 }
 
@@ -107,7 +123,57 @@ Image makePuffs() {
 }
 }  // namespace
 
-std::string Renderer::load(const World& world, const std::string& dir, const std::function<void(float)>& told) {
+std::string Renderer::change(const std::function<void(float)>& told) {
+    if (made_ && wanted == rich_) return "";
+    rich_ = wanted;
+    if (rich_ && (!able_ || !picture_.open())) { able_ = false; wanted = rich_ = false; }
+    if (!rich_) { picture_.close(); lamps_.clear(); ruts_.clear(); }
+    const int size = rich_ ? 3072 : 1024;
+    if (size != shadowSize_) {
+        if (shadow_.id) rlUnloadFramebuffer(shadow_.id);  // and the depth with it
+        shadow_ = {};
+        shadow_.id = rlLoadFramebuffer();
+        shadow_.texture.width = shadow_.texture.height = shadowSize_ = size;
+        if (shadow_.id) {
+            rlEnableFramebuffer(shadow_.id);
+            shadow_.depth.id = rlLoadTextureDepth(size, size, false);
+            shadow_.depth.width = shadow_.depth.height = size;
+            shadow_.depth.format = 19;
+            shadow_.depth.mipmaps = 1;
+            rlFramebufferAttach(shadow_.id, shadow_.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+            if (!rlFramebufferComplete(shadow_.id)) shadow_.id = 0;
+            rlDisableFramebuffer();
+        }
+    }
+    for (Shader* s : programs(true)) { if (s->id && s->id != rlGetShaderIdDefault()) UnloadShader(*s); *s = {}; }
+    const char* kinds[] = {"#define LAND\n", "#define LAND\n#define WATER\n", "#define WATER\n"};
+    for (size_t i = 0; i < terrainShader_.size(); ++i) terrainShader_[i] = makeShader(kTerrainVs, kTerrainFs, false, rich_, (std::string(kinds[i / 2]) + (i % 2 ? "" : "#define CLOSE\n")).c_str());
+    lineShader_ = makeShader(kLineVs, kLineFs, false, rich_);
+    for (size_t i = 0; i < 2; ++i) {
+        objectShader_[i] = makeShader(kObjectVs, kObjectFs, true, rich_, i ? "#define UNFINISHED\n" : "");
+        depthShader_[i] = makeShader(kObjectVs, kDepthFs, true, rich_, i ? "#define DEPTH\n#define UNFINISHED\n" : "#define DEPTH\n");
+    }
+    if (rich_) effectShader_ = makeShader(kEffectVs, kEffectFs, false, true);
+    told(0.1f);
+    for (const Shader* s : programs(true))
+        if ((s != &effectShader_ || rich_) && (!IsShaderValid(*s) || s->id == rlGetShaderIdDefault())) return "this graphics card could not compile the shaders (OpenGL 3.3 is needed, or OpenGL ES 3.0 on a phone)";
+    if (!materials_.create(rich_ ? 512 : 256, [&](float f) { told(0.1f + 0.9f * f); })) return "this graphics card has no texture arrays (OpenGL 3.3 is needed)";
+    for (const Shader& s : objectShader_) materials_.attach(s);
+    for (const Shader& s : terrainShader_) materials_.attach(s);
+
+    if (!made_) for (Material* m : {&terrainMat_, &lineMat_, &objectMat_, &depthMat_}) *m = LoadMaterialDefault();
+    for (const auto& [m, s] : {std::pair<Material*, Shader>{&terrainMat_, terrainShader_[0]}, {&lineMat_, lineShader_}, {&objectMat_, objectShader_[0]}}) {
+        m->shader = s;
+        m->maps[2].texture = fog_;
+        m->maps[3].texture = shadow_.depth;
+    }
+    terrainMat_.maps[0].texture = albedo_;
+    terrainMat_.maps[1].texture = normal_;
+    made_ = true;
+    return "";
+}
+
+std::string Renderer::load(const World& world, const std::string& dir, bool rich, const std::function<void(float)>& told) {
     map_ = &world.map();
     const auto part = [&](float from, float to) { return [&told, from, to](float f) { told(from + (to - from) * f); }; };
     double since = GetTime();
@@ -115,10 +181,9 @@ std::string Renderer::load(const World& world, const std::string& dir, const std
     const auto mark = [&](const char* what) { const double now = GetTime(); took += std::string(" ") + what + " " + text::fixed(static_cast<float>(now - since)); since = now; };
     models_.build(part(0, 0.5f));
     mark("models");
-    if (!materials_.create(part(0.5f, 0.7f))) return "this graphics card has no texture arrays (OpenGL 3.3 is needed)";
-    mark("surfaces");
-    albedo_ = LoadTexture((dir + "/map/albedo.png").c_str());
-    told(0.74f);
+    const Image ground = LoadImage((dir + "/map/albedo.png").c_str());
+    albedo_ = LoadTextureFromImage(ground);
+    told(0.53f);
     normal_ = LoadTexture((dir + "/map/normal.png").c_str());
     if (!albedo_.id || !normal_.id) return "cannot read data/map/albedo.png or normal.png";
     for (Texture2D* t : {&albedo_, &normal_}) {
@@ -143,49 +208,28 @@ std::string Renderer::load(const World& world, const std::string& dir, const std
         SetTextureFilter(dot_, TEXTURE_FILTER_TRILINEAR);
     }
 
-    told(0.78f);
-    mark("map");
-    terrainShader_ = makeShader(kTerrainVs, kTerrainFs, false);
-    lineShader_ = makeShader(kLineVs, kLineFs, false);
-    told(0.8f);
-    objectShader_ = makeShader(kObjectVs, kObjectFs, true);
-    depthShader_ = makeShader(kObjectVs, kDepthFs, true);
-    for (const Shader& s : {terrainShader_, lineShader_, objectShader_, depthShader_})
-        if (!IsShaderValid(s) || s.id == rlGetShaderIdDefault()) return "this graphics card could not compile the shaders (OpenGL 3.3 is needed, or OpenGL ES 3.0 on a phone)";
-
-    for (const Shader& s : {objectShader_, terrainShader_}) materials_.attach(s);
-
-    shadow_.id = rlLoadFramebuffer();
-    shadow_.texture.width = shadow_.texture.height = kShadowSize;
-    if (shadow_.id) {
-        rlEnableFramebuffer(shadow_.id);
-        shadow_.depth.id = rlLoadTextureDepth(kShadowSize, kShadowSize, false);
-        shadow_.depth.width = shadow_.depth.height = kShadowSize;
-        shadow_.depth.format = 19;
-        shadow_.depth.mipmaps = 1;
-        rlFramebufferAttach(shadow_.id, shadow_.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
-        if (!rlFramebufferComplete(shadow_.id)) shadow_.id = 0;
-        rlDisableFramebuffer();
+    {   // chance values for everything uneven: sand, rust, dust, clouds
+        Rng rng{0x2545F4914F6CDD1Dull};
+        std::vector<unsigned char> chance(256 * 256), px(chance.size() * 4);
+        for (unsigned char& c : chance) c = static_cast<unsigned char>(rng.next() >> 20);
+        for (size_t i = 0; i < chance.size(); ++i) {  // each point also holds its three neighbours, so that one look is enough
+            const size_t x = i % 256, y = i / 256, x1 = (x + 1) % 256, y1 = (y + 1) % 256 * 256;
+            px[i * 4] = chance[i]; px[i * 4 + 1] = chance[y * 256 + x1]; px[i * 4 + 2] = chance[y1 + x]; px[i * 4 + 3] = chance[y1 + x1];
+        }
+        const Texture2D noise = LoadTextureFromImage({px.data(), 256, 256, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+        SetTextureWrap(noise, TEXTURE_WRAP_REPEAT);
+        rlActiveTextureSlot(kNoiseUnit);
+        rlEnableTexture(noise.id);
+        rlActiveTextureSlot(0);
     }
 
-    const auto material = [&](Shader s) {
-        Material m = LoadMaterialDefault();
-        m.shader = s;
-        m.maps[2].texture = fog_;
-        m.maps[3].texture = shadow_.depth;
-        return m;
-    };
-    terrainMat_ = material(terrainShader_);
-    terrainMat_.maps[0].texture = albedo_;
-    terrainMat_.maps[1].texture = normal_;
-    lineMat_ = material(lineShader_);
-    objectMat_ = material(objectShader_);
-    depthMat_ = LoadMaterialDefault();
-    depthMat_.shader = depthShader_;
-
-    told(0.82f);
-    mark("shaders");
-    buildTerrain(part(0.82f, 0.92f));
+    told(0.58f);
+    mark("map");
+    wanted = rich;
+    if (const std::string err = change(part(0.58f, 0.82f)); !err.empty()) return err;
+    mark("surfaces");
+    buildTerrain(ground, part(0.82f, 0.92f));
+    UnloadImage(ground);
     mark("ground");
     if (const std::string err = buildLines(dir + "/map/lines.bin"); !err.empty()) return err;
     buildCities();
@@ -202,13 +246,25 @@ void Renderer::reset(const World& world) {
     map_ = &world.map();
     std::fill(fogNow_.begin(), fogNow_.end(), 0.0f);
     before_.clear(); after_.clear();
-    exhibits.clear(); particles_.clear(); wrecks_.clear(); tracers_.clear(); sparks_.clear(); scorches_.clear(); wakes_.clear(); trails_.clear(); remembered_.clear();
+    exhibits.clear(); particles_.clear(); wrecks_.clear(); tracers_.clear(); sparks_.clear(); scorches_.clear(); wakes_.clear(); trails_.clear(); lamps_.clear(); ruts_.clear(); remembered_.clear();
 }
 
 // ---------------------------------------------------------------- static geometry
 
-void Renderer::buildTerrain(const std::function<void(float)>& told) {
+void Renderer::buildTerrain(const Image& ground, const std::function<void(float)>& told) {
     const Map& m = *map_;
+    // How blue the ground is under a piece, at least and at most, by the same measure as in the shader.
+    const auto kindOf = [&](int cx, int cy, int w, int h) -> size_t {
+        const auto at = [](int cell, int cells, int points, int more) { return std::clamp(cell * points / cells + more, 0, points - 1); };
+        int low = 255, high = -255;
+        for (int y = at(cy, m.h, ground.height, -3); y <= at(cy + h, m.h, ground.height, 3); ++y)
+            for (int x = at(cx, m.w, ground.width, -3); x <= at(cx + w, m.w, ground.width, 3); ++x) {
+                const Color c = GetImageColor(ground, x, y);
+                low = std::min(low, c.b - c.r);
+                high = std::max(high, c.b - c.r);
+            }
+        return high <= -4 ? 0 : low >= 13 ? 2 : 1;
+    };
     const int V = m.verts, stride = m.w * V + 1;
     for (int cy = 0; cy < m.h; cy += kChunk) {
         told(static_cast<float>(cy) / static_cast<float>(m.h));
@@ -243,13 +299,12 @@ void Renderer::buildTerrain(const std::function<void(float)>& told) {
                         const auto at = [&](int a, int b) { return static_cast<unsigned short>(b * sx + a); };
                         for (unsigned short k : {at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)}) *t++ = k;
                     }
-                UploadMesh(&mesh, false);
-                MemFree(mesh.vertices);  // the copy on the graphics card is enough
-                mesh.vertices = nullptr;
+                onCard(mesh);
                 c.lod[static_cast<size_t>(l)] = mesh;
             }
             c.centre = {static_cast<float>(cx) + static_cast<float>(w) / 2, (low + high) / 2, static_cast<float>(cy) + static_cast<float>(h) / 2};
             c.radius = std::sqrt(static_cast<float>(w * w + h * h)) / 2 + (high - low) / 2;
+            c.kind = kindOf(cx, cy, w, h);
             chunks_.push_back(c);
         }
     }
@@ -276,7 +331,7 @@ std::string Renderer::buildLines(const std::string& file) {
         m.normals = static_cast<float*>(copy(side));
         m.texcoords = static_cast<float*>(copy(uv));
         m.indices = static_cast<unsigned short*>(copy(index));
-        UploadMesh(&m, false);
+        onCard(m);
         lines_.push_back(m);
         pos.clear(); side.clear(); uv.clear(); index.clear();
     };
@@ -372,7 +427,7 @@ void Renderer::buildCities() {
                 if (i < side && j < side)
                     for (int k : {0, 2 * side + 1, 1, 1, 2 * side + 1, 2 * side + 2}) g.indices[t++] = static_cast<unsigned short>(v + k);
             }
-        UploadMesh(&g, false);
+        onCard(g);
         lines_.insert(lines_.begin(), g);  // under the roads
 
         std::vector<CityBlock> blocks;
@@ -417,6 +472,11 @@ void Renderer::buildCities() {
 }
 
 void Renderer::makeIcons(const std::function<void(float)>& told) {
+    // Finished pictures, so drawn with the program that writes finished colours.
+    const Shader plain = makeShader(kObjectVs, kObjectFs, true, false);
+    materials_.attach(plain);
+    const std::array<Shader, 2> usual = objectShader_;
+    objectShader_ = {plain, plain};
     const auto shoot = [&](const Models::Pair& p, float size, float lift, bool ship = false) {
         RenderTexture2D rt = LoadRenderTexture(512, 384);
         Camera3D cam{ship ? Vector3{size * 0.62f, size * 0.72f, size * 1.7f} : Vector3{size * 1.05f, size * 0.95f, size * 1.35f}, {0, lift, 0}, {0, 1, 0}, 32, CAMERA_PERSPECTIVE};
@@ -424,14 +484,16 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
         BeginTextureMode(rt);
         ClearBackground(BLANK);
         BeginMode3D(cam);
-        setUniforms(objectShader_, cam.position, size, false, false);
+        setUniforms(plain, cam.position, size, false, false);
         batches_.clear();
         const Vector3 f = Vector3Normalize({1, 0, 0.35f});
         add(p.body, 0, basis({0, 0, 0}, f, {0, 1, 0}, 1), {0, ship ? 2000.0f : 1000.0f});
         if (p.hasHead) add(p.head, 0, basis({f.x * p.headX, p.headY, f.z * p.headX}, f, {0, 1, 0}, 1), {0, ship ? 2000.0f : 1000.0f});
-        flush(objectMat_);
+        flush();
         EndMode3D();
         EndTextureMode();
+        rlUnloadFramebuffer(rt.id);      // the picture stays, the depth is not needed again
+        rt.id = 0;
         GenTextureMipmaps(&rt.texture);  // smooth edges when the small icon is drawn
         SetTextureFilter(rt.texture, TEXTURE_FILTER_TRILINEAR);
         return rt;
@@ -442,17 +504,33 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
     const std::array<float, kBuildingTypes> buildingSize{5.0f, 2.7f, 3.4f, 4.5f, 3.7f, 3.0f, 3.6f, 3.5f, 2.5f, 2.5f, 4.7f, 6.3f, 2.4f, 4.9f};
     for (size_t i = 0; i < buildingIcons_.size(); ++i) buildingIcons_[i] = shoot(models_.buildings[i], buildingSize[i], models_.buildings[i].height * 0.36f);
     batches_.clear();
+    objectShader_ = usual;
+    UnloadShader(plain);
 }
 
 // ---------------------------------------------------------------- per frame
 
-void Renderer::setUniforms(const Shader& s, Vector3 eye, float dist, bool shadowsOn, bool fogOn) {
+std::vector<Shader*> Renderer::programs(bool depth) {
+    std::vector<Shader*> all{&lineShader_, &objectShader_[0], &objectShader_[1], &effectShader_};
+    for (Shader& s : terrainShader_) all.push_back(&s);
+    if (depth) for (Shader& s : depthShader_) all.push_back(&s);
+    return all;
+}
+
+void Renderer::setUniforms(const Shader& s, Vector3 eye, float dist, bool shadowsOn, bool fogOn) const {
     const float misc[4] = {time_, dist, shadowsOn ? 1.0f : 0.0f, fogOn ? 1.0f : 0.0f};
     const float size[2] = {static_cast<float>(map_->w), static_cast<float>(map_->h)};
     SetShaderValue(s, GetShaderLocation(s, "viewPos"), &eye, SHADER_UNIFORM_VEC3);
     SetShaderValue(s, GetShaderLocation(s, "mapSize"), size, SHADER_UNIFORM_VEC2);
     SetShaderValue(s, GetShaderLocation(s, "misc"), misc, SHADER_UNIFORM_VEC4);
     if (shadowsOn) SetShaderValueMatrix(s, GetShaderLocation(s, "lightVP"), lightVP_);
+}
+
+void Renderer::setLamps(const Shader& s) const {
+    SetShaderValue(s, GetShaderLocation(s, "lamps"), &lampCount_, SHADER_UNIFORM_INT);
+    if (!lampCount_) return;
+    SetShaderValueV(s, GetShaderLocation(s, "lamp"), lampAt_.data(), SHADER_UNIFORM_VEC4, lampCount_);
+    SetShaderValueV(s, GetShaderLocation(s, "lampGlow"), lampGlow_.data(), SHADER_UNIFORM_VEC3, lampCount_);
 }
 
 void Renderer::setFrustum(const Matrix& m) {
@@ -476,9 +554,10 @@ void Renderer::add(const Models::Shape& shape, PlayerId owner, Matrix m, Extra e
     m.m11 = e.ghost;
     m.m15 = e.phase;
     const bool coarse = Vector3Distance(camera_.position, {m.m12, m.m13, m.m14}) > fineRange;
+    const bool unfinished = e.cut < 500;
     for (Batch& b : batches_)
-        if (b.shape == &shape && b.coarse == coarse && b.owner == owner) { b.at.push_back(m); return; }
-    batches_.push_back({&shape, coarse, owner, {m}});
+        if (b.shape == &shape && b.coarse == coarse && b.unfinished == unfinished && b.owner == owner) { b.at.push_back(m); return; }
+    batches_.push_back({&shape, coarse, unfinished, owner, {m}});
 }
 
 void Renderer::addPair(const Models::Pair& p, PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange) {
@@ -703,9 +782,11 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
     }
 }
 
-void Renderer::flush(Material& mat, bool shadow) {
+void Renderer::flush(bool shadow) {
+    Material& mat = shadow ? depthMat_ : objectMat_;
     for (const Batch& b : batches_) {
         if (b.at.empty()) continue;
+        mat.shader = (shadow ? depthShader_ : objectShader_)[b.unfinished];
         mat.maps[0].color = teamColor(b.owner);
         DrawMeshInstanced(b.coarse || shadow ? b.shape->coarse : b.shape->fine, mat, b.at.data(), static_cast<int>(b.at.size()));
     }
@@ -714,7 +795,7 @@ void Renderer::flush(Material& mat, bool shadow) {
 void Renderer::shadowPass(const CameraRig& rig) {
     shadowOn_ = shadows && shadow_.id && rig.distance < 90;
     if (!shadowOn_) return;
-    const float size = std::clamp(std::ceil(rig.distance / 4) * 4 * 1.9f, 14.0f, 150.0f), texel = size / kShadowSize;
+    const float size = std::clamp(std::ceil(rig.distance / 4) * 4 * 1.9f, 14.0f, 150.0f), texel = size / static_cast<float>(shadowSize_);
     const Vector3 r = Vector3Normalize(Vector3CrossProduct(Vector3Negate(kSun), {0, 1, 0})), u = Vector3CrossProduct(r, Vector3Negate(kSun));
     Vector3 t = rig.target;
     // Moving in whole texels keeps shadow edges still while the camera pans.
@@ -728,7 +809,7 @@ void Renderer::shadowPass(const CameraRig& rig) {
     ClearBackground(WHITE);
     BeginMode3D(light);
     lightVP_ = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
-    flush(depthMat_, true);
+    flush(true);
     EndMode3D();
     EndTextureMode();
 }
@@ -763,7 +844,9 @@ void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt
     collect(w, rig, alpha, me, all);
     shadowPass(rig);
 
-    shrunk_ = share < 0.99f;
+    developed_ = rich_ && picture_.begin(static_cast<int>(static_cast<float>(GetRenderWidth()) * share), static_cast<int>(static_cast<float>(GetRenderHeight()) * share));
+    if (rich_ && !developed_) able_ = wanted = false;  // out of memory: the light level takes over before the next picture
+    shrunk_ = !rich_ && share < 0.99f;
     if (shrunk_) {
         const int wide = static_cast<int>(static_cast<float>(GetScreenWidth()) * share), high = static_cast<int>(static_cast<float>(GetScreenHeight()) * share);
         if (small_.texture.width != wide || small_.texture.height != high) {
@@ -776,18 +859,65 @@ void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt
     if (shrunk_) { BeginTextureMode(small_); ClearBackground({9, 13, 19, 255}); }
     rlSetClipPlanes(nearPlane, farPlane);
     BeginMode3D(camera_);
-    for (const Shader& s : {terrainShader_, lineShader_, objectShader_}) setUniforms(s, camera_.position, rig.distance, shadowOn_, true);
+    for (const Shader* s : programs(false)) if (s != &effectShader_) setUniforms(*s, camera_.position, rig.distance, shadowOn_, true);
+    if (developed_) {
+        const auto weight = [&](const Lamp& l) { const float left = 1 - l.age / l.life; return left * left * l.reach * (l.glow.x + l.glow.y) / (4 + Vector3Distance(l.at, camera_.target)); };
+        std::vector<const Lamp*> best;
+        for (const Lamp& l : lamps_) if (inView(l.at, l.reach)) best.push_back(&l);
+        lampCount_ = static_cast<int>(std::min(best.size(), lampAt_.size()));
+        std::partial_sort(best.begin(), best.begin() + lampCount_, best.end(), [&](const Lamp* a, const Lamp* b) { return weight(*a) > weight(*b); });
+        for (size_t i = 0; i < static_cast<size_t>(lampCount_); ++i) {
+            const Lamp& l = *best[i];
+            const float left = 1 - l.age / l.life;
+            lampAt_[i] = {l.at.x, l.at.y, l.at.z, l.reach};
+            lampGlow_[i] = Vector3Scale(l.glow, left * left);
+        }
+        setUniforms(effectShader_, camera_.position, rig.distance, shadowOn_, true);
+        for (const Shader* s : programs(false)) setLamps(*s);
+    }
     for (const Chunk& c : chunks_) {
         if (!inView(c.centre, c.radius + 0.5f)) continue;
         const float d = Vector3Distance(c.centre, camera_.position) - c.radius;
+        terrainMat_.shader = terrainShader_[c.kind * 2 + (d > 130 ? 1 : 0)];
         DrawMesh(c.lod[d < 60 ? 0 : d < 170 ? 1 : 2], terrainMat_, MatrixIdentity());
     }
     rlDisableDepthMask();
     rlDisableBackfaceCulling();
     for (const Mesh& m : lines_) DrawMesh(m, lineMat_, MatrixIdentity());
+    if (developed_) drawRuts();
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
-    flush(objectMat_);
+    flush();
+    if (!developed_) return;
+    picture_.shade(static_cast<float>(nearPlane), static_cast<float>(farPlane), camera_.fovy, rig.distance);
+    SetShaderValue(effectShader_, GetShaderLocation(effectShader_, "lens"), picture_.lens().data(), SHADER_UNIFORM_VEC4);
+    rlNormal3f(0, 0, 1);
+    BeginShaderMode(effectShader_);  // for all that is drawn piece by piece until the end
+}
+
+// Two lines where the wheels or tracks went. They lie a little nearer to the eye than the ground, so that it never hides them.
+void Renderer::drawRuts() const {
+    if (distance_ > 80) return;
+    BeginShaderMode(effectShader_);
+    rlBegin(RL_QUADS);
+    rlNormal3f(0, 1, 1);
+    for (const Rut& r : ruts_)
+        for (size_t i = 0; i + 1 < r.points.size(); ++i) {
+            const RutPoint &a = r.points[i], &b = r.points[i + 1];
+            if (distance(a.at, b.at) > 0.9f || !inView({a.at.x, ground(a.at), a.at.y}, 0.5f)) continue;
+            for (float s : {-0.15f, 0.15f}) {
+                const auto edge = [&](const RutPoint& p, float x) {
+                    const Vec2 q = p.at + p.aside * (s + x);
+                    const Vector3 g{q.x, ground(q) + 0.012f, q.y}, d = Vector3Subtract(camera_.position, g);
+                    rlColor4ub(92, 78, 60, static_cast<unsigned char>(64 * std::clamp((45 - p.age) / 20, 0.0f, 1.0f)));
+                    const Vector3 v = Vector3Add(g, Vector3Scale(d, 0.10f / Vector3Length(d)));
+                    rlVertex3f(v.x, v.y, v.z);
+                };
+                edge(a, -0.035f); edge(a, 0.035f); edge(b, 0.035f); edge(b, -0.035f);
+            }
+        }
+    rlEnd();
+    EndShaderMode();
 }
 
 void Renderer::ghost(const World& w, BuildingType t, int cx, int cy, bool ok, PlayerId me) {
@@ -795,7 +925,7 @@ void Renderer::ghost(const World& w, BuildingType t, int cx, int cy, bool ok, Pl
     const Vec2 pos{static_cast<float>(cx) + static_cast<float>(d.w) / 2, static_cast<float>(cy) + static_cast<float>(d.h) / 2};
     for (Batch& b : batches_) b.at.clear();
     addPair(models_.buildings[static_cast<size_t>(t)], me, {pos.x, ground(pos) + 0.03f, pos.y}, yardTurn(t, w.data(), pos), 0, false, {0, 1000, ok ? 1.0f : 2.0f});
-    flush(objectMat_);
+    flush();
     if (d.weapon.armed()) ring(pos, d.weapon.range, {255, 196, 70, 170});
 }
 
@@ -836,6 +966,7 @@ void Renderer::puff(Vector3 at, Vector3 vel, float life, float size, float grow,
 void Renderer::burst(Vector3 at, float size, bool fire, bool onGround) {
     const int n = 3 + static_cast<int>(size * 7);
     if (fire) {
+        shine(Vector3Add(at, {0, 0.35f * size, 0}), 3.0f * size + 0.8f, {3.6f, 1.7f, 0.55f}, 0.55f);
         puff(at, {0, 0, 0}, 0.12f, size * 3.4f, 0, {255, 226, 160, 255}, true);
         puff(at, {0, 0.2f, 0}, 0.5f, size * 4.2f, 0, {255, 130, 50, 70}, true);  // light thrown on the surroundings
         for (int i = 0; i < n; ++i)
@@ -899,6 +1030,12 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
                 if (t->tips.size() > 22) t->tips.erase(t->tips.begin());
                 t->strength = std::clamp(std::fabs(b.roll) * 1.5f + 0.18f, 0.0f, 1.0f);
             }
+        }
+        const UnitDef& kind = w.data()[u.type];
+        if (rich_ && u.alive && u.moving && kind.armor != Armor::Infantry && !kind.flies() && !kind.floats() && map_->inside(u.pos) && !map_->road(map_->index(u.pos)) && !wet(u.pos) && distance_ < 130 && (all || w.sees(me, u))) {
+            auto r = std::find_if(ruts_.begin(), ruts_.end(), [&](const Rut& q) { return q.id == u.id; });
+            if (r == ruts_.end()) { ruts_.push_back({}); r = ruts_.end() - 1; r->id = u.id; }
+            if (r->points.empty() || distance(r->points.back().at, u.pos) > 0.3f) r->points.push_back({u.pos, {-ahead.y, ahead.x}, 0});
         }
         if (u.alive && w.data()[u.type].pump) {
             const bool known = before_[i].id == u.id;
@@ -974,6 +1111,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
             const Vector3 flat = Vector3Normalize({dir.x, 0, dir.z}), muzzle = Vector3Add(at, {flat.x * gun.x - flat.z * aside, gun.y, flat.z * gun.x + flat.x * aside});
             const float s = e.warhead == Warhead::Bullet ? 0.16f : e.warhead == Warhead::Autocannon ? 0.24f : 0.5f;
             puff(muzzle, {0, 0, 0}, 0.08f, s * 1.5f, 0, {255, 214, 130, 255}, true);
+            shine(Vector3Add(muzzle, {0, 0.1f, 0}), 0.7f + 3.2f * s, {3.4f * s + 0.6f, 2.0f * s + 0.35f, 0.8f * s + 0.1f}, 0.1f);
             for (int i = 0; i < 2; ++i) puff(Vector3Add(muzzle, Vector3Scale(dir, s * (0.3f + 0.35f * static_cast<float>(i)))), Vector3Scale(dir, 1.5f), 0.1f, s * (0.9f - 0.3f * static_cast<float>(i)), 0, {255, 178, 84, 255}, true);
             if (e.warhead == Warhead::Bullet) {
                 to = Vector3Add(to, {rnd(-0.2f, 0.2f), rnd(-0.1f, 0.15f), rnd(-0.2f, 0.2f)});
@@ -1067,6 +1205,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
     for (const Wreck& k : wrecks_)
         if (!k.falling && k.age < (w.data()[k.type].floats() ? 8.5f : 22.0f) && inView({k.pos.x, ground(k.pos), k.pos.y}, 2)) {
             if (rnd() < 0.7f) puff({k.pos.x + rnd(-0.12f, 0.12f), ground(k.pos) + 0.4f, k.pos.y + rnd(-0.12f, 0.12f)}, {rnd(0.34f, 0.60f), rnd(0.7f, 1.1f), rnd(-0.20f, 0.02f)}, 3.4f, 0.22f, 0.36f, smokeTone(rnd(52, 104), 150), false);
+            if (k.age < 9) shine({k.pos.x, ground(k.pos) + 0.45f, k.pos.y}, 1.9f, Vector3Scale({1.9f, 0.85f, 0.25f}, rnd(0.6f, 1.2f)), 0.22f);
             if (k.age < 9) for (int i = 0; i < 2; ++i) puff({k.pos.x + rnd(-0.22f, 0.22f), ground(k.pos) + 0.3f, k.pos.y + rnd(-0.22f, 0.22f)}, {0.05f, rnd(0.5f, 0.9f), 0}, 0.4f, 0.3f, -0.3f, {255, static_cast<unsigned char>(rnd(110, 170)), 46, 220}, true);
         }
     for (const Building& b : w.buildings()) {
@@ -1080,6 +1219,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
             if (vent.kind == Vent::Flame) {
                 for (int i = 0; i < 3; ++i) puff(p, {rnd(0.05f, 0.22f), rnd(0.5f, 1.1f), rnd(-0.05f, 0.05f)}, rnd(0.22f, 0.42f), 0.15f, -0.12f, {255, static_cast<unsigned char>(rnd(110, 180)), 50, 235}, true);
                 puff(p, {0, 0.1f, 0}, 0.16f, 0.5f, 0, {255, 150, 60, 46}, true);
+                shine(p, 2.4f, Vector3Scale({1.7f, 0.8f, 0.25f}, rnd(0.7f, 1.2f)), 0.22f);
                 if (rnd() < 0.3f) puff({p.x + 0.08f, p.y + 0.3f, p.z}, {0.3f, 0.6f, 0.06f}, 2.2f, 0.12f, 0.35f, {60, 56, 54, 80}, false);
             }
         }
@@ -1087,6 +1227,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
         if (hp < 0.55f) {
             const Vector3 p = Vector3Add(at, {rnd(-0.6f, 0.6f), 0.7f, rnd(-0.6f, 0.6f)});
             puff(p, {rnd(0.3f, 0.55f), rnd(0.7f, 1.1f), rnd(-0.18f, 0.02f)}, 2.6f, 0.34f, 0.45f, smokeTone(rnd(56, 108), 140), false);
+            if (hp < 0.3f) shine(p, 2.0f, Vector3Scale({1.8f, 0.8f, 0.25f}, rnd(0.6f, 1.2f)), 0.22f);
             if (hp < 0.3f) puff(p, {0, 0.6f, 0}, 0.5f, 0.45f, -0.4f, {255, 140, 50, 220}, true);
         }
     }
@@ -1136,7 +1277,7 @@ void Renderer::end(const World& w, float alpha, float dt) {
         } else
             tracers_.push_back({Vector3Subtract(pos, Vector3Scale(dir, p.weapon.warhead == Warhead::Cannon ? 0.9f : 0.5f)), pos, 0, 0.001f, p.weapon.warhead == Warhead::Cannon ? 0.05f : 0.03f, {255, 206, 120, 255}});
     }
-    flush(objectMat_);
+    flush();
 
     // Flames of the jets, smoke of falling aircraft
     if (distance_ < 78)
@@ -1178,8 +1319,11 @@ void Renderer::end(const World& w, float alpha, float dt) {
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
+    // Only the enhanced level listens to this: how softly things meet the ground, and 1 lit by the sun or more for their own light.
+    const auto way = [](float soft, float light) { rlNormal3f(soft, light, 1); };
     for (const bool glow : {false, true}) {
         BeginBlendMode(glow ? BLEND_ADDITIVE : BLEND_ALPHA);
+        way(0, 1);
         rlSetTexture(dot_.id);
         rlBegin(RL_QUADS);
         if (!glow && distance_ < 130) {  // foam and shadows lying on the water
@@ -1231,6 +1375,7 @@ void Renderer::end(const World& w, float alpha, float dt) {
         for (const Particle& p : particles_) {
             if (p.glow != glow) continue;
             const float k = p.age / p.life, s = std::max(0.01f, p.size + p.grow * p.age);
+            way(s * 0.35f, !glow ? 1.0f : p.look ? 1.5f + 2.2f * (1 - k) * (1 - k) : 3.6f);  // flames cool down
             const auto pale = [&](unsigned char c) { return glow ? c : static_cast<unsigned char>(static_cast<float>(c) + (178 - static_cast<float>(c)) * 0.35f * k); };
             rlColor4ub(pale(p.color.r), pale(p.color.g), pale(p.color.b), static_cast<unsigned char>(static_cast<float>(p.color.a) * (1 - k) * (glow ? 1 : 1.1f - 0.7f * k) * std::min(1.0f, 0.3f + k * 8)));
             const float ca = std::cos(p.turn) * s, sa = std::sin(p.turn) * s, tx = p.look % 2 ? 0.5f : 0, ty = p.look / 2 ? 0.5f : 0;
@@ -1245,6 +1390,7 @@ void Renderer::end(const World& w, float alpha, float dt) {
         rlSetTexture(0);
         if (!glow) {  // vapour trails and rotor blur
             rlBegin(RL_QUADS);
+            way(0, 0);
             for (const Trail& t : trails_)
                 for (size_t side = 0; side < 2; ++side)
                     for (size_t i = 0; i + 1 < t.tips.size(); ++i) {
@@ -1272,6 +1418,7 @@ void Renderer::end(const World& w, float alpha, float dt) {
         }
         if (glow) {
             rlBegin(RL_QUADS);
+            way(0, 6);
             for (const Tracer& t : tracers_) {
                 const Vector3 d = Vector3Subtract(t.to, t.from);
                 const Vector3 s = Vector3Scale(Vector3Normalize(Vector3CrossProduct(d, look)), t.width * std::max(1.0f, distance_ / 28));
@@ -1298,7 +1445,10 @@ void Renderer::end(const World& w, float alpha, float dt) {
     }
     rlEnableDepthMask();
     rlEnableBackfaceCulling();
+    rlNormal3f(0, 0, 1);
+    if (developed_) EndShaderMode();
     EndMode3D();
+    if (developed_) picture_.end();
     if (shrunk_) {
         EndTextureMode();
         rlDisableColorBlend();  // smoke leaves holes in the picture's own transparency
@@ -1310,6 +1460,10 @@ void Renderer::end(const World& w, float alpha, float dt) {
 
     for (Spark& p : sparks_) { p.age += dt; p.vel.y -= 7 * dt; p.pos = Vector3Add(p.pos, Vector3Scale(p.vel, dt)); if (p.pos.y < ground({p.pos.x, p.pos.z})) p.age = p.life; }
     for (Scorch& b : scorches_) b.age += dt;
+    for (Lamp& l : lamps_) l.age += dt;
+    std::erase_if(lamps_, [](const Lamp& l) { return l.age >= l.life; });
+    for (Rut& r : ruts_) { for (RutPoint& p : r.points) p.age += dt; std::erase_if(r.points, [](const RutPoint& p) { return p.age >= 45; }); }
+    std::erase_if(ruts_, [](const Rut& r) { return r.points.empty(); });
     std::erase_if(sparks_, [](const Spark& p) { return p.age >= p.life; });
     std::erase_if(scorches_, [](const Scorch& b) { return b.age >= (b.foam ? 5 : 70); });
     for (Wake& k : wakes_) { for (WakePoint& p : k.points) p.age += dt; std::erase_if(k.points, [](const WakePoint& p) { return p.age >= 5.4f; }); }

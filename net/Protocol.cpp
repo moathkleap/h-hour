@@ -48,16 +48,16 @@ gc::Setup setupOf(const gc::Map& map, const std::vector<Seat>& seats) {
 std::vector<uint8_t> startCities(const gc::GameData& data, const gc::Map& map) {
     std::vector<uint8_t> v;
     int x = 0, y = 0;
-    for (size_t i = 0; i < map.sites.size(); ++i)
-        if (!map.sites[i].isProtected && gc::World::startAt(data, map, map.sites[i], true, x, y)) v.push_back(static_cast<uint8_t>(i));
+    for (const char* id : kStartCities)
+        if (const gc::Site* s = map.site(id); s && !s->isProtected && gc::World::startAt(data, map, *s, true, x, y)) v.push_back(static_cast<uint8_t>(s - map.sites.data()));
     return v;
 }
 
 bool sound(const Opening& o, const std::vector<uint8_t>& cities) {
-    if (o.seats.size() < 2 || o.seats.size() > gc::World::kMaxPlayers || o.me >= o.seats.size()) return false;
+    if (o.seats.size() < 2 || o.seats.size() > kSeats || o.me >= o.seats.size()) return false;
     for (size_t i = 0; i < o.seats.size(); ++i) {
         const Seat& s = o.seats[i];
-        if (s.slot >= gc::World::kMaxPlayers || s.team >= gc::World::kMaxPlayers || std::find(cities.begin(), cities.end(), s.city) == cities.end()) return false;
+        if (s.slot >= kSeats || s.team >= kSeats || std::find(cities.begin(), cities.end(), s.city) == cities.end()) return false;
         for (size_t k = 0; k < i; ++k) if (o.seats[k].slot == s.slot || o.seats[k].city == s.city) return false;
     }
     return true;
