@@ -88,6 +88,7 @@ void Client::update() {
         ask(Ask::Hello, a);
         phase_ = Phase::Greeting;
         heard_ = pinged_ = now;
+        begun_.reset();
     }
     if (!link_) return;
     const uint64_t before = link_->received;
@@ -111,6 +112,7 @@ void Client::hear(Tell kind, const std::string& content) {
     gc::Archive a(content);
     switch (kind) {
     case Tell::Welcome: {
+        if (phase_ != Phase::Greeting) break;  // once, or it would open the way for a second start below
         phase_ = Phase::Lobby;
         gc::Archive w;
         if (returning_) { w(room_.code); w(room_.token); ask(Ask::Return, w); }
@@ -140,8 +142,11 @@ void Client::hear(Tell kind, const std::string& content) {
     case Tell::Start: {
         Opening o;
         o.io(a);
-        // Each start builds a whole world, so a match that is under way is not started again.
+        // Each start builds a whole world. So a match that is under way is not started again, and a server that opens the room
+        // and starts anew faster than any host could press the button is left.
         if (!a.finished() || (phase_ != Phase::Room && phase_ != Phase::Lobby)) break;
+        if (const auto now = Clock::now(); begun_ && now - *begun_ < std::chrono::seconds(2)) { lose(); break; }
+        else begun_ = now;
         for (Seat& s : o.seats) s.name = tidyName(s.name);
         views.clear();
         opening = o;

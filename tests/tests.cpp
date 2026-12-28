@@ -2893,10 +2893,27 @@ void net_a_false_server_does_no_harm() {
     CHECK(player.views.empty());
     player.opening.reset();
     start(good);
+    line->send(static_cast<uint8_t>(net::Tell::Welcome), "");
+    start(good);
     turn([n = 0]() mutable { return ++n > 100; });
-    CHECK(!player.opening && player.phase() == net::Client::Phase::Battle);  // a match under way is not started again
+    CHECK(!player.opening && player.phase() == net::Client::Phase::Battle);  // a match under way is not started again, by no way round
     for (int i = 0; i < 4000; ++i) line->send(static_cast<uint8_t>(net::Tell::View), std::string(50, 'x'));
     CHECK(turn([&] { return player.phase() != net::Client::Phase::Battle; }) && player.views.empty());  // it does not fill the memory
+
+    // Opening the room and starting anew, over and over, ends the connection.
+    player.leave();
+    line.reset();
+    player.connect("127.0.0.1:" + std::to_string(door.port()), "me", net::Client::Aim::Create, "");
+    CHECK(turn([&] { return line && player.phase() == net::Client::Phase::Greeting; }));
+    if (!line) return;
+    line->send(static_cast<uint8_t>(net::Tell::Welcome), "");
+    room("two", 1);
+    start(good);
+    CHECK(turn([&] { return player.opening.has_value(); }) && player.phase() == net::Client::Phase::Battle);
+    player.opening.reset();
+    room("two", 1);
+    start(good);
+    CHECK(turn([&] { return player.phase() == net::Client::Phase::Lost; }) && !player.opening);
 }
 
 // A connection that never says who it is does not keep a place, however busy it looks.

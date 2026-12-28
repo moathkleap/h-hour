@@ -67,6 +67,7 @@ private:
     float ping_ = 0;
     uint32_t pings_ = 0;
     Clock::time_point since_, pinged_, heard_;
+    std::optional<Clock::time_point> begun_;  // when the last match of this connection started
 };
 
 }  // namespace net
