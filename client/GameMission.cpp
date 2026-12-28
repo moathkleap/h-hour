@@ -11,7 +11,7 @@ using Status = MissionState::Status;
 using Ending = MissionState::Ending;
 
 namespace {
-constexpr float kSidebar = 300, kTop = 44;
+constexpr float kTop = 44;
 Color fade(Color c, float a) { c.a = static_cast<unsigned char>(static_cast<float>(c.a) * std::clamp(a, 0.0f, 1.0f)); return c; }
 const std::string& words(const Goal& g) { return pick(g.ar, g.en); }
 }  // namespace
@@ -69,13 +69,13 @@ void Game::glide(float dt) {
 void Game::drawGlide() {
     const float h = 96, w = ui_.w();
     DrawRectangleRec(ui_.px({0, 0, w, h}), BLACK);
-    DrawRectangleRec(ui_.px({0, 900 - h, w, h}), BLACK);
-    ui_.capture({0, 0, w, 900});
+    DrawRectangleRec(ui_.px({0, ui_.h() - h, w, h}), BLACK);
+    ui_.capture({0, 0, w, ui_.h()});
     const MissionDef& m = *mission();
     const float a = std::clamp(glide_->age / 0.6f, 0.0f, 1.0f);
     ui_.label(pick(m.nameAr, m.nameEn), w / 2, 20, 38, fade(theme::gold, a), Ui::Centre, true);
-    ui_.label(pick(m.placeAr, m.placeEn), w / 2, 900 - 72, 22, fade(theme::text, a), Ui::Centre);
-    ui_.label(pick("انقر للتخطي", "Click to skip"), w - 20, 900 - 34, 14, theme::dim, Ui::End);
+    ui_.label(pick(m.placeAr, m.placeEn), w / 2, ui_.h() - 72, 22, fade(theme::text, a), Ui::Centre);
+    ui_.label(in_.touch ? pick("المس الشاشة للتخطي", "Touch to skip") : pick("انقر للتخطي", "Click to skip"), w - 20, ui_.h() - 34, 14, theme::dim, Ui::End);
 }
 
 // ---------------------------------------------------------------- news
@@ -83,7 +83,11 @@ void Game::drawGlide() {
 void Game::missionNews(const Event& e) {
     const MissionDef& m = *mission();
     switch (e.type) {
-    case EventType::GoalSet: say(pick("هدف جديد: ", "New objective: ") + words(m.goals[e.what]), theme::gold); break;
+    case EventType::GoalSet:
+        say(pick("هدف جديد: ", "New objective: ") + words(m.goals[e.what]), theme::gold);
+        goalsOpen_ = goalsOpen_ || in_.touch;
+        goalsUntil_ = world_->seconds() + 10;
+        break;
     case EventType::GoalDone: {
         const Goal& g = m.goals[e.what];
         say(pick("تحقق الهدف: ", "Objective complete: ") + words(g) + (g.reward ? "  +" + text::money(g.reward) + " MC" : ""), theme::green);
@@ -95,7 +99,7 @@ void Game::missionNews(const Event& e) {
         if (!messages_.empty()) messages_.back().age = -5;  // more to read than in a short note
         break;
     case EventType::Reinforced:
-        say(pick("وصلت تعزيزات. زر المسافة ينقلك إليها", "Reinforcements have arrived. Space takes you to them"), theme::green);
+        say(in_.touch ? pick("وصلت تعزيزات. زر «آخر حدث» ينقلك إليها", "Reinforcements have arrived. “Last event” takes you to them") : pick("وصلت تعزيزات. زر المسافة ينقلك إليها", "Reinforcements have arrived. Space takes you to them"), theme::green);
         alarm_ = e.pos;
         lastAlarm_ = world_->seconds();
         break;
@@ -157,14 +161,16 @@ float Game::drawGoals(float x, float y, float wide, float size) {
 // Top corner beside the sidebar. A click on its title folds it up.
 void Game::drawObjectives() {
     const MissionDef& m = *mission();
-    const float wide = 336, x = ui_.w() - kSidebar - wide - 10, y = kTop + 10;
+    const float wide = in_.touch ? 300 : 336, x = ui_.w() - side() - wide - 10, y = kTop + 10;
+    if (in_.touch && goalsUntil_ > 0 && world_->seconds() > goalsUntil_) { goalsOpen_ = false; goalsUntil_ = 0; }  // there is little room: they fold up by themselves
     goalsBox_ = {x, y, wide, goalsOpen_ ? goalsHeight_ + 48 : 34};
     const Rectangle p = ui_.px(goalsBox_);
-    DrawRectangleRec(p, {8, 11, 15, 205});
+    DrawRectangleRec(p, {8, 11, 15, static_cast<unsigned char>(in_.touch ? 235 : 205)});
     DrawRectangleRec({p.x, p.y, p.width, 2 * ui_.scale()}, theme::gold);
     ui_.capture(goalsBox_);
     const bool hover = ui_.hot("objectives", {x, y, wide, 32});
-    if (hover && in_.pressed(Input::Left) && !paused_) { goalsOpen_ = !goalsOpen_; audio_.play(synth::Cue::Click); }
+    in_.widgets["goals"] = p;
+    if (hover && in_.pressed(Input::Left) && !paused_) { goalsOpen_ = !goalsOpen_; goalsUntil_ = 0; audio_.play(synth::Cue::Click); }
     ui_.label(pick(m.nameAr, m.nameEn), x + 10, y + 5, 17, hover ? WHITE : theme::gold, Ui::Start, true);
     const float left = m.limit > 0 ? m.limit - world_->seconds() : 0;
     if (m.limit > 0) ui_.label(pick("بقي ", "Left ") + text::clock(std::max(0.0f, left)), x + wide - 10, y + 6, 15, left < 120 ? theme::red : theme::text, Ui::End, true);
@@ -176,7 +182,7 @@ void Game::drawObjectives() {
 void Game::drawGoalMarks(bool ground) {
     const MissionDef& m = *mission();
     const float s = ui_.scale(), beat = static_cast<float>(std::sin(time_ * 3.4));
-    const Rectangle view = ui_.px({0, kTop, ui_.w() - kSidebar, 900 - kTop});
+    const Rectangle view = ui_.px({0, kTop, ui_.w() - side(), ui_.h() - kTop});
     for (size_t i = 0; i < m.goals.size(); ++i) {
         const Goal& g = m.goals[i];
         const std::vector<Vec2> places = world_->goalPlaces(i);
@@ -247,7 +253,8 @@ void Game::drawTheatre() {
 
 // Beside the map of a mission without a base: the troops at hand by type instead of things to build.
 void Game::drawForce() {
-    const float x0 = ui_.w() - kSidebar, tw = 54.4f, th = 52, gap = 3;
+    const int across = in_.touch ? 4 : 5;
+    const float x0 = ui_.w() - side(), tw = in_.touch ? 62 : 54.4f, th = in_.touch ? 66 : 52, gap = in_.touch ? 4 : 3;
     struct Kind { int count = 0, hold = 0; float hp = 0; };
     std::array<Kind, kUnitTypes> field{}, aboard{};
     for (const Unit& u : world_->units()) {
@@ -257,19 +264,19 @@ void Game::drawForce() {
         k.hp += u.hp / data_[u.type].hp;
         for (const auto& r : u.riders) { ++aboard[static_cast<size_t>(r.type)].count; aboard[static_cast<size_t>(r.type)].hp += r.hp / data_[r.type].hp; }
     }
-    float y = 246;
+    float y = in_.touch ? in_.widgets["minimap"].height / ui_.scale() + 14 : 246;
     for (const bool ships : {false, true}) {
         const auto& all = ships ? aboard : field;
         if (std::none_of(all.begin(), all.end(), [](const Kind& k) { return k.count > 0; })) continue;
         const float w = ui_.label(ships ? pick("على متن السفن", "On board the ships") : pick("قواتك", "Your troops"), x0 + 10, y, 16, theme::gold, Ui::Start, true);
-        DrawRectangleRec(ui_.px({x0 + 18 + w, y + 13, kSidebar - 28 - w, 1}), theme::goldDim);
+        DrawRectangleRec(ui_.px({x0 + 18 + w, y + 13, side() - 28 - w, 1}), theme::goldDim);
         int i = 0;
         for (int t = 0; t < kUnitTypes; ++t) {
             const Kind& k = all[static_cast<size_t>(t)];
             if (!k.count) continue;
             const UnitDef& d = data_.units[static_cast<size_t>(t)];
             const float part = k.hp / static_cast<float>(k.count);
-            const Rectangle r{x0 + 8 + static_cast<float>(i % 5) * (tw + gap), y + 23 + static_cast<float>(i / 5) * (th + gap), tw, th};
+            const Rectangle r{x0 + 8 + static_cast<float>(i % across) * (tw + gap), y + 23 + static_cast<float>(i / across) * (th + gap), tw, th};
             ++i;
             const int hit = tile((ships ? "aboard:" : "force:") + d.id, r, render_.icon(static_cast<UnitType>(t)), "×" + std::to_string(k.count), true, -1, 0);
             ui_.bar({r.x + 4, r.y + r.height - 23, r.width - 8, 4}, part, part > 0.6f ? theme::green : part > 0.3f ? theme::amber : theme::red);
@@ -278,6 +285,7 @@ void Game::drawForce() {
                 for (const Unit& u : world_->units())
                     if (u.alive && u.owner == me_ && (ships ? std::any_of(u.riders.begin(), u.riders.end(), [&](const auto& x) { return static_cast<int>(x.type) == t; }) : static_cast<int>(u.type) == t)) selected_.insert(u.id);
             }
+            if (in_.touch && in_.held && ui_.over(r) && !field_) card_ = "force";
             if (!ui_.over(r)) continue;
             infoTitle_ = pick(d.nameAr, d.nameEn);
             infoLine_ = pick("العدد ", "Number ") + std::to_string(k.count) + pick("  ·  الحالة ", "  ·  Condition ") + std::to_string(static_cast<int>(part * 100 + 0.5f)) + "%";
@@ -285,10 +293,10 @@ void Game::drawForce() {
             infoNeed_ = "";
             infoMore_ = ships ? pick("نقرة تحدد السفن التي تحملها", "A click selects the ships that carry them") : pick("نقرة تحددها كلها", "A click selects them all");
         }
-        y += 23 + static_cast<float>((i + 4) / 5) * (th + gap) + 12;
+        y += 23 + static_cast<float>((i + across - 1) / across) * (th + gap) + 12;
     }
     ui_.paragraph(pick("هذه المهمة بلا قاعدة: لا بناء ولا إنتاج. رصيدك يموّن القوات، فحافظ عليها وأصلحها حيث يوجد مركز إصلاح.", "This mission has no base: nothing can be built or trained. Your credits keep the troops supplied, so look after them and repair wherever there is a repair centre."),
-                  x0 + 12, y + 2, 14, theme::dim, kSidebar - 26);
+                  x0 + 12, y + 2, 14, theme::dim, side() - 26);
 }
 
 // ---------------------------------------------------------------- the result
@@ -297,9 +305,10 @@ Game::Exit Game::drawMissionEnd() {
     const MissionDef& m = *mission();
     const MissionState& p = world_->progress();
     const bool won = p.ending == Ending::Won;
-    const float cx = ui_.w() / 2, wide = 720;
-    ui_.panel({cx - wide / 2, 96, wide, 704});
-    ui_.label(won ? pick("انتصار", "VICTORY") : pick("هزيمة", "DEFEAT"), cx, 106, 52, won ? theme::gold : theme::red, Ui::Centre, true);
+    const bool low = in_.touch;  // little height: the objectives stand beside the stars, not under them
+    const float cx = ui_.w() / 2, wide = low ? 960 : 720, top = low ? (ui_.h() - 540) / 2 : 96, mid = low ? cx - 236 : cx, step = low ? 146 : 190, foot = low ? top + 402 : 640;
+    ui_.panel({cx - wide / 2, top, wide, low ? 540.0f : 704.0f});
+    ui_.label(won ? pick("انتصار", "VICTORY") : pick("هزيمة", "DEFEAT"), mid, top + 10, 52, won ? theme::gold : theme::red, Ui::Centre, true);
     std::string why;
     switch (p.ending) {
     case Ending::Won: why = pick("تحققت كل الأهداف الرئيسية", "Every main objective is complete"); break;
@@ -309,30 +318,32 @@ Game::Exit Game::drawMissionEnd() {
     case Ending::TimeUp: why = pick("انتهى الوقت", "Time has run out"); break;
     case Ending::None: break;
     }
-    ui_.label(pick(m.nameAr, m.nameEn), cx, 176, 22, theme::text, Ui::Centre, true);
-    ui_.label(why, cx, 206, 17, theme::dim, Ui::Centre);
+    ui_.label(pick(m.nameAr, m.nameEn), mid, top + 80, 22, theme::text, Ui::Centre, true);
+    if (low) { const auto rows = ui_.lines(why, 17, 440); for (size_t i = 0; i < rows.size(); ++i) ui_.label(rows[i], mid, top + 112 + 24 * static_cast<float>(i), 17, theme::dim, Ui::Centre); }
+    else ui_.label(why, cx, 206, 17, theme::dim, Ui::Centre);
     const int stars = world_->stars();
     const bool bonus = std::all_of(m.goals.begin(), m.goals.end(), [&](const Goal& g) { return !g.bonus || p.goals[static_cast<size_t>(&g - m.goals.data())].status == Status::Done; });
     const bool lit[] = {won, won && bonus, won && world_->seconds() <= m.par};
     const std::string rules[] = {pick("كسب المهمة", "Mission won"), pick("كل الأهداف الإضافية", "All bonus objectives"), pick("خلال ", "Within ") + text::clock(m.par)};
     for (int i = 0; i < 3; ++i) {
-        const float x = cx + (static_cast<float>(i) - 1) * 190;
-        ui_.star(x, 268, 25, lit[i]);
-        ui_.label(rules[i], x, 298, 15, lit[i] ? theme::text : theme::dim, Ui::Centre);
+        const float x = mid + (static_cast<float>(i) - 1) * step;
+        ui_.star(x, top + (low ? 240 : 172), 25, lit[i]);
+        ui_.label(rules[i], x, top + (low ? 272 : 202), low ? 14.0f : 15.0f, lit[i] ? theme::text : theme::dim, Ui::Centre);
     }
-    if (newBest_ && stars) ui_.label(pick("أفضل نتيجة لك على هذا المستوى", "Your best result at this level"), cx, 322, 15, theme::green, Ui::Centre, true);
+    if (newBest_ && stars) ui_.label(pick("أفضل نتيجة لك على هذا المستوى", "Your best result at this level"), mid, top + (low ? 304 : 226), 15, theme::green, Ui::Centre, true);
 
-    drawGoals(cx - wide / 2 + 40, 354, wide - 80, 16);
+    if (low) drawGoals(cx + 14, top + 24, 444, 16);
+    else drawGoals(cx - wide / 2 + 40, 354, wide - 80, 16);
     const PlayerStats& a = world_->player(me_).stats;
     const std::pair<std::string, std::string> facts[] = {
         {pick("الوقت", "Time"), text::clock(world_->seconds())}, {pick("خسائرك", "Your losses"), text::number(a.unitsLost)}, {pick("خسائر العدو", "Enemy losses"), text::number(world_->player(1).stats.unitsLost)},
         {pick("مبانٍ دُمّرت للعدو", "Enemy buildings razed"), text::number(world_->player(1).stats.buildingsLost)}, {pick("المكافآت MC", "Rewards MC"), text::money(world_->player(me_).ledger.total(LedgerReason::Reward))}};
     for (size_t i = 0; i < std::size(facts); ++i) {
-        const float x = cx + (static_cast<float>(i) - 2) * 134;
-        ui_.label(facts[i].second, x, 640, 22, theme::gold, Ui::Centre, true);
-        ui_.label(facts[i].first, x, 670, 14, theme::dim, Ui::Centre);
+        const float x = cx + (static_cast<float>(i) - 2) * (low ? 180 : 134);
+        ui_.label(facts[i].second, x, foot, 22, theme::gold, Ui::Centre, true);
+        ui_.label(facts[i].first, x, foot + (low ? 26 : 30), 14, theme::dim, Ui::Centre);
     }
-    const Rectangle r[] = {{cx - 330, 722, 212, 52}, {cx - 106, 722, 212, 52}, {cx + 118, 722, 212, 52}};
+    const Rectangle r[] = {{cx - 330, foot + (low ? 68 : 82), 212, 52}, {cx - 106, foot + (low ? 68 : 82), 212, 52}, {cx + 118, foot + (low ? 68 : 82), 212, 52}};
     if (won ? ui_.button("next", pick("متابعة الحملة", "Continue the campaign"), r[0], 18, true) : ui_.button("again", pick("أعد المحاولة", "Try again"), r[0], 18, true)) return won ? Exit::Next : Exit::Again;
     if (won ? ui_.button("again", pick("العب المهمة ثانية", "Play it again"), r[1], 18) : ui_.button("next", pick("شاشة الحملة", "Campaign"), r[1], 18)) return won ? Exit::Again : Exit::Next;
     if (ui_.button("tomenu", pick("القائمة الرئيسية", "Main menu"), r[2], 18)) return Exit::Menu;
@@ -358,7 +369,7 @@ int Game::longTexts(const Campaign& c) {
                 check(words(g), static_cast<float>(ui_.lines(words(g), 15, 230).size()), 3);
             }
             check(m.id + " briefing", h, 776);
-            for (const Cue& q : m.cues) if (q.what != Cue::What::Wave) check(pick(q.ar, q.en), ui_.width(pick(q.ar, q.en), 17, true), ui_.w() - kSidebar - 336 - 60);
+            for (const Cue& q : m.cues) if (q.what != Cue::What::Wave) check(pick(q.ar, q.en), ui_.width(pick(q.ar, q.en), 17, true), ui_.w() - side() - 336 - 60);
         }
     }
     text::lang = now;

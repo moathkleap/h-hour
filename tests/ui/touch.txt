@@ -1,0 +1,109 @@
+# arguments: --touch 210 --size 1200x540
+# A battle on a phone, with fingers: building, producing, selecting, orders, the camera, the box, details of a tile.
+wait 3
+shot OUT/touch1_menu.png
+press easy
+wait 1
+press start
+wait 3
+expect selected == 0
+shot OUT/touch2_start.png
+# A building is chosen, stands at a place that will do, is moved with the finger and confirmed.
+press build:power
+wait 2
+expect placing == 1
+shot OUT/touch3_place.png
+press confirm
+wait 1
+expect placing == 0
+expect done:power == 0
+sim 14
+expect power == 1
+# It can also be called off.
+press build:barracks
+wait 2
+expect placing == 1
+press giveup
+wait 1
+expect placing == 0
+press build:barracks
+wait 2
+at hq 6 4
+wait 1
+press confirm
+wait 1
+sim 20
+expect barracks == 1
+# Details of a tile without ordering it.
+press tab:1
+wait 1
+longpress train:rifle
+wait 1
+expect queue == 0
+shot OUT/touch4_details.png
+press train:rifle
+wait 1
+press train:rifle
+wait 1
+expect queue == 2
+press less:rifle
+wait 1
+expect queue == 1
+press train:rifle
+sim 25
+expect rifle >= 2
+# The army with one button; a tap on the ground sends it there.
+press army
+wait 1
+expect selected >= 2
+shot OUT/touch5_army.png
+at hq 3 9
+wait 1
+expect moving >= 2
+expect selected >= 2
+press attackmove
+wait 1
+at hq 5 9
+wait 1
+expect attacking >= 2
+press stop
+wait 1
+expect moving == 0
+press cancel
+wait 1
+expect selected == 0
+# One finger moves the view, two change how near it is.
+print camx camy distance
+swipe 600 270 500 270
+wait 1
+expect selected == 0
+print camx camy distance
+pinch 600 270 100 200
+wait 1
+expect distance < 20
+pinch 600 270 300 100
+wait 1
+expect distance > 40
+shot OUT/touch6_far.png
+# A finger that rests first draws a box; so does the first stroke after the button.
+press home
+wait 2
+swipe 400 120 800 420 held
+wait 2
+expect selected >= 2
+press cancel
+wait 1
+press cancel
+wait 1
+swipe 400 120 800 420
+wait 2
+expect selected >= 2
+shot OUT/touch7_box.png
+press menu
+wait 1
+expect paused == 1
+shot OUT/touch8_pause.png
+press resume
+wait 1
+expect paused == 0
+quit

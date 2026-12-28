@@ -23,12 +23,19 @@ float shadowAt(vec3 p, float facing) {
     float edge = 1.0 - smoothstep(0.42, 0.5, max(e.x, e.y));
     if (edge <= 0.0) return 1.0;
     float bias = 0.0006 + 0.0014 * (1.0 - facing), s = 0.0;
-    vec2 at = q.xy * 2048.0 - 0.5, base = floor(at), f = at - base;
+#ifdef PHONE  // a quarter of the work: the four nearest points
+    vec2 at = q.xy * SHADOW - 0.5, base = floor(at), f = at - base;
+    vec4 d = vec4(texelFetch(shadowMap, ivec2(base), 0).r, texelFetch(shadowMap, ivec2(base) + ivec2(1, 0), 0).r, texelFetch(shadowMap, ivec2(base) + ivec2(0, 1), 0).r, texelFetch(shadowMap, ivec2(base) + ivec2(1, 1), 0).r);
+    vec4 open = step(vec4(q.z - bias * 1.6), d);
+    return mix(1.0, mix(mix(open.x, open.y, f.x), mix(open.z, open.w, f.x), f.y), edge);
+#else
+    vec2 at = q.xy * SHADOW - 0.5, base = floor(at), f = at - base;
     for (int x = -1; x <= 2; ++x) for (int y = -1; y <= 2; ++y) {  // outer rows fade with the position: no steps
         float w = (x < 0 ? 1.0 - f.x : x > 1 ? f.x : 1.0) * (y < 0 ? 1.0 - f.y : y > 1 ? f.y : 1.0);
         s += q.z - bias > texelFetch(shadowMap, ivec2(base) + ivec2(x, y), 0).r ? 0.0 : w;
     }
     return mix(1.0, s / 9.0, edge);
+#endif
 }
 vec3 lit(vec3 albedo, vec3 n, vec3 p) {
     float d = max(dot(n, SUN), 0.0);

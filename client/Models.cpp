@@ -1,12 +1,13 @@
 // Builds all meshes: the slow part (shading) on several threads, the upload on the calling one.
 #include "Models.h"
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <thread>
 
-void Models::build() {
+void Models::build(const std::function<void(float)>& told) {
     struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach; Builder b; };
     std::vector<Job> jobs;
     jobs.reserve(256);
@@ -38,7 +39,7 @@ void Models::build() {
     want(crane, ::crane, 0.2f, true);
     want(outriggers, ::outriggers, 0.12f, true, 0.03f);
 
-    std::atomic<size_t> next{0};
+    std::atomic<size_t> next{0}, done{0};
     std::vector<std::thread> crew;
     const unsigned hands = std::min(6u, std::max(2u, std::thread::hardware_concurrency()));
     for (unsigned w = 0; w < hands; ++w)
@@ -48,12 +49,17 @@ void Models::build() {
                 j.b.coarse = j.coarse;
                 j.make(j.b);
                 if (!j.b.v.empty()) j.b.bake(j.coarse > 0 ? 0.6f : std::max(0.09f, j.reach * 0.62f), j.reach * 0.09f, j.reach, j.ground);
+                ++done;
             }
         });
+    while (done < jobs.size()) {
+        told(0.95f * static_cast<float>(done) / static_cast<float>(jobs.size()));
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     for (std::thread& t : crew) t.join();
     size_t fine = 0, coarse = 0;
     for (const Job& j : jobs) (j.coarse > 0 ? coarse : fine) += j.b.v.size() / 3;
     TraceLog(LOG_INFO, "MODELS: %d meshes, %d triangles close up, %d far away", static_cast<int>(jobs.size()), static_cast<int>(fine), static_cast<int>(coarse));
     if (GetWindowHandle() && getenv("GC_MODELS")) for (size_t i = 0; i + 1 < jobs.size(); i += 2) std::printf("model %d: %d / %d\n", static_cast<int>(i / 2), static_cast<int>(jobs[i].b.v.size() / 3), static_cast<int>(jobs[i + 1].b.v.size() / 3));
-    for (Job& j : jobs) *j.out = j.b.upload();
+    for (size_t i = 0; i < jobs.size(); ++i) { *jobs[i].out = jobs[i].b.upload(); if (i % 32 == 31) told(0.95f + 0.05f * static_cast<float>(i) / static_cast<float>(jobs.size())); }
 }

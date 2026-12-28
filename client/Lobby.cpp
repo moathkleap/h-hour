@@ -98,15 +98,20 @@ Lobby::Choice Lobby::draw(Ui& ui, Input& in, const Texture2D& country, float tim
 // ---------------------------------------------------------------- the door
 
 Lobby::Choice Lobby::drawDoor(Ui& ui, Input& in) {
-    const float cx = ui.w() / 2, half = 500;
-    const bool busy = line.phase() != Client::Phase::Idle;
+    const bool low = ui.touch(), busy = line.phase() != Client::Phase::Idle;  // low: a phone, with little height
+    const float cx = ui.w() / 2, half = low ? cx - 24 : 500, bottom = low ? ui.h() - 44 : 658;
     Choice choice = Choice::None;
-    ui.label(pick("لعب جماعي", "Play together"), cx, 34, 46, theme::gold, Ui::Centre, true);
-    ui.label(pick("كل لاعب يختار مدينته وفريقه. الخادم وحده يدير المعركة، ولا يرسل لكل لاعب إلا ما تراه قواته", "Everyone picks a city and a team. The server alone runs the battle, and tells each player only what their forces see"), cx, 96, 17, theme::text, Ui::Centre);
+    const std::string how = pick("كل لاعب يختار مدينته وفريقه. الخادم وحده يدير المعركة، ولا يرسل لكل لاعب إلا ما تراه قواته", "Everyone picks a city and a team. The server alone runs the battle, and tells each player only what their forces see");
+    if (low) ui.label(pick("لعب جماعي", "Play together"), 26, 4, 34, theme::gold, Ui::Start, true);
+    else {
+        ui.label(pick("لعب جماعي", "Play together"), cx, 34, 46, theme::gold, Ui::Centre, true);
+        ui.label(how, cx, 96, 17, theme::text, Ui::Centre);
+    }
 
-    ui.panel({cx - half, 140, 2 * half, 80});
-    ui.label(pick("اسمك كما يراه الآخرون", "Your name, as others see it"), cx - half + 26, 166, 19, theme::text, Ui::Start, true);
-    ui.field("name", {cx - 60, 158, 534, 44}, kept_.name, 16, pick("اكتب اسمك هنا", "Type your name here"));
+    const float names = low ? 60 : 140, tall = low ? 48 : 44;
+    ui.panel({cx - half, names, 2 * half, low ? 66.0f : 80.0f});
+    ui.label(pick("اسمك كما يراه الآخرون", "Your name, as others see it"), cx - half + 26, names + (low ? 20 : 26), 19, theme::text, Ui::Start, true);
+    ui.field("name", {cx - 60, names + (low ? 9 : 18), half + 34, tall}, kept_.name, 16, pick("اكتب اسمك هنا", "Type your name here"), pick("اسمك", "Your name"));
 
     const auto go = [&](Client::Aim aim, const std::string& address, const std::string& code) {
         remember();
@@ -116,43 +121,49 @@ Lobby::Choice Lobby::drawDoor(Ui& ui, Input& in) {
         line.connect(address, kept_.name.empty() ? pick("لاعب", "Player") : kept_.name, aim, upper);
     };
 
-    // A server on this computer.
-    const float y = 238, high = 420;
+    // A server on this device.
+    const float y = low ? 134 : 238, high = bottom - y, wide = half - 60;
     ui.panel({cx - half, y, half - 8, high});
-    ui.label(pick("استضف من جهازك", "Host on this computer"), cx - half + 26, y + 18, 25, theme::gold, Ui::Start, true);
-    float t = y + 64;
-    for (const std::string& s : {pick("جهازك يدير المباراة، وأصدقاؤك يدخلون بعنوانه الذي سيظهر في الغرفة.", "This computer runs the match. Friends join with its address, which the room will show."),
-                                 pick("على شبكة الواي فاي نفسها يعمل هذا مباشرة. قد يسألك ويندوز عن السماح للعبة بالشبكة: وافق.", "On the same Wi-Fi this works at once. Windows may ask whether the game may use the network: allow it."),
-                                 pick("من خارج البيت: افتح المنفذ 7420 في الراوتر، أو العبوا على خادم في الإنترنت.", "From outside your home: open port 7420 on the router, or play on a server on the internet.")})
-        t += ui.paragraph(s, cx - half + 26, t, 17, theme::text, half - 60) + 12;
-    if (ui.button("host", pick("افتح غرفة", "Open a room"), {cx - half + 26, y + high - 72, half - 60, 50}, 23, true) && !busy) {
+    ui.label(pick("استضف من جهازك", "Host on this device"), cx - half + 26, y + (low ? 8 : 18), 25, theme::gold, Ui::Start, true);
+    float t = y + (low ? 48 : 64);
+    std::vector<std::string> notes{pick("جهازك يدير المباراة، وأصدقاؤك يدخلون بعنوانه الذي سيظهر في الغرفة.", "This device runs the match. Friends join with its address, which the room will show.")};
+    if (device::kPhone) notes.push_back(pick("يجب أن تكونوا على شبكة الواي فاي نفسها، وأن يبقى التطبيق مفتوحًا عندك حتى تنتهي المباراة.", "All of you must be on the same Wi-Fi, and the app has to stay open here until the match is over."));
+    else notes.push_back(pick("على شبكة الواي فاي نفسها يعمل هذا مباشرة. قد يسألك ويندوز عن السماح للعبة بالشبكة: وافق.", "On the same Wi-Fi this works at once. Windows may ask whether the game may use the network: allow it."));
+    notes.push_back(pick("من خارج البيت: افتح المنفذ 7420 في الراوتر، أو العبوا على خادم في الإنترنت.", "From outside your home: open port 7420 on the router, or play on a server on the internet."));
+    for (const std::string& s : notes) t += ui.paragraph(s, cx - half + 26, t, low ? 16.0f : 17.0f, theme::text, wide) + (low ? 7 : 12);
+    if (ui.button("host", pick("افتح غرفة", "Open a room"), {cx - half + 26, y + high - 72, wide, low ? 56.0f : 50.0f}, 23, true) && !busy) {
         if (host()) go(Client::Aim::Create, "127.0.0.1:" + std::to_string(host_->port()), "");
     }
 
     // Someone else's.
     ui.panel({cx + 8, y, half - 8, high});
-    ui.label(pick("ادخل عند صديق أو خادم", "Join a friend or a server"), cx + 34, y + 18, 25, theme::gold, Ui::Start, true);
-    ui.label(pick("عنوان جهاز صديقك أو الخادم", "Address of your friend's computer or the server"), cx + 34, y + 62, 16, theme::dim);
-    bool enter = ui.field("address", {cx + 34, y + 88, half - 60, 44}, kept_.address, 80, "192.168.1.20");
-    ui.label(pick("رمز الغرفة", "Room code"), cx + 34, y + 144, 16, theme::dim);
-    enter = ui.field("code", {cx + 34, y + 170, half - 60, 44}, code_, 8, pick("يكفي العنوان وحده عند صديق", "Not needed at a friend's")) || enter;
+    ui.label(pick("ادخل عند صديق أو خادم", "Join a friend or a server"), cx + 34, y + (low ? 8 : 18), 25, theme::gold, Ui::Start, true);
+    // On a phone the two fields stand side by side.
+    const float first = low ? wide * 0.58f : wide, second = low ? wide - first - 12 : wide;
+    const Rectangle address{cx + 34, y + (low ? 72 : 88), first, tall}, room{cx + 34 + (low ? first + 12 : 0), y + (low ? 72 : 170), second, tall};
+    ui.label(low ? pick("عنوان الصديق أو الخادم", "Address") : pick("عنوان جهاز صديقك أو الخادم", "Address of your friend's computer or the server"), address.x, address.y - 26, 16, theme::dim);
+    bool enter = ui.field("address", address, kept_.address, 80, "192.168.1.20", pick("عنوان جهاز صديقك أو الخادم", "Address of your friend's device or the server"), true);
+    ui.label(pick("رمز الغرفة", "Room code"), room.x, room.y - 26, 16, theme::dim);
+    enter = ui.field("code", room, code_, 8, low ? pick("إن وُجد", "If any") : pick("يكفي العنوان وحده عند صديق", "Not needed at a friend's"), pick("رمز الغرفة", "Room code"), true) || enter;
     const bool there = !trimmed(kept_.address).empty();
-    if ((ui.button("join", pick("ادخل الغرفة", "Enter the room"), {cx + 34, y + 232, half - 60, 50}, 23, there) || enter) && !busy) {
+    if ((ui.button("join", pick("ادخل الغرفة", "Enter the room"), {cx + 34, y + (low ? 136 : 232), wide, low ? 56.0f : 50.0f}, 23, there) || enter) && !busy) {
         if (there) go(Client::Aim::Join, trimmed(kept_.address), code_);
         else trouble_ = pick("اكتب العنوان أولًا", "Type the address first");
     }
-    if (ui.button("create", pick("افتح غرفة جديدة على هذا الخادم", "Open a new room on this server"), {cx + 34, y + 290, half - 60, 42}, 18) && !busy) {
+    if (ui.button("create", pick("افتح غرفة جديدة على هذا الخادم", "Open a new room on this server"), {cx + 34, y + (low ? 204 : 290), wide, low ? 50.0f : 42.0f}, 18) && !busy) {
         if (there) go(Client::Aim::Create, trimmed(kept_.address), "");
         else trouble_ = pick("اكتب العنوان أولًا", "Type the address first");
     }
-    if (!kept_.token.empty() && ui.button("return", pick("عد إلى مباراتك في الغرفة ", "Return to your match in room ") + kept_.code, {cx + 34, y + 354, half - 60, 42}, 18, true) && !busy) {
+    if (!kept_.token.empty() && ui.button("return", pick("عد إلى مباراتك في الغرفة ", "Return to your match in room ") + kept_.code, {cx + 34, y + (low ? 266 : 354), wide, low ? 50.0f : 42.0f}, 18, true) && !busy) {
         trouble_.clear();
         line.comeBack(kept_.address, kept_.name, kept_.code, std::strtoull(kept_.token.c_str(), nullptr, 10));
     }
 
-    if (busy) ui.label(pick("جارٍ الاتصال…", "Connecting…"), cx, 676, 20, theme::blue, Ui::Centre, true);
-    else if (!trouble_.empty()) ui.label(trouble_, cx, 676, 20, theme::red, Ui::Centre, true);
-    if (ui.button("back", busy ? pick("إلغاء", "Cancel") : pick("القائمة الرئيسية", "Main menu"), {cx - 150, 722, 300, 46}, 19) || in.keyPressed(KEY_ESCAPE)) {
+    const float foot = low ? ui.h() - 38 : 676;
+    if (busy) ui.label(pick("جارٍ الاتصال…", "Connecting…"), cx, foot, 20, theme::blue, Ui::Centre, true);
+    else if (!trouble_.empty()) ui.label(trouble_, cx, foot, 20, theme::red, Ui::Centre, true);
+    else if (low) ui.label(how, cx, foot + 2, 15, theme::dim, Ui::Centre);
+    if (ui.button("back", busy ? pick("إلغاء", "Cancel") : pick("القائمة الرئيسية", "Main menu"), low ? Rectangle{ui.w() - 214, 7, 190, 46} : Rectangle{cx - 150, 722, 300, 46}, low ? 17.0f : 19.0f) || in.keyPressed(KEY_ESCAPE)) {
         if (busy) leave();
         else { remember(); choice = Choice::Back; }
     }
@@ -168,17 +179,18 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
     if (wish_ >= 0 && room.slots[static_cast<size_t>(wish_)].computer()) { selected_ = static_cast<uint8_t>(wish_); wish_ = -1; }
     if (selected_ >= room.slots.size() || !host || !room.slots[selected_].computer()) selected_ = room.me;
 
-    ui.label(pick("غرفة الانتظار", "Waiting room"), 28, 18, 38, theme::gold, Ui::Start, true);
-    ui.label(pick("رمز الغرفة", "Room code"), ui.w() - 28, 14, 15, theme::dim, Ui::End);
-    ui.label(room.code, ui.w() - 28, 32, 34, theme::gold, Ui::End, true);
+    const bool low = ui.touch();  // a phone, with little height
+    ui.label(pick("غرفة الانتظار", "Waiting room"), 28, low ? 6 : 18, low ? 30.0f : 38.0f, theme::gold, Ui::Start, true);
+    ui.label(pick("رمز الغرفة", "Room code"), ui.w() - 28, low ? 2 : 14, 15, theme::dim, Ui::End);
+    ui.label(room.code, ui.w() - 28, low ? 17 : 32, low ? 29.0f : 34.0f, theme::gold, Ui::End, true);
     if (host_ && !addresses_.empty()) {
         const std::string all = addresses_[0] + (host_->port() == net::kPort ? "" : ":" + std::to_string(host_->port()));  // the others belong to virtual networks
-        ui.label(pick("عنوان جهازك لأصدقائك على الشبكة نفسها", "Your address, for friends on the same network"), ui.w() - 210, 14, 15, theme::dim, Ui::End);
-        ui.label(all, ui.w() - 210, 34, 25, theme::text, Ui::End, true);
-    } else if (!host_) ui.label(pick("الخادم ", "Server ") + line.address(), ui.w() - 210, 36, 18, theme::dim, Ui::End);
+        ui.label(pick("عنوان جهازك لأصدقائك على الشبكة نفسها", "Your address, for friends on the same network"), ui.w() - 210, low ? 2 : 14, 15, theme::dim, Ui::End);
+        ui.label(all, ui.w() - 210, low ? 19 : 34, 25, theme::text, Ui::End, true);
+    } else if (!host_) ui.label(pick("الخادم ", "Server ") + line.address(), ui.w() - 210, low ? 20 : 36, 18, theme::dim, Ui::End);
 
     // The seats.
-    const float left = 24, wide = 590, top = 88, row = 84, bottom = 876;
+    const float left = 24, wide = low ? 524 : 590, top = low ? 58 : 88, bottom = low ? ui.h() - 6 : 876, row = low ? (bottom - 66 - top - 16) / 8 : 84;
     ui.panel({left, top, wide, 8 * row + 16});
     for (uint8_t i = 0; i < room.slots.size(); ++i) {
         const net::Slot& s = room.slots[i];
@@ -188,27 +200,27 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
         ui.box(r, now ? Color{24, 48, 72, 245} : Color{17, 21, 27, 235}, now ? theme::blue : Color{60, 68, 78, 255});
         DrawRectangleRec(ui.px({r.x + 1, r.y + 1, 9, r.height - 2}), s.taken() ? Renderer::teamColor(i) : Color{44, 50, 58, 255});
         const std::string name = s.who == Who::Person ? s.name : s.who == Who::Open ? pick("مقعد مفتوح", "Open seat") : s.who == Who::Closed ? pick("مغلق", "Closed") : levelName(s.who);
-        ui.label(name, r.x + 24, r.y + 10, 21, mine ? theme::gold : s.taken() ? theme::text : theme::dim, Ui::Start, true);
+        ui.label(name, r.x + (low ? 18 : 24), r.y + (low ? r.height / 2 - 21 : 10), low ? 17.0f : 21.0f, mine ? theme::gold : s.taken() ? theme::text : theme::dim, Ui::Start, true);
         const std::string city = s.city < map_.sites.size() ? nameOf(map_.sites[s.city]) : "";
-        if (s.taken()) ui.label(city.empty() ? pick("اختر مدينة من الخريطة", "Pick a city on the map") : city, r.x + 24, r.y + 42, 17, city.empty() ? theme::amber : theme::blue, Ui::Start, true);
+        if (s.taken()) ui.label(city.empty() ? pick("اختر مدينة من الخريطة", "Pick a city on the map") : city, r.x + (low ? 18 : 24), r.y + (low ? r.height / 2 + 1 : 42), low ? 14.0f : 17.0f, city.empty() ? theme::amber : theme::blue, Ui::Start, true);
         if (s.taken() && ui.clicked({r.x, r.y, 270, r.height}) && host && s.computer()) { selected_ = i; wish_ = -1; }
         if (mine && ui.clicked({r.x, r.y, 270, r.height})) { selected_ = i; wish_ = -1; }
 
         const float bx = r.x + r.width - 8;
         if (s.who == Who::Person) {
             const std::string state = i == room.host ? pick("المضيف", "Host") : s.ready ? pick("جاهز", "Ready") : pick("لم يجهز بعد", "Not ready");
-            ui.label(state, bx - 116, r.y + 12, 16, i == room.host ? theme::gold : s.ready ? theme::green : theme::amber, Ui::End, true);
-            if (host && !mine && ui.button("kick:" + n, pick("إخراج", "Remove"), {bx - 206, r.y + 40, 90, 30}, 15)) line.slot(i, Who::Closed, 0xFF, s.team);
+            ui.label(state, bx - (low && host && !mine ? 200 : low ? 102 : 116), r.y + (low ? r.height / 2 - 12 : 12), low ? 15.0f : 16.0f, i == room.host ? theme::gold : s.ready ? theme::green : theme::amber, Ui::End, true);
+            if (host && !mine && ui.button("kick:" + n, pick("إخراج", "Remove"), low ? Rectangle{bx - 190, r.y + 3, 92, r.height - 6} : Rectangle{bx - 206, r.y + 40, 90, 30}, 15)) line.slot(i, Who::Closed, 0xFF, s.team);
         } else if (host) {
             const std::string say = s.who == Who::Open ? pick("ضع حاسوبًا", "Add computer") : s.who == Who::Closed ? pick("افتح", "Open") : pick("المستوى", "Level");
-            if (ui.button("who:" + n, say, {bx - 246, r.y + 22, 126, 34}, 16)) {
+            if (ui.button("who:" + n, say, low ? Rectangle{bx - 216, r.y + 3, 118, r.height - 6} : Rectangle{bx - 246, r.y + 22, 126, 34}, low ? 15.0f : 16.0f)) {
                 const Who next = s.who == Who::Open ? Who::Normal : s.who == Who::Normal ? Who::Hard : s.who == Who::Hard ? Who::Easy : s.who == Who::Easy ? Who::Closed : Who::Open;
                 line.slot(i, next, 0xFF, s.team);
                 if (next == Who::Normal) wish_ = i;
             }
         }
         if (s.taken()) {
-            const Rectangle b{bx - 104, r.y + 22, 104, 34};
+            const Rectangle b = low ? Rectangle{bx - 92, r.y + 3, 92, r.height - 6} : Rectangle{bx - 104, r.y + 22, 104, 34};
             const std::string team = pick("فريق ", "Team ") + std::to_string(s.team + 1);
             if (mine || host) {
                 const int step = ui.button("team:" + n, team, b, 17) ? 1 : ui.rightClicked(b) ? 7 : 0;
@@ -217,7 +229,7 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
                     if (mine) line.place(s.city, t);
                     else line.slot(i, s.who, s.city, t);
                 }
-            } else ui.label(team, b.x + 52, b.y + 6, 17, theme::text, Ui::Centre, true);
+            } else ui.label(team, b.x + b.width / 2, b.y + b.height / 2 - 11, 17, theme::text, Ui::Centre, true);
         }
     }
 
@@ -229,15 +241,16 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
     int teams = 0, waiting = 0, players = 0;
     for (uint8_t t = 0; t < World::kMaxPlayers; ++t) teams += std::any_of(room.slots.begin(), room.slots.end(), [&](const net::Slot& s) { return s.taken() && s.team == t; });
     for (uint8_t i = 0; i < room.slots.size(); ++i) { players += room.slots[i].taken(); waiting += room.slots[i].who == Who::Person && !room.slots[i].ready && i != room.host; }
-    const float y = top + high + 14;
+    const float y = top + high + (low ? 8 : 14), main = low ? 300 : 380;
     const std::string hint = !trouble_.empty() ? trouble_ : players < 2 ? pick("أضف خصمًا: صديقًا يدخل بالعنوان، أو حاسوبًا في مقعد", "Add an opponent: a friend who joins with the address, or a computer")
         : teams < 2 ? pick("الجميع في فريق واحد: غيّر فريق أحدهم", "Everyone is on one team: change someone's team")
         : waiting ? pick("بانتظار أن يجهز اللاعبون", "Waiting for the players to be ready") : host ? pick("كل شيء جاهز", "All is ready") : me.ready ? pick("بانتظار أن يبدأ المضيف", "Waiting for the host to start") : pick("اختر مدينتك وفريقك ثم اضغط «جاهز»", "Pick your city and team, then press Ready");
-    ui.label(hint, x + 6, y + 14, 18, trouble_.empty() ? theme::text : theme::red, Ui::Start, true);
+    float hy = y + (low ? 6 : 14);
+    for (const std::string& l : ui.lines(hint, low ? 17.0f : 18.0f, w - 6, true)) { ui.label(l, x + 6, hy, low ? 17.0f : 18.0f, trouble_.empty() ? theme::text : theme::red, Ui::Start, true); hy += 24; }
     if (host) {
-        if (ui.button("start", pick("ابدأ المعركة", "Start battle"), {left, y, 380, bottom - y - 8}, 24, teams >= 2 && !waiting)) { trouble_.clear(); line.start(); }
-    } else if (ui.button("ready", me.ready ? pick("لست جاهزًا", "Not ready") : pick("جاهز", "Ready"), {left, y, 380, bottom - y - 8}, 24, !me.ready)) { trouble_.clear(); line.ready(!me.ready); }
-    if (ui.button("leave", pick("مغادرة الغرفة", "Leave the room"), {left + 392, y, wide - 392, bottom - y - 8}, 18)) { leave(); trouble_.clear(); }
+        if (ui.button("start", pick("ابدأ المعركة", "Start battle"), {left, y, main, bottom - y - (low ? 2 : 8)}, 24, teams >= 2 && !waiting)) { trouble_.clear(); line.start(); }
+    } else if (ui.button("ready", me.ready ? pick("لست جاهزًا", "Not ready") : pick("جاهز", "Ready"), {left, y, main, bottom - y - (low ? 2 : 8)}, 24, !me.ready)) { trouble_.clear(); line.ready(!me.ready); }
+    if (ui.button("leave", pick("مغادرة الغرفة", "Leave the room"), {left + main + 12, y, wide - main - 12, bottom - y - (low ? 2 : 8)}, 18)) { leave(); trouble_.clear(); }
     return Choice::None;
 }
 
@@ -250,7 +263,7 @@ void Lobby::drawCountry(Ui& ui, Input& in, const Texture2D& country, Rectangle r
     const auto at = [&](Vec2 p) { return Vector2{view.x + p.x / static_cast<float>(map_.w) * view.width, view.y + p.y / static_cast<float>(map_.h) * view.height}; };
     const auto holder = [&](uint8_t c) { for (size_t i = 0; i < room.slots.size(); ++i) if (room.slots[i].taken() && room.slots[i].city == c) return static_cast<int>(i); return -1; };
     uint8_t over = 0xFF;
-    float best = 22 * s;
+    float best = (ui.touch() ? 30 : 22) * s;
     for (const uint8_t c : cities_) {
         const Vector2 p = at(map_.sites[c].pos);
         in.widgets["city:" + map_.sites[c].id] = {p.x - 6, p.y - 6, 12, 12};

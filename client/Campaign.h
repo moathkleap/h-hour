@@ -20,6 +20,8 @@ public:
     gc::Difficulty level = gc::Difficulty::Normal;
 
 private:
+    Choice drawLow(Ui& ui, Input& in, const Texture2D& country, float time);  // on a phone
+    void drawMap(Ui& ui, const Texture2D& country, Rectangle r, float time) const;
     const gc::Campaign& campaign_;
     const gc::Map& map_;
     Progress progress_;

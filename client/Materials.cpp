@@ -1,6 +1,8 @@
 // Surface textures, computed at start-up: colour + gloss in one array, relief + shade + reflection in another.
 // Nothing is loaded from outside, so there is no licence to track.
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <thread>
@@ -8,7 +10,13 @@
 #include "Builder.h"
 #include "Materials.h"
 
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+#define GC_CALL
+#else
 extern "C" void* glfwGetProcAddress(const char* name);  // GLFW is part of raylib
+#define GC_CALL __stdcall
+#endif
 
 namespace {
 
@@ -229,14 +237,18 @@ Texel surface(Mat m, float u, float v) {
 
 }  // namespace
 
-bool Materials::create() {
-    using ImageFn = void(__stdcall*)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*);
-    using SubFn = void(__stdcall*)(unsigned, int, int, int, int, int, int, int, unsigned, unsigned, const void*);
-    using GenFn = void(__stdcall*)(int, unsigned*);
-    using TwoFn = void(__stdcall*)(unsigned, unsigned);
-    using OneFn = void(__stdcall*)(unsigned);
-    using ParamFn = void(__stdcall*)(unsigned, unsigned, float);
+bool Materials::create(const std::function<void(float)>& told) {
+    using ImageFn = void(GC_CALL*)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*);
+    using SubFn = void(GC_CALL*)(unsigned, int, int, int, int, int, int, int, unsigned, unsigned, const void*);
+    using GenFn = void(GC_CALL*)(int, unsigned*);
+    using TwoFn = void(GC_CALL*)(unsigned, unsigned);
+    using OneFn = void(GC_CALL*)(unsigned);
+    using ParamFn = void(GC_CALL*)(unsigned, unsigned, float);
+#ifdef __ANDROID__
+    const auto fn = [](const char* n) { return eglGetProcAddress(n); };
+#else
     const auto fn = [](const char* n) { return glfwGetProcAddress(n); };
+#endif
     const auto image = reinterpret_cast<ImageFn>(fn("glTexImage3D"));
     const auto part3 = reinterpret_cast<SubFn>(fn("glTexSubImage3D"));
     const auto gen = reinterpret_cast<GenFn>(fn("glGenTextures"));
@@ -248,6 +260,7 @@ bool Materials::create() {
 
     std::vector<unsigned char> colour(static_cast<size_t>(N * N * 4) * MatCount), detail(colour.size());
     std::vector<std::thread> crew;
+    std::atomic<int> done{0};
     for (int worker = 0; worker < 6; ++worker)
         crew.emplace_back([&, worker] {
             std::vector<Texel> t(static_cast<size_t>(N * N));
@@ -264,8 +277,13 @@ bool Materials::create() {
                         const float c[4] = {p.r, p.g, p.b, p.gloss}, d[4] = {dx * k * 0.5f + 0.5f, dy * k * 0.5f + 0.5f, p.shade, p.metal};
                         for (size_t i = 0; i < 4; ++i) { colour[at + i] = byte(c[i]); detail[at + i] = byte(d[i]); }
                     }
+                ++done;
             }
         });
+    while (done < MatCount) {
+        told(static_cast<float>(done) / static_cast<float>(MatCount));
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     for (std::thread& w : crew) w.join();
 
     constexpr unsigned kArray = 0x8C1A, kRgba = 0x1908, kRgba8 = 0x8058, kByte = 0x1401;

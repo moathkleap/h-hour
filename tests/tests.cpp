@@ -19,6 +19,7 @@
 #include <thread>
 #include "gc/Ai.h"
 #include "gc/View.h"
+#include "client/Pace.h"
 #include "net/Client.h"
 #include "net/Server.h"
 #include "gc/World.h"
@@ -2941,10 +2942,19 @@ void net_match_over_a_real_connection() {
     for (PlayerId p = 0; p < 4; ++p) CHECK(real->has(p, BuildingType::Power) && real->player(p).stats.unitsBuilt >= 3);  // orders arrive and are carried out
     CHECK(seats[0].world->allied(0, 2) && !seats[0].world->allied(0, 1));
     CHECK(seats[0].world->building(find(*real, 2, BuildingType::Hq)->id));
-    // A building of the other side is known only where someone of the own side has been.
+    // A building of the other side is known only where someone of the own side has seen a part of it, if only its edge.
+    int edges = 0;
     for (const Seat& s : seats)
-        for (const Building& b : s.world->buildings())
-            if (b.alive && !s.world->allied(b.owner, s.world->mirrored())) CHECK(real->vision(s.world->mirrored(), b.pos) != 0);
+        for (const Building& b : s.world->buildings()) {
+            const PlayerId me = s.world->mirrored();
+            if (!b.alive || s.world->allied(b.owner, me)) continue;
+            bool seen = false;
+            for (int y = 0; y < gData[b.type].h; ++y)
+                for (int x = 0; x < gData[b.type].w; ++x) seen |= real->vision(me, {static_cast<float>(b.cx + x) + 0.5f, static_cast<float>(b.cy + y) + 0.5f}) != 0;
+            CHECK(seen);
+            edges += seen && real->vision(me, b.pos) == 0;
+        }
+    if (edges) std::printf("    %d known by an edge only\n", edges);
     std::printf("    two knows the headquarters at Jeddah: %d, has been there: %d\n", seats[1].world->building(find(*real, 2, BuildingType::Hq)->id) != nullptr, real->vision(1, find(*real, 2, BuildingType::Hq)->pos) != 0);
 
     // Orders to other people's troops are refused.
@@ -2988,10 +2998,26 @@ void net_match_over_a_real_connection() {
     CHECK(!seats[1].line->room().started && seats[1].line->room().slots[1].who == net::Who::Person);
 }
 
+// A device where a picture takes `fixed` seconds and `drawn` more for the whole screen's pixels.
+float settledShare(float fixed, float drawn) {
+    Pace p;
+    for (int i = 0; i < 4000; ++i) p.step(fixed + drawn * p.share() * p.share());
+    return p.share();
+}
+
+void pace_finds_the_right_picture_size() {
+    CHECK(settledShare(0.004f, 0.010f) == 1.0f);   // quick enough: nothing changes
+    CHECK(settledShare(0.006f, 0.030f) == 0.8f);   // a little too slow
+    CHECK(settledShare(0.006f, 0.080f) == 0.5f);   // a weak chip
+    CHECK(settledShare(0.050f, 0.001f) == 1.0f);   // the pixels are not what takes the time: the picture stays sharp
+    Pace p;
+    for (int i = 0; i < 1000; ++i) CHECK(!p.step(0.6f));  // loading tells nothing
+}
+
 struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
-    T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live),
+    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),

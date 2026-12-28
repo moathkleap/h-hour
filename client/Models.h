@@ -1,6 +1,7 @@
 // Every 3D model of the game. They are described in code (Structures, Vehicles, Aircraft, Ships, Town) and built at start-up.
 #pragma once
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 #include "Builder.h"
@@ -43,5 +44,5 @@ struct Models {
     std::vector<Shape> town;  // in the order of townPlans()
     std::array<Shape, 3> rocks;
     Shape flag, shrub, palm, well, shell, missile, bomb, torpedo, crane, outriggers;
-    void build();  // needs the graphics window
+    void build(const std::function<void(float)>& told);  // needs the graphics window; `told` hears how far it is, 0 to 1
 };

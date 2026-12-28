@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -19,7 +20,8 @@ struct CameraRig {
 
 class Renderer {
 public:
-    std::string load(const gc::World& world, const std::string& dataDir);  // empty on success
+    // Empty on success. It takes a while: `told` is called often with how far it is, 0 to 1, and may draw a picture.
+    std::string load(const gc::World& world, const std::string& dataDir, const std::function<void(float)>& told);
     void reset(const gc::World& world);                                    // for a new match on the same map
     void onTick(const gc::World& world, gc::PlayerId me, bool revealAll);
 
@@ -46,6 +48,7 @@ public:
     static std::array<uint8_t, kTones> tones;  // which colour each player has: in a match online, that of the seat in the room
 
     bool shadows = true;
+    float share = 1;  // of the screen's width and height that the world is drawn with, then stretched (see Pace.h)
     // Models placed for close-up screenshots by the test scripts; no part of the match.
     struct Exhibit { int building = -1, unit = -1, town = -1; gc::Vec2 pos; float yaw = 0; gc::PlayerId owner = 0; float damage = 0, done = 1; };
     std::vector<Exhibit> exhibits;
@@ -66,10 +69,10 @@ private:
     struct Plane { Vector3 n; float d; };
     struct Extra { float damage = 0, cut = 1000, ghost = 0, phase = 0; };  // travels in the unused row of the instance matrix; phase drives moving parts
 
-    void buildTerrain();
+    void buildTerrain(const std::function<void(float)>& told);
     std::string buildLines(const std::string& file);
     void buildCities();
-    void makeIcons();
+    void makeIcons(const std::function<void(float)>& told);
     Shader makeShader(const char* vs, const char* fs, bool instanced);
     void setUniforms(const Shader& s, Vector3 eye, float distance, bool shadowsOn, bool fogOn);
     void setFrustum(const Matrix& viewProjection);
@@ -99,7 +102,8 @@ private:
     Shader terrainShader_{}, lineShader_{}, objectShader_{}, depthShader_{};
     Material terrainMat_{}, lineMat_{}, objectMat_{}, depthMat_{};
     Texture2D albedo_{}, normal_{}, fog_{}, fogView_{}, dot_{};
-    RenderTexture2D shadow_{};
+    RenderTexture2D shadow_{}, small_{};  // small_: the world when share < 1
+    bool shrunk_ = false;
     Matrix lightVP_{};
     bool shadowOn_ = false;
     std::array<Plane, 6> planes_{};

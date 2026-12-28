@@ -1,0 +1,83 @@
+# arguments: --touch 210 --size 1200x540 --cut 64,0 --server-speed 12
+# The screens of a phone with a camera in its left end: campaign, missions, and a match online, with fingers only.
+wait 3
+press campaign
+wait 3
+shot OUT/phone1_campaign.png
+press begin
+wait 4
+expect mission == 1
+expect goals == 1               # the objectives stand open at first and fold by themselves
+sim 20
+wait 2
+expect goals == 0
+press goals
+wait 2
+expect goals == 1
+shot OUT/phone2_mission.png
+# A mission without a base: the picture of a unit selects all of its kind, a touch on the ground sends them.
+mission convoy
+wait 3
+press force:tanker
+wait 2
+expect selected == 6
+at map riyadh                   # the small map moves the view
+wait 2
+at site riyadh                  # and the ground there takes the order
+wait 2
+expect moving == 6
+press cancel
+wait 1
+expect selected == 0
+# The tankers alone run into the ambush: the mission is lost, and the end fits the screen.
+sim 120
+press force:tanker
+wait 1
+at map hail
+wait 2
+at site hail
+wait 1
+sim 220
+wait 3
+expect over == 1
+expect won == 0
+shot OUT/phone3_lost.png
+press tomenu
+wait 3
+# Online: a room, a friend, a computer, the list of players, the menu, and the other language in the middle of it.
+press online
+wait 3
+expect net:phase == 0
+shot OUT/phone4_door.png
+press host
+until net:phase == 5 10
+guest Sami jeddah 1
+until net:players == 2 10
+press who:2
+until net:players == 3 10
+press city:tabuk
+until net:city:tabuk == 2 10
+wait 5
+shot OUT/phone5_room.png
+until net:ready == 1 10
+press start
+until net:phase == 6 10
+until players == 3 10
+press build:power
+wait 2
+expect placing == 1
+press confirm
+until done:power == 1 20
+press players
+press menu
+wait 2
+expect paused == 1
+shot OUT/phone6_menu.png
+expect arabic == 1
+press language
+wait 2
+expect arabic == 0
+press resume
+wait 2
+shot OUT/phone7_english.png
+quit

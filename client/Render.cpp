@@ -1,8 +1,12 @@
 #include "Render.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include "Device.h"
 #include "Shaders.h"
+#include "Text.h"
 #include "raymath.h"
 #include "rlgl.h"
 
@@ -10,7 +14,7 @@ using namespace gc;
 
 namespace {
 constexpr int kChunk = 32;            // cells per terrain chunk
-constexpr int kShadowSize = 2048;
+constexpr int kShadowSize = device::kPhone ? 1024 : 2048;
 constexpr Vector3 kSun{-0.5145f, 0.7409f, -0.4322f};
 
 float mix(float a, float b, float t) { return a + (b - a) * t; }
@@ -54,7 +58,13 @@ Camera3D CameraRig::camera() const {
 }
 
 Shader Renderer::makeShader(const char* vs, const char* fs, bool instanced) {
-    const std::string v = std::string("#version 330\n") + vs, f = std::string("#version 330\n") + kGlslCommon + fs;
+#ifdef __ANDROID__
+    const std::string start = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\n";
+#else
+    const std::string start = "#version 330\n";
+#endif
+    const std::string head = start + (device::kPhone ? "#define PHONE\n" : "") + "#define SHADOW " + std::to_string(kShadowSize) + ".0\n";
+    const std::string v = head + vs, f = head + kGlslCommon + fs;
     Shader s = LoadShaderFromMemory(v.c_str(), f.c_str());
     s.locs[SHADER_LOC_MAP_ROUGHNESS] = GetShaderLocation(s, "shadowMap");
     if (instanced) s.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(s, "instanceTransform");
@@ -97,11 +107,18 @@ Image makePuffs() {
 }
 }  // namespace
 
-std::string Renderer::load(const World& world, const std::string& dir) {
+std::string Renderer::load(const World& world, const std::string& dir, const std::function<void(float)>& told) {
     map_ = &world.map();
-    models_.build();
-    if (!materials_.create()) return "this graphics card has no texture arrays (OpenGL 3.3 is needed)";
+    const auto part = [&](float from, float to) { return [&told, from, to](float f) { told(from + (to - from) * f); }; };
+    double since = GetTime();
+    std::string took;
+    const auto mark = [&](const char* what) { const double now = GetTime(); took += std::string(" ") + what + " " + text::fixed(static_cast<float>(now - since)); since = now; };
+    models_.build(part(0, 0.5f));
+    mark("models");
+    if (!materials_.create(part(0.5f, 0.7f))) return "this graphics card has no texture arrays (OpenGL 3.3 is needed)";
+    mark("surfaces");
     albedo_ = LoadTexture((dir + "/map/albedo.png").c_str());
+    told(0.74f);
     normal_ = LoadTexture((dir + "/map/normal.png").c_str());
     if (!albedo_.id || !normal_.id) return "cannot read data/map/albedo.png or normal.png";
     for (Texture2D* t : {&albedo_, &normal_}) {
@@ -126,12 +143,15 @@ std::string Renderer::load(const World& world, const std::string& dir) {
         SetTextureFilter(dot_, TEXTURE_FILTER_TRILINEAR);
     }
 
+    told(0.78f);
+    mark("map");
     terrainShader_ = makeShader(kTerrainVs, kTerrainFs, false);
     lineShader_ = makeShader(kLineVs, kLineFs, false);
+    told(0.8f);
     objectShader_ = makeShader(kObjectVs, kObjectFs, true);
     depthShader_ = makeShader(kObjectVs, kDepthFs, true);
     for (const Shader& s : {terrainShader_, lineShader_, objectShader_, depthShader_})
-        if (!IsShaderValid(s) || s.id == rlGetShaderIdDefault()) return "this graphics card could not compile the shaders (OpenGL 3.3 is needed)";
+        if (!IsShaderValid(s) || s.id == rlGetShaderIdDefault()) return "this graphics card could not compile the shaders (OpenGL 3.3 is needed, or OpenGL ES 3.0 on a phone)";
 
     for (const Shader& s : {objectShader_, terrainShader_}) materials_.attach(s);
 
@@ -163,10 +183,17 @@ std::string Renderer::load(const World& world, const std::string& dir) {
     depthMat_ = LoadMaterialDefault();
     depthMat_.shader = depthShader_;
 
-    buildTerrain();
+    told(0.82f);
+    mark("shaders");
+    buildTerrain(part(0.82f, 0.92f));
+    mark("ground");
     if (const std::string err = buildLines(dir + "/map/lines.bin"); !err.empty()) return err;
     buildCities();
-    makeIcons();
+    told(0.94f);
+    mark("cities");
+    makeIcons(part(0.94f, 1));
+    mark("icons");
+    if (getenv("GC_LOADING") || device::kPhone) std::printf("loading, seconds:%s\n", took.c_str());
     reset(world);
     return "";
 }
@@ -180,10 +207,11 @@ void Renderer::reset(const World& world) {
 
 // ---------------------------------------------------------------- static geometry
 
-void Renderer::buildTerrain() {
+void Renderer::buildTerrain(const std::function<void(float)>& told) {
     const Map& m = *map_;
     const int V = m.verts, stride = m.w * V + 1;
-    for (int cy = 0; cy < m.h; cy += kChunk)
+    for (int cy = 0; cy < m.h; cy += kChunk) {
+        told(static_cast<float>(cy) / static_cast<float>(m.h));
         for (int cx = 0; cx < m.w; cx += kChunk) {
             Chunk c;
             const int w = std::min(kChunk, m.w - cx), h = std::min(kChunk, m.h - cy);
@@ -224,6 +252,7 @@ void Renderer::buildTerrain() {
             c.radius = std::sqrt(static_cast<float>(w * w + h * h)) / 2 + (high - low) / 2;
             chunks_.push_back(c);
         }
+    }
 }
 
 std::string Renderer::buildLines(const std::string& file) {
@@ -387,7 +416,7 @@ void Renderer::buildCities() {
     }
 }
 
-void Renderer::makeIcons() {
+void Renderer::makeIcons(const std::function<void(float)>& told) {
     const auto shoot = [&](const Models::Pair& p, float size, float lift, bool ship = false) {
         RenderTexture2D rt = LoadRenderTexture(512, 384);
         Camera3D cam{ship ? Vector3{size * 0.62f, size * 0.72f, size * 1.7f} : Vector3{size * 1.05f, size * 0.95f, size * 1.35f}, {0, lift, 0}, {0, 1, 0}, 32, CAMERA_PERSPECTIVE};
@@ -409,6 +438,7 @@ void Renderer::makeIcons() {
     };
     const std::array<float, kUnitTypes> unitSize{0.78f, 0.70f, 1.05f, 1.2f, 1.5f, 1.65f, 1.4f, 1.15f, 1.35f, 1.3f, 1.45f, 0.72f, 1.26f, 1.52f, 1.2f, 1.24f, 1.62f};
     for (size_t i = 0; i < unitIcons_.size(); ++i) unitIcons_[i] = shoot(models_.units[i], unitSize[i], i < 2 ? 0.17f : i == static_cast<size_t>(UnitType::AntiAir) ? 0.33f : GameData::ship(static_cast<UnitType>(i)) ? unitSize[i] * 0.05f : i == static_cast<size_t>(UnitType::Extractor) ? 0.36f : 0.24f, GameData::ship(static_cast<UnitType>(i)));
+    told(0.5f);
     const std::array<float, kBuildingTypes> buildingSize{5.0f, 2.7f, 3.4f, 4.5f, 3.7f, 3.0f, 3.6f, 3.5f, 2.5f, 2.5f, 4.7f, 6.3f, 2.4f, 4.9f};
     for (size_t i = 0; i < buildingIcons_.size(); ++i) buildingIcons_[i] = shoot(models_.buildings[i], buildingSize[i], models_.buildings[i].height * 0.36f);
     batches_.clear();
@@ -733,6 +763,17 @@ void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt
     collect(w, rig, alpha, me, all);
     shadowPass(rig);
 
+    shrunk_ = share < 0.99f;
+    if (shrunk_) {
+        const int wide = static_cast<int>(static_cast<float>(GetScreenWidth()) * share), high = static_cast<int>(static_cast<float>(GetScreenHeight()) * share);
+        if (small_.texture.width != wide || small_.texture.height != high) {
+            if (small_.id) UnloadRenderTexture(small_);
+            small_ = LoadRenderTexture(wide, high);
+            SetTextureFilter(small_.texture, TEXTURE_FILTER_BILINEAR);
+        }
+        shrunk_ = small_.id != 0;
+    }
+    if (shrunk_) { BeginTextureMode(small_); ClearBackground({9, 13, 19, 255}); }
     rlSetClipPlanes(nearPlane, farPlane);
     BeginMode3D(camera_);
     for (const Shader& s : {terrainShader_, lineShader_, objectShader_}) setUniforms(s, camera_.position, rig.distance, shadowOn_, true);
@@ -1258,6 +1299,14 @@ void Renderer::end(const World& w, float alpha, float dt) {
     rlEnableDepthMask();
     rlEnableBackfaceCulling();
     EndMode3D();
+    if (shrunk_) {
+        EndTextureMode();
+        rlDisableColorBlend();  // smoke leaves holes in the picture's own transparency
+        const Texture2D& t = small_.texture;
+        DrawTexturePro(t, {0, 0, static_cast<float>(t.width), -static_cast<float>(t.height)}, {0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0, 0}, 0, WHITE);
+        rlDrawRenderBatchActive();
+        rlEnableColorBlend();
+    }
 
     for (Spark& p : sparks_) { p.age += dt; p.vel.y -= 7 * dt; p.pos = Vector3Add(p.pos, Vector3Scale(p.vel, dt)); if (p.pos.y < ground({p.pos.x, p.pos.z})) p.age = p.life; }
     for (Scorch& b : scorches_) b.age += dt;

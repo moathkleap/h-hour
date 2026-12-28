@@ -70,7 +70,7 @@ goal arrive after half reach hail 8 convoy 4 : اكسر الحصار وأوصل 
 goal alive keep convoy 4 : لا تخسر أكثر من صهريجين | Lose no more than two tankers
 goal whole bonus keep convoy 6 : أوصل الصهاريج الستة سالمة | All six tankers survive
 goal block bonus reward 600 destroy block : دمّر نقطة التفتيش المعادية قبل حائل | Destroy the enemy roadblock before Ha'il
-cue 3 say القيادة: تقدم بالمدرعات أولًا بهجوم متقدم A، وأبقِ الصهاريج خلفها حتى يخلو الطريق | Command: send the armour first with an attack-move (A), and keep the tankers back until the road is clear
+cue 3 say القيادة: تقدم بالمدرعات أولًا بهجوم متقدم، وأبقِ الصهاريج خلفها حتى يخلو الطريق | Command: send the armour first with an attack-move, and keep the tankers back until the road is clear
 cue 14 warn الاستطلاع: كمين على الطريق شمال السليل | Scouts: an ambush on the road north of As Sulayyil
 cue after first 2 say الرياض: مركز الإصلاح غرب المدينة يعمل. أصلح مدرعاتك قبل أن تتابع | Riyadh: the repair centre west of the city is running. Repair your armour before you go on
 cue after first 4 wave me riyadh:9,-3 riyadh:-3,-7 ifv:2 mbt:1 antiair:1
@@ -216,7 +216,7 @@ goal baha after stand take baha : تقدم في الجبال وحرّر البا
 goal ships bonus keep ships 3 : لا تخسر أي سفينة إنزال | Lose no landing ship
 cue 3 say القيادة: المدمرات أبعد مدى من أبراج الساحل. اقصفها أولًا ثم اقترب بسفن الإنزال | Command: destroyers outrange the coastal turrets. Shell them first, then bring the landing ships in
 cue 20 warn الرادار: زوارق معادية تحرس الممر إلى القنفذة | Radar: enemy boats guard the way to Al Qunfudhah
-cue after guns 2 say القيادة: الساحل مفتوح. حدد سفن الإنزال وانقر بالزر الأيمن على الشاطئ | Command: the coast is open. Select the landing ships and right click the shore
+cue after guns 2 say القيادة: الساحل مفتوح. حدد سفن الإنزال وأمرها بإنزال القوات على الشاطئ | Command: the coast is open. Select the landing ships and send them to the shore
 cue after city 3 say القيادة: وصلت الإمدادات إلى القنفذة. تمركز حولها، فهم قادمون من الجبال | Command: supplies have reached Al Qunfudhah. Dig in around it, they are coming down from the mountains
 cue after city 5 wave me qunfudhah:5,3 qunfudhah:4,-3 mbt:1 ifv:2 rifle:4 artillery:1
 cue after city 20 every 50 grow 0.2 until stand wave foe baha:-2,6 qunfudhah rifle:4 ifv:2

@@ -4,35 +4,80 @@
 #include <cstdlib>
 #include <vector>
 #include "Arabic.h"
+#include "Device.h"
 
 void Ui::begin(Input& in) {
     in_ = &in;
-    s_ = static_cast<float>(GetScreenHeight()) / h();
-    w_ = static_cast<float>(GetScreenWidth()) / s_;
+    const float high = static_cast<float>(GetScreenHeight()), wide = static_cast<float>(GetScreenWidth()) - (in.touch ? cutLeft + cutRight : 0);
+    h_ = !in.touch ? 900 : std::max(std::clamp(high / dotsPerInch * 210, 560.0f, 720.0f), 1040 * high / wide);  // a button of 46 is about 5.5 mm high on a phone, and never fewer than 1040 across
+    s_ = high / h_;
+    w_ = wide / s_;
+    in.slack = 13 * s_;
     captured_ = false;
     in.widgets.clear();
 }
 
 Rectangle Ui::px(Rectangle r) const {
     const float x = rtl ? w_ - r.x - r.width : r.x;
-    return {std::round(x * s_), std::round(r.y * s_), std::round(r.width * s_), std::round(r.height * s_)};
+    return {std::round(x * s_ + left()), std::round(r.y * s_), std::round(r.width * s_), std::round(r.height * s_)};
 }
+
+namespace {
+// One font out of two: digits and Latin letters from the first, Arabic letters from the second, on one line.
+Font joined(int px, std::vector<int>& latin, std::vector<int>& letters, const std::vector<std::string>& latinFiles, const std::vector<std::string>& arabicFiles) {
+    const auto glyphs = [](const std::vector<std::string>& files, int size, std::vector<int>& cps) {
+        GlyphInfo* g = nullptr;
+        for (const std::string& name : files) {
+            int bytes = 0;
+            if (!FileExists(name.c_str())) continue;
+            unsigned char* data = LoadFileData(name.c_str(), &bytes);
+            if (data) g = LoadFontData(data, bytes, size, cps.data(), static_cast<int>(cps.size()), FONT_DEFAULT);
+            UnloadFileData(data);
+            if (g) break;
+        }
+        return g;
+    };
+    const auto foot = [](const GlyphInfo* g, const std::vector<int>& cps, int c) {  // the line the letters stand on, by one that stands on it
+        const size_t i = static_cast<size_t>(std::find(cps.begin(), cps.end(), c) - cps.begin());
+        return i < cps.size() ? g[i].offsetY + g[i].image.height : 0;
+    };
+    GlyphInfo* a = glyphs(latinFiles, px, latin);
+    GlyphInfo* b = glyphs(arabicFiles, static_cast<int>(std::round(static_cast<float>(px) * 1.32f)), letters);  // its letters are small for their size
+    if (!a || !b) { UnloadFontData(a, a ? static_cast<int>(latin.size()) : 0); UnloadFontData(b, b ? static_cast<int>(letters.size()) : 0); return Font{}; }
+    const int shift = foot(a, latin, 'H') - foot(b, letters, 0xFE8D);
+    Font f{};
+    f.baseSize = px;
+    f.glyphCount = static_cast<int>(latin.size() + letters.size());
+    f.glyphPadding = 4;
+    f.glyphs = static_cast<GlyphInfo*>(MemAlloc(static_cast<unsigned>(static_cast<size_t>(f.glyphCount) * sizeof(GlyphInfo))));
+    std::copy(a, a + latin.size(), f.glyphs);
+    for (size_t i = 0; i < letters.size(); ++i) { f.glyphs[latin.size() + i] = b[i]; f.glyphs[latin.size() + i].offsetY += shift; }
+    MemFree(a);
+    MemFree(b);
+    const Image atlas = GenImageFontAtlas(f.glyphs, &f.recs, f.glyphCount, px, f.glyphPadding, 0);
+    f.texture = LoadTextureFromImage(atlas);
+    UnloadImage(atlas);
+    return f;
+}
+}  // namespace
 
 const Font& Ui::font(int px, bool bold) {
     const int key = px * 2 + bold;
     if (const auto it = fonts_.find(key); it != fonts_.end()) return it->second;
-    std::vector<int> cps;
-    for (int c = 32; c < 127; ++c) cps.push_back(c);
-    for (int c : {0xB7, 0xD7, 0x060C, 0x061B, 0x061F, 0x0640, 0x2013, 0x2026}) cps.push_back(c);
-    for (int c = 0xFE80; c <= 0xFEFC; ++c) cps.push_back(c);
-    const char* root = std::getenv("WINDIR");
-    const std::string dir = std::string(root ? root : "C:/Windows") + "/Fonts/";
+    std::vector<int> latin, letters;
+    for (int c = 32; c < 127; ++c) latin.push_back(c);
+    for (int c : {0xB7, 0xD7, 0x2013, 0x2026}) latin.push_back(c);
+    for (int c : {0x060C, 0x061B, 0x061F, 0x0640}) letters.push_back(c);
+    for (int c = 0xFE80; c <= 0xFEFC; ++c) letters.push_back(c);
     Font f{};
-    for (const char* name : {bold ? "segoeuib.ttf" : "segoeui.ttf", bold ? "tahomabd.ttf" : "tahoma.ttf", "arial.ttf"}) {
-        if (!FileExists((dir + name).c_str())) continue;
-        f = LoadFontEx((dir + name).c_str(), px, cps.data(), static_cast<int>(cps.size()));
-        if (f.texture.id) break;
-    }
+    if (const std::vector<std::string> second = device::latinFonts(bold); second.empty()) {
+        letters.insert(letters.begin(), latin.begin(), latin.end());
+        for (const std::string& name : device::fonts(bold)) {
+            if (!FileExists(name.c_str())) continue;
+            f = LoadFontEx(name.c_str(), px, letters.data(), static_cast<int>(letters.size()));
+            if (f.texture.id) break;
+        }
+    } else f = joined(px, latin, letters, second, device::fonts(bold));
     if (!f.texture.id) f = GetFontDefault();
     SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
     return fonts_[key] = f;
@@ -62,7 +107,7 @@ float Ui::paragraph(const std::string& s, float x, float y, float size, Color c,
 }
 
 void Ui::star(float x, float y, float r, bool lit) {
-    const Vector2 c{(rtl ? w_ - x : x) * s_, y * s_};
+    const Vector2 c{(rtl ? w_ - x : x) * s_ + left(), y * s_};
     const auto corner = [&](int i, float grow) { const float a = -PI / 2 + PI / 5 * static_cast<float>(i), k = (i % 2 ? r * 0.44f : r) * s_ + grow; return Vector2{c.x + std::cos(a) * k, c.y + std::sin(a) * k}; };
     for (const auto& [grow, fill] : {std::pair<float, Color>{1.6f * s_, lit ? Color{70, 48, 12, 255} : Color{96, 104, 114, 255}}, {0, lit ? theme::gold : Color{30, 35, 42, 255}}})
         for (int i = 0; i < 10; ++i) DrawTriangle(c, corner(i + 1, grow), corner(i, grow), fill);
@@ -73,7 +118,7 @@ float Ui::label(const std::string& s, float x, float y, float size, Color c, Ali
     const Font& f = font(p, bold);
     const std::string v = arabic::visual(s);
     const float wide = MeasureTextEx(f, v.c_str(), static_cast<float>(p), 0).x;
-    float at = (rtl ? w_ - x : x) * s_;
+    float at = (rtl ? w_ - x : x) * s_ + left();
     if (a == Centre) at -= wide / 2;
     else if ((a == End) != rtl) at -= wide;
     DrawTextEx(f, v.c_str(), {std::round(at), std::round(y * s_)}, static_cast<float>(p), 0, c);
@@ -148,10 +193,19 @@ bool Ui::button(const std::string& name, const std::string& caption, Rectangle r
     presses += hit;
     return hit;
 }
-bool Ui::field(const std::string& name, Rectangle r, std::string& value, size_t letters, const std::string& hint) {
+bool Ui::field(const std::string& name, Rectangle r, std::string& value, size_t letters, const std::string& hint, const std::string& title, bool plain) {
     const bool hover = hot(name, r);
     capture(r);
     if (in_->pressed(Input::Left)) { if (hover) focus = name; else if (focus == name) focus.clear(); }
+    if (device::kPhone) {
+        if (focus == name) { device::ask(title.empty() ? hint : title, value, static_cast<int>(letters), plain); asking_ = name; focus.clear(); }
+        if (std::string s; asking_ == name && device::takeAnswer(s)) {
+            value.clear();
+            size_t n = 0;
+            for (const char c : s) { n += (c & 0xC0) != 0x80; if (n <= letters && static_cast<unsigned char>(c) >= 0x20) value += c; }
+            asking_.clear();
+        }
+    }
     const bool here = focus == name;
     const auto count = [&] { size_t n = 0; for (const char c : value) n += (c & 0xC0) != 0x80; return n; };
     if (here) {

@@ -1,32 +1,25 @@
-// H-HOUR: Windows client. Opens the window, shows the main menu and runs battles.
-//   H-Hour.exe [--script file] [--size 1600x900] [--lang en]
+// H-HOUR: the client for Windows and Android. Opens the window, shows the main menu and runs battles.
+//   H-Hour.exe [--script file] [--size 1600x900] [--lang en] [--touch 420]   (the interface of a phone with so many dots per inch)
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include "Campaign.h"
+#include "Device.h"
 #include "Game.h"
 #include "Lobby.h"
+#include "Pace.h"
 #include "Synth.h"
 #include "raymath.h"
 #include "rlgl.h"
 
 using text::pick;
 
-extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(void*, wchar_t*, unsigned long);  // windows.h and raylib.h do not mix
-
 namespace {
-
-// The game may lie in a folder whose name this PC's code page cannot hold, such as an Arabic one on an English Windows.
-// So it moves to its own folder by the wide name, and opens everything from there by short names.
-void enterOwnFolder() {
-    wchar_t name[2048];
-    const unsigned long n = GetModuleFileNameW(nullptr, name, 2048);
-    std::error_code e;
-    if (n && n < 2048) std::filesystem::current_path(std::filesystem::path(name, name + n).parent_path(), e);
-}
 
 constexpr const char* kTitle = "H-Hour | ساعة الصفر";
 
@@ -37,6 +30,7 @@ struct Menu {
     std::string trouble;  // why the last attempt to continue failed
 
     Choice draw(Ui& ui, Input& in, const std::string& saved, int stars, int most) {
+        if (ui.touch()) return drawLow(ui, in, saved, stars, most);
         const float cx = ui.w() / 2;
         DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight() / 2, {4, 7, 11, 215}, {4, 7, 11, 70});
         DrawRectangleGradientV(0, GetScreenHeight() / 2, GetScreenWidth(), GetScreenHeight() - GetScreenHeight() / 2, {4, 7, 11, 70}, {4, 7, 11, 215});
@@ -61,14 +55,7 @@ struct Menu {
         for (const std::string& l : lines) { ui.label(l, cx, y, 17, theme::text, Ui::Centre); y += 27; }
 
         ui.label(pick("مستوى الخصم", "Opponent"), cx, 450, 18, theme::dim, Ui::Centre, true);
-        const std::string names[] = {pick("سهل", "Easy"), pick("متوسط", "Normal"), pick("صعب", "Hard")};
-        const char* ids[] = {"easy", "normal", "hard"};
-        for (int i = 0; i < 3; ++i)
-            if (ui.button(ids[i], names[i], {cx - 258 + 176 * static_cast<float>(i), 480, 164, 44}, 19, static_cast<int>(difficulty) == i)) difficulty = static_cast<gc::Difficulty>(i);
-        const std::string about[] = {pick("يفكر ببطء ويهاجم بقوات صغيرة", "Thinks slowly, attacks with small forces"),
-                                     pick("خصم متوازن يحمي وحداته المتضررة", "Balanced, protects damaged units"),
-                                     pick("سريع القرار ويتوسع بقوة، دون موارد إضافية", "Decides fast, expands hard, gets no extra resources")};
-        ui.label(about[static_cast<int>(difficulty)], cx, 532, 16, theme::dim, Ui::Centre);
+        levels(ui, cx - 258, 480, 516, 44);
 
         if (ui.button("start", pick("ابدأ المعركة", "Start battle"), {cx - 258, 562, 516, 50}, 23)) c = Choice::Start;
         if (!saved.empty() && ui.button("continue", pick("متابعة آخر معركة محفوظة  ·  ", "Continue the saved battle  ·  ") + saved, {cx - 258, 636, 516, 42}, 18)) c = Choice::Continue;
@@ -77,7 +64,57 @@ struct Menu {
         if (ui.button("quit", pick("خروج", "Quit"), {cx + 6, 696 - gone, 252, 40}, 18)) c = Choice::Quit;
         ui.label(pick("نموذج تقني، المرحلة الثالثة: ضد الحاسوب أو مع الأصدقاء", "Technical prototype, phase 3: against the computer or with friends"), cx, 758 - gone, 15, theme::dim, Ui::Centre);
         ui.label("Natural Earth · SRTM / GMTED2010 (USGS) · ETOPO1 (NOAA)", cx, 866, 14, theme::dim, Ui::Centre);
-        if (turned) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui.rtl = text::lang == text::Lang::Ar; }
+        if (turned) turnLanguage(ui);
+        return c;
+    }
+
+private:
+    static void turnLanguage(Ui& ui) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui.rtl = text::lang == text::Lang::Ar; }
+
+    void levels(Ui& ui, float x, float y, float wide, float high) {
+        const std::string names[] = {pick("سهل", "Easy"), pick("متوسط", "Normal"), pick("صعب", "Hard")};
+        const char* ids[] = {"easy", "normal", "hard"};
+        const float each = (wide - 24) / 3;
+        for (int i = 0; i < 3; ++i)
+            if (ui.button(ids[i], names[i], {x + (each + 12) * static_cast<float>(i), y, each, high}, 19, static_cast<int>(difficulty) == i)) difficulty = static_cast<gc::Difficulty>(i);
+        const std::string about[] = {pick("يفكر ببطء ويهاجم بقوات صغيرة", "Thinks slowly, attacks with small forces"),
+                                     pick("خصم متوازن يحمي وحداته المتضررة", "Balanced, protects damaged units"),
+                                     pick("سريع القرار ويتوسع بقوة، دون موارد إضافية", "Decides fast, expands hard, gets no extra resources")};
+        ui.label(about[static_cast<int>(difficulty)], x + wide / 2, y + high + 8, 16, theme::dim, Ui::Centre);
+    }
+
+    // The same on a phone: little height, so what there is to choose stands side by side.
+    Choice drawLow(Ui& ui, Input& in, const std::string& saved, int stars, int most) {
+        const float cx = ui.w() / 2, h = ui.h(), high = 404, top = std::max(100.0f, (h - high) / 2 + 28), wide = 484, in0 = 22, row = wide - 2 * in0;
+        DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight() / 2, {4, 7, 11, 215}, {4, 7, 11, 90});
+        DrawRectangleGradientV(0, GetScreenHeight() / 2, GetScreenWidth(), GetScreenHeight() - GetScreenHeight() / 2, {4, 7, 11, 90}, {4, 7, 11, 215});
+        ui.label(pick("ساعة الصفر", "H-HOUR"), cx, top - 98, 50, theme::gold, Ui::Centre, true);
+        ui.label(pick("استراتيجية الحرب العالمية", "World War Strategy"), cx, top - 36, 19, theme::text, Ui::Centre);
+        Choice c = Choice::None;
+
+        float x = cx - wide - 6, y = top + 20;
+        ui.panel({x, top, wide, high});
+        if (ui.button("campaign", pick("الحملة: ثماني مهام", "Campaign: eight missions"), {x + in0, y, row, 74}, 25, true) || in.keyPressed(KEY_ENTER)) c = Choice::Campaign;
+        ui.star(x + wide / 2 - 24 - ui.width(std::to_string(most), 17, true), y + 95, 10, stars > 0);
+        ui.label(std::to_string(stars) + " / " + std::to_string(most), x + wide / 2 + 4, y + 81, 17, theme::dim, Ui::Centre, true);
+        if (ui.button("online", pick("لعب جماعي", "Play together"), {x + in0, y + 122, row, 74}, 25, true)) c = Choice::Online;
+        ui.label(pick("مع أصدقائك عبر الشبكة، من أي جهاز", "With friends over the network, on any device"), x + wide / 2, y + 203, 17, theme::dim, Ui::Centre);
+        const bool turned = ui.button("language", pick("English", "العربية"), {x + in0, top + high - 72, row / 2 - 6, 52}, 19);
+        if (ui.button("quit", pick("خروج", "Quit"), {x + wide / 2 + 6, top + high - 72, row / 2 - 6, 52}, 19)) c = Choice::Quit;
+
+        x = cx + 6;
+        ui.panel({x, top, wide, high});
+        ui.label(pick("معركة حرة: المملكة العربية السعودية", "Skirmish: Saudi Arabia"), x + wide / 2, y - 6, 22, theme::gold, Ui::Centre, true);
+        y += 32;
+        for (const std::string& l : ui.lines(pick("قاعدتك قرب الرياض والخصم قرب تبوك. استخرج النفط، سيطر على المدن، ودمّر مقر العدو", "Your base is near Riyadh, the enemy near Tabuk. Pump oil, take cities, destroy their headquarters"), 16, row)) { ui.label(l, x + wide / 2, y, 16, theme::text, Ui::Centre); y += 24; }
+        ui.label(pick("مستوى الخصم", "Opponent"), x + wide / 2, top + 114, 17, theme::dim, Ui::Centre, true);
+        levels(ui, x + in0, top + 142, row, 50);
+        if (ui.button("start", pick("ابدأ المعركة", "Start battle"), {x + in0, top + 240, row, 62}, 25)) c = Choice::Start;
+        if (!saved.empty() && ui.button("continue", pick("متابعة المحفوظة  ·  ", "Continue  ·  ") + saved, {x + in0, top + high - 72, row, 52}, 18)) c = Choice::Continue;
+
+        if (!trouble.empty()) ui.label(trouble, cx, top + high + 6, 18, theme::red, Ui::Centre, true);
+        else ui.label("Natural Earth · SRTM / GMTED2010 (USGS) · ETOPO1 (NOAA)", cx, h - 26, 13, theme::dim, Ui::Centre);
+        if (turned) turnLanguage(ui);
         return c;
     }
 };
@@ -114,23 +151,37 @@ int exportSounds(const std::string& dir) {
 
 int main(int argc, char** argv) {
     if (argc == 3 && !std::strcmp(argv[1], "--sounds")) return exportSounds(argv[2]);
+    // A phone app has no command line: tests leave one in the app's own folder, which nobody else can write to.
+    std::vector<std::string> words;
+    std::vector<char*> given;
+    if (device::kPhone) {
+        if (!device::enterOwnFolder()) return fatal("The files of the game could not be unpacked. Is the storage full?");
+        words.push_back(argv[0]);
+        std::ifstream file("arguments.txt");
+        for (std::string w; file >> w;) words.push_back(w);
+        for (std::string& w : words) given.push_back(w.data());
+        argc = static_cast<int>(given.size());
+        argv = given.data();
+    }
     std::string script, saves, tape;
     int width = 0, height = 0;
-    float serverSpeed = 1;
+    float serverSpeed = 1, dots = 0, cut[2] = {};
     for (int i = 1; i + 1 < argc; ++i) {
         if (!std::strcmp(argv[i], "--script")) script = argv[i + 1];
         if (!std::strcmp(argv[i], "--saves")) saves = argv[i + 1];
         if (!std::strcmp(argv[i], "--tape")) tape = argv[i + 1];
+        if (!std::strcmp(argv[i], "--touch")) dots = std::max(60.0f, static_cast<float>(std::atof(argv[i + 1])));
+        if (!std::strcmp(argv[i], "--cut")) std::sscanf(argv[i + 1], "%f,%f", &cut[0], &cut[1]);  // as if a camera took these pixels of the left and right end
         if (!std::strcmp(argv[i], "--server-speed")) serverSpeed = std::clamp(static_cast<float>(std::atof(argv[i + 1])), 1.0f, 60.0f);  // scripts only
         if (!std::strcmp(argv[i], "--size")) std::sscanf(argv[i + 1], "%dx%d", &width, &height);
         if (!std::strcmp(argv[i], "--lang") && !std::strcmp(argv[i + 1], "en")) text::lang = text::Lang::En;
     }
 
-    for (std::string* given : {&script, &saves, &tape}) {
+    for (std::string* path : {&script, &saves, &tape}) {
         std::error_code e;
-        if (!given->empty() && std::filesystem::path(*given).is_relative()) *given = std::filesystem::absolute(*given, e).string();
+        if (!path->empty() && std::filesystem::path(*path).is_relative()) *path = std::filesystem::absolute(*path, e).string();
     }
-    enterOwnFolder();
+    if (!device::kPhone) device::enterOwnFolder();
     // The program stands next to data/ in a download, and in bin/ beside it in the source tree. Saved battles sit beside data/.
     const std::string home = DirectoryExists("data") ? "" : "../";
     // Test scripts never touch the saved battles: they get a folder of their own.
@@ -145,13 +196,24 @@ int main(int argc, char** argv) {
     if (!script.empty())
         if (const std::string err = in.loadScript(script); !err.empty()) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
 
+    if (device::kPhone && dots == 0) dots = device::dotsPerInch();
+    in.touch = dots > 0;
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (in.scripted() ? FLAG_WINDOW_HIDDEN : FLAG_VSYNC_HINT));
-    InitWindow(width ? width : 1280, height ? height : 720, kTitle);
+    float shrink = 1;  // pixels of the picture for each of the screen
+    if (device::kPhone) {  // the whole screen, but no more rows than a small graphics chip can fill
+        const device::Screen s = device::screen();
+        const int rows = std::min(s.height, height ? height : 1080);
+        if (s.height > 0) shrink = static_cast<float>(rows) / static_cast<float>(s.height);
+        InitWindow(static_cast<int>(std::lround(static_cast<float>(s.width) * shrink)), rows, kTitle);
+    }
+    else InitWindow(width ? width : 1280, height ? height : 720, kTitle);
     if (!IsWindowReady()) return 1;
     SetExitKey(KEY_NULL);
-    SetWindowMinSize(1024, 600);
-    if (!in.scripted() && !width) MaximizeWindow();
+    if (!device::kPhone) {
+        if (!in.touch) SetWindowMinSize(1024, 600);
+        if (!in.scripted() && !width) MaximizeWindow();
+    }
 
     const std::string dir = home + "data";
     const auto load = [&](const char* name, std::string& out) { bool ok = false; out = gc::readFile(dir + "/" + name, ok); return ok; };
@@ -167,18 +229,33 @@ int main(int argc, char** argv) {
 
     Ui ui;
     ui.rtl = text::lang == text::Lang::Ar;
+    if (in.touch) ui.dotsPerInch = dots * shrink;
+    ui.cutLeft = cut[0];
+    ui.cutRight = cut[1];
     Renderer renderer;
     {
-        BeginDrawing();
-        ClearBackground({10, 13, 18, 255});
-        ui.begin(in);
-        ui.label(pick("جارٍ تحميل الخريطة…", "Loading the map…"), ui.w() / 2, 420, 30, theme::gold, Ui::Centre, true);
-        EndDrawing();
+        // Drawing again and again also answers the system, which would otherwise take the game for hung.
+        double last = -1;
+        const auto waiting = [&](float part) {
+            if (GetTime() - last < 0.04) return;
+            last = GetTime();
+            BeginDrawing();
+            ClearBackground({10, 13, 18, 255});
+            ui.begin(in);
+            const float middle = ui.h() / 2, wide = 420, left = (ui.w() - wide) / 2;
+            ui.label(pick("ساعة الصفر", "H-HOUR"), ui.w() / 2, middle - 74, 40, theme::gold, Ui::Centre, true);
+            ui.label(pick("جارٍ تجهيز ساحة المعركة…", "Preparing the battlefield…"), ui.w() / 2, middle, 19, theme::text, Ui::Centre);
+            DrawRectangleRec(ui.px({left, middle + 42, wide, 6}), {32, 40, 50, 255});
+            DrawRectangleRec(ui.px({ui.rtl ? left + wide * (1 - part) : left, middle + 42, wide * part, 6}), theme::gold);
+            EndDrawing();
+        };
+        waiting(0);
         gc::Setup setup;
         setup.startSites = {"riyadh", "tabuk"};
         const gc::World first(*data, *map, setup);
-        if (const std::string err = renderer.load(first, dir); !err.empty()) return fatal(err);
+        if (const std::string err = renderer.load(first, dir, waiting); !err.empty()) return fatal(err);
     }
+    device::takeFingers();  // whoever touched the screen meanwhile did not mean a button
     Audio audio;
     audio.effects = settings.effects;
     audio.music = settings.music;
@@ -218,7 +295,23 @@ int main(int argc, char** argv) {
     const gc::World backdrop(*data, *map, idle);
     CameraRig orbit;
 
+    long frames = 0;
+    Pace pace;
     while (!WindowShouldClose() && !in.quit) {
+        if (device::kPhone && !IsWindowFocused()) {  // the player left the app, and Android may end it at any time
+            if (playing) game.leave();
+            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music});
+            device::sound(false);
+            PollInputEvents();  // stops here until the app is back
+            if (IsWindowFocused()) device::sound(true);
+            continue;
+        }
+        if (device::kPhone && frames++ % 60 == 0) {  // the phone may have been turned round
+            const device::Screen s = device::screen();
+            ui.cutLeft = s.cutLeft * shrink;
+            ui.cutRight = s.cutRight * shrink;
+        }
+        if (device::kPhone && !in.scripted() && pace.step(GetFrameTime())) renderer.share = pace.share();
         const float dt = in.scripted() ? 1.0f / 60 : std::min(GetFrameTime(), 0.1f);
         in.poll();
         if (in.keyPressed(KEY_F11)) ToggleBorderlessWindowed();

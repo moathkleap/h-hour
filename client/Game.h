@@ -29,6 +29,7 @@ public:
     bool online() const { return line_ != nullptr; }
     void idle();                                    // the window is minimised: the match goes on
     bool resume(const std::string& saved);  // false, and nothing changes, if the file is damaged
+    void leave();  // the app goes to the background: the battle is saved and waits
     Exit frame(float dt, float realDt);  // reads input, advances the battle and draws everything
 
     gc::Difficulty difficulty() const { return difficulty_; }
@@ -40,6 +41,9 @@ public:
     int failures = 0;
 
 private:
+    static constexpr float kNearest = 11, kFurthest = 560, kTactical = 78;  // camera distances; beyond kTactical units become markers
+    static constexpr Color kOil{255, 178, 62, 255};
+
     gc::PlayerId me_ = 0;
     struct Message { std::string text; Color color; float age; };
     struct Pulse { gc::Vec2 at; Color color; float age; };
@@ -59,6 +63,9 @@ private:
     void selectBox(Rectangle r, bool add);
     void orderAt(gc::Vec2 at, gc::EntityId enemy, bool attackMove);
     void hotkeys();
+    void aim(gc::Vec2 ground, bool onMap);  // for the building being placed
+    bool place();
+    void act(Vector2 m);
     bool overInterface() const;
     void lookAt(gc::Vec2 p) { rig_.target = {p.x, 0, p.y}; }
 
@@ -80,6 +87,30 @@ private:
     void drawSelection();
     void drawMessages(float dt);
     Exit drawMenus();
+    float side() const { return in_.touch ? 276.0f : 300.0f; }  // width of the side panel
+    Rectangle panelBox() const;                                 // where the selection is described
+    int buildTile(gc::BuildingType t, Rectangle r);
+    int trainTile(gc::UnitType t, Rectangle r);
+    void techTile(Rectangle r);
+    void about(gc::BuildingType t);  // fills the lines of information
+    void about(gc::UnitType t);
+    void aboutTech();
+
+    // phones and tablets (GameTouch.cpp)
+    static constexpr float kColumn = 86;    // width of the buttons at the edge
+    void touchCamera();
+    void touchField();
+    void tapAt(Vector2 m, bool twice);
+    void suggest();                         // a first place for the building being placed
+    void gather(int kind);                  // selects the whole army on the ground, all aircraft or the fleet
+    void goTo(gc::Vec2 p);                  // looks there from near by
+    void toggleCountry();                   // the view of the whole country, and back
+    std::string touchHint() const;          // what a tap would order the selection to do
+    bool chip(const std::string& name, const std::string& caption, int slot, const Texture2D* icon = nullptr, int count = 0, bool on = false);
+    void drawSmallBar();
+    void drawSmallSide();
+    void drawTouch();
+    void drawCard(Rectangle beside);
     int tile(const std::string& name, Rectangle r, const Texture2D& icon, const std::string& price, bool available, float progress, int count);
 
     // missions (GameMission.cpp)
@@ -105,6 +136,7 @@ private:
     std::string who(gc::PlayerId p) const;
     bool halted() const { return paused_ && !line_; }  // a match online waits for nobody
     void drawPlayers();
+    void drawLine();
     Exit drawOnlineMenu();
     Exit drawOnlineEnd();
 
@@ -142,7 +174,7 @@ private:
     const gc::Campaign& campaign_;
     std::optional<Glide> glide_;
     Rectangle goalsBox_{}, newsBox_{};  // where the objectives and the messages stand
-    float goalsHeight_ = 60;
+    float goalsHeight_ = 60, goalsUntil_ = 0;  // battle time at which the list folds up by itself on a phone
     bool goalsOpen_ = true, newBest_ = false;
     std::unique_ptr<gc::World> world_;
     std::unique_ptr<gc::AiPlayer> ai_, pilot_;  // pilot_ plays the human side in test scripts only
@@ -170,6 +202,14 @@ private:
     bool ordered_ = false;  // the button held down on the minimap has given an order and must not move the view
     bool attackMove_ = false, landing_ = false, dragging_ = false, panning_ = false, paused_ = false, reveal_ = false, sellArmed_ = false, soldOil_ = false;
     Vector2 dragFrom_{};
+    bool field_ = false, carrying_ = false, rallying_ = false, boxing_ = false;  // touch: this gesture began on the battlefield, or on the building being placed; the next tap is a rally point, the next stroke a box
+    gc::Vec2 ghost_;                         // touch: where the building being placed stands
+    Vector2 grip_{};                         // and how far the finger is from its middle
+    std::vector<Rectangle> touchBoxes_;      // touch: interface that comes and goes, as drawn last
+    std::string card_;                       // touch: the tile whose details are open
+    int tab_ = 0;                            // touch: buildings, army, aircraft, fleet
+    size_t hinted_ = 0;                      // touch: the selection whose hint is on the screen
+    double hintSince_ = 0;
     double lastClick_ = -1, lastGroupKey_ = -1;
     Vector2 lastClickAt_{-100, -100};
     int lastGroup_ = -1;
