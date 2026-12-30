@@ -107,7 +107,14 @@ struct Building {
     bool done() const { return progress >= 1; }
 };
 
-struct SiteState { PlayerId owner = kNeutral, capturer = kNeutral; float progress = 0; bool seat = false; };  // seat: a player started here
+// A city can be shot up, but it never falls to ruins: `ready` goes down to World::kLeastReady and comes back when it is quiet.
+struct SiteState {
+    PlayerId owner = kNeutral, capturer = kNeutral;
+    float progress = 0;
+    bool seat = false;       // a player started here
+    float ready = 1;         // how much of the city works
+    uint32_t harmed = 0;     // when it was last under fire
+};
 
 struct Projectile {
     Vec2 from, to;
@@ -173,7 +180,7 @@ struct Command {
     std::vector<Stage> stages;    // SetPlan
 };
 
-enum class Result : uint8_t { Ok, GameOver, NotYours, BadTarget, NotVisible, NoFunds, NeedsBuilding, NeedsTech, BadPlacement, TooFar, QueueFull, Busy, Unreachable, Invalid, NeedsWell, NeedsUnit, NeedsPad, WrongWeapon, NeedsCoast, NeedsShipyard, NoRoom, NotAllowed };
+enum class Result : uint8_t { Ok, GameOver, NotYours, BadTarget, NotVisible, NoFunds, NeedsBuilding, NeedsTech, BadPlacement, TooFar, QueueFull, Busy, Unreachable, Invalid, NeedsWell, NeedsUnit, NeedsPad, WrongWeapon, NeedsCoast, NeedsShipyard, NoRoom, NotAllowed, Occupied, OnRoad, TooSteep, NoAccess, InCity, KeepWell, CityDown };
 const char* toString(Result r);
 
 enum class EventType : uint8_t { Shot, Impact, UnitDied, BuildingDestroyed, BuildingPlaced, BuildingDone, UnitBuilt, SiteTaken, ResearchDone, UnderAttack, PlayerDefeated, GameOver, Embarked, Landed, GoalSet, GoalDone, GoalFailed, Message, Reinforced, StageDone, StageLost, PlanDone };  // from GoalSet on, `what` is the number of the goal, cue or stage
@@ -202,7 +209,13 @@ public:
     const Map& map() const { return map_; }
     const NavGrid& nav() const { return nav_; }
     uint32_t now() const { return tick_; }
-    Money siteIncome(size_t site) const { return map_.sites[site].income(sites_[site].seat); }
+    Money siteWorth(size_t site) const { return map_.sites[site].income(sites_[site].seat); }  // what the city pays when all of it works
+    Money siteIncome(size_t site) const;                                                          // what it pays now
+    bool services(size_t site) const { return sites_[site].ready >= kServices; }                  // port, airport and building land in use
+    // How much of its work a building near a city gets done: less while that city is under fire, least when the enemy holds it.
+    float support(PlayerId p, Vec2 at) const;
+    // Under fire just now: hits or armed enemies in the streets within the last seconds.
+    bool harmed(size_t site) const { return sites_[site].harmed && tick_ - sites_[site].harmed < kQuiet * kTicksPerSecond; }
     Money trade(PlayerId p) const;               // what the seat of this player earns now by trade
     // Where headquarters stand when a player starts in this city: the top-left cell. False if there is no room for a base.
     static bool startAt(const GameData& data, const Map& map, const Site& site, bool roomy, int& cx, int& cy);
@@ -243,6 +256,17 @@ public:
 
     Result canPlace(PlayerId p, BuildingType t, int cx, int cy) const;
     Result ground(BuildingType t, int cx, int cy) const;  // the site itself, whoever builds there
+    // Uneven or rocky ground is levelled first, and up to half of a building may stand on ground won from the sea. 0: nothing to do, 1: as much as can be done at all.
+    float earthworks(BuildingType t, int cx, int cy) const;
+    Money cost(BuildingType t, int cx, int cy) const;       // with the levelling
+    float buildTime(BuildingType t, int cx, int cy) const;  // seconds, with the levelling and the right district
+    static District districtFor(BuildingType t);
+    bool inDistrict(BuildingType t, int cx, int cy) const;
+    // One cell, for showing the land around a new building.
+    enum class Land : uint8_t { Free, Slope, Taken, No };
+    Land land(int x, int y) const;
+    float buildRange(PlayerId p, BuildingType around) const { return (around == BuildingType::Hq ? kBuildRange : kBuildRangeMinor) + static_cast<float>(players_[p].tech - 1) * kRangePerTech; }
+    bool inReach(PlayerId p, Vec2 c, bool* down = nullptr) const;  // near one's own buildings or on the land of one's own city; down: that city is in no state for it
     bool allowed(BuildingType t) const { return !def_ || !def_->noBuilding[static_cast<size_t>(t)]; }
     bool allowed(UnitType t) const { return !def_ || !def_->noUnit[static_cast<size_t>(t)]; }
     bool open(Vec2 p) const { return !def_ || def_->within(p); }  // inside the theatre of the mission
@@ -280,6 +304,12 @@ public:
     static constexpr int kUnitCap = 120;  // units of one player, with those on board and in production
     static constexpr Money kResearchCost = 2500 * kCredit;
     static constexpr float kResearchSeconds = 45;
+    static constexpr float kLeastReady = 0.1f, kServices = 0.4f, kFallen = 0.5f;  // never less; port, airport and building land work from here on; at most this after it was taken by force
+    static constexpr uint32_t kQuiet = 15;              // seconds without a shot until the city starts to recover
+    static constexpr float kRecovery = 120, kCityHp = 6000;  // seconds from nothing to all; damage that would shut down a middling city
+    static constexpr float kLevel = 0.6f, kSteepest = 1.4f;  // difference in height that needs no work, and the most that can be levelled
+    static constexpr float kRangePerTech = 4;
+    static constexpr float kDistrictSpeed = 1.3f;
     static constexpr float kBuildRange = 14, kBuildRangeMinor = 12;  // with 9 the bases of Jizan and Jeddah were shut in between sea, mountains and roads
     static constexpr float kOutpostRange = 8;       // a unit this close lets a pumping station be built far from base
     static constexpr float kDockRange = 1.6f;       // how close a tanker comes to load or unload

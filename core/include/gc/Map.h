@@ -18,9 +18,15 @@ struct Site {
     bool isProtected = false;  // no combat, no building, not capturable
     int sea = 0;             // region number of the sea it lies on, 0 for a city inland
     float radius() const { return tier == 1 ? 4.6f : tier == 2 ? 3.4f : 2.5f; }  // of the built-up area
-    // A player's first city is their seat of government and pays like the largest ones.
-    Money income(bool seat) const { return ((tier == 1 || seat ? 6 : tier == 2 ? 4 : 2) + (port ? 2 : 0) + (airport ? 1 : 0)) * kCredit; }
+    // A player's first city is their seat of government and pays like the largest ones. Its port and airport may stand still.
+    Money income(bool seat, bool services = true) const { return ((tier == 1 || seat ? 6 : tier == 2 ? 4 : 2) + (services && port ? 2 : 0) + (services && airport ? 1 : 0)) * kCredit; }
+    static constexpr float kZone = 10;   // the land for building goes this far beyond the built-up area
+    float zone() const { return radius() + kZone; }
+    std::array<float, 3> cuts{};         // directions from the city, rising, where a new district of that land begins
 };
+
+// Every city has land for building around it, shared out among three districts.
+enum class District : uint8_t { Industrial, Military, Logistics, None };
 
 // A place where a pumping station can stand: two by two cells, on a real field.
 struct Well {
@@ -67,12 +73,17 @@ public:
     const Site* site(std::string_view id) const;
     const OilField* field(std::string_view id) const;
     int wellAt(int cx, int cy) const;  // index of the well with this top-left cell, or -1
+    int zoneAt(Vec2 p) const;          // the city around which this land lies (the nearest one), or -1
+    District district(Vec2 p) const;
+    // Rock and slopes can be levelled for a building; water, foreign land and holy places cannot.
+    static bool firm(Terrain t) { return t == Terrain::Plain || t == Terrain::Sand || t == Terrain::Rough || t == Terrain::Mountain; }
 
 private:
     std::array<std::vector<uint8_t>, static_cast<int>(MoveClass::Count)> moveCost_;
     std::array<std::vector<int>, static_cast<int>(MoveClass::Count)> region_;
     std::vector<int> seaSize_;  // cells in each sea region
     void buildMovement();
+    void shareOut();
 };
 
 }  // namespace gc

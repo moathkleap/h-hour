@@ -27,7 +27,8 @@ T& allocate(std::vector<T>& pool, bool building) {
 
 const char* toString(Result r) {
     constexpr const char* k[] = {"ok", "game over", "not yours", "bad target", "not visible", "no funds", "needs building",
-                                 "needs technology", "bad placement", "too far", "queue full", "busy", "unreachable", "invalid", "needs an oil well", "needs a unit nearby", "needs a free parking place", "wrong weapon", "needs the coast", "needs a shipyard on this sea", "no room on board", "not part of this mission"};
+                                 "needs technology", "bad placement", "too far", "queue full", "busy", "unreachable", "invalid", "needs an oil well", "needs a unit nearby", "needs a free parking place", "wrong weapon", "needs the coast", "needs a shipyard on this sea", "no room on board", "not part of this mission",
+                                 "taken by another building", "on a road", "too steep", "no way for vehicles", "inside the city", "kept free for the well", "the city is under fire"};
     return k[static_cast<int>(r)];
 }
 
@@ -90,6 +91,18 @@ float World::oilNear(const Map& map, const Site& site) {
     for (const Well& k : map.wells)
         if (map.region(MoveClass::Tracked, map.index(k.pos())) == land) worth += k.yield / (12 + distance(k.pos(), site.pos));
     return worth;
+}
+
+Money World::siteIncome(size_t site) const {
+    return std::llround(static_cast<double>(map_.sites[site].income(sites_[site].seat, services(site))) * static_cast<double>(0.3f + 0.7f * sites_[site].ready));
+}
+
+float World::support(PlayerId p, Vec2 at) const {
+    const int s = map_.zoneAt(at);
+    if (s < 0) return 1;
+    const SiteState& city = sites_[static_cast<size_t>(s)];
+    if (city.owner == kNeutral) return 1;
+    return 0.6f + 0.4f * (allied(p, city.owner) ? city.ready : 0.0f);
 }
 
 Money World::trade(PlayerId p) const {
@@ -245,23 +258,101 @@ Result World::canPlace(PlayerId p, BuildingType t, int cx, int cy) const {
     const BuildingDef& d = data_[t];
     if (d.hasRequirement && !has(p, d.requirement)) return Result::NeedsBuilding;
     if (t == BuildingType::OilPump && map_.wellAt(cx, cy) < 0) return Result::NeedsWell;
-    if (players_[p].ledger.balance() < d.cost) return Result::NoFunds;
+    const Money balance = players_[p].ledger.balance();
+    if (balance < d.cost) return Result::NoFunds;
     int active = 0;
     for (const Building& b : buildings_) active += b.alive && b.owner == p && !b.done();
     if (active >= kMaxSites) return Result::Busy;
     if (!open({static_cast<float>(cx), static_cast<float>(cy)})) return Result::NotAllowed;
     if (const Result r = ground(t, cx, cy); r != Result::Ok) return r;
+    if (balance < cost(t, cx, cy)) return Result::NoFunds;
     const Vec2 c{static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f};
-    for (const Building& b : buildings_)
-        if (b.alive && b.owner == p && b.done() && distance(b.pos, c) <= (b.type == BuildingType::Hq ? kBuildRange : kBuildRangeMinor))
-            return Result::Ok;
+    bool down = false;
+    if (inReach(p, c, &down)) return Result::Ok;
     if (d.coast)
         for (size_t s = 0; s < sites_.size(); ++s)
             if (sites_[s].owner == p && map_.sites[s].sea && distance(map_.sites[s].pos, c) <= map_.sites[s].radius() + kHarbourRange) return Result::Ok;
-    if (t != BuildingType::OilPump) return Result::TooFar;
+    if (t != BuildingType::OilPump) return down ? Result::CityDown : Result::TooFar;
     for (const Unit& u : units_)
         if (u.alive && u.owner == p && distance(u.pos, c) <= kOutpostRange) return Result::Ok;
     return Result::NeedsUnit;
+}
+
+bool World::inReach(PlayerId p, Vec2 c, bool* down) const {
+    for (const Building& b : buildings_)
+        if (b.alive && b.owner == p && b.done() && distance(b.pos, c) <= buildRange(p, b.type)) return true;
+    for (size_t s = 0; s < sites_.size(); ++s) {
+        if (sites_[s].owner != p || map_.sites[s].isProtected || distance(map_.sites[s].pos, c) > map_.sites[s].zone() + static_cast<float>(players_[p].tech - 1) * kRangePerTech) continue;
+        if (services(s)) return true;
+        if (down) *down = true;
+    }
+    return false;
+}
+
+float World::earthworks(BuildingType t, int cx, int cy) const {
+    const BuildingDef& d = data_[t];
+    if (d.coast) return 0;
+    float lo = 1e9f, hi = -1e9f;
+    int rock = 0, water = 0;
+    for (int y = cy; y < cy + d.h; ++y)
+        for (int x = cx; x < cx + d.w; ++x) {
+            if (!map_.inside(x, y)) return 0;
+            const int i = map_.index(x, y);
+            rock += map_.terrain(i) == Terrain::Mountain;
+            water += map_.terrain(i) == Terrain::Sea;
+            const float z = map_.surface(map_.centre(i));
+            lo = std::min(lo, z);
+            hi = std::max(hi, z);
+        }
+    if (hi - lo <= kLevel && !rock && !water) return 0;
+    const float slope = std::clamp((hi - lo - kLevel) / (kSteepest - kLevel), 0.0f, 1.0f), share = static_cast<float>(rock + 2 * water) / static_cast<float>(d.w * d.h);
+    return 0.25f + 0.5f * slope + 0.25f * share;
+}
+
+Money World::cost(BuildingType t, int cx, int cy) const {  // up to three fifths more, in steps of ten
+    const Money plain = data_[t].cost;
+    const float work = earthworks(t, cx, cy);
+    return work <= 0 ? plain : plain + std::llround(static_cast<double>(plain / kCredit) * static_cast<double>(work) * 0.06) * 10 * kCredit;
+}
+
+District World::districtFor(BuildingType t) {
+    switch (t) {
+    case BuildingType::Power: case BuildingType::Factory: case BuildingType::Refinery: case BuildingType::Research: return District::Industrial;
+    case BuildingType::Barracks: case BuildingType::Turret: case BuildingType::Sam: case BuildingType::Radar: case BuildingType::AirBase: return District::Military;
+    case BuildingType::Logistics: case BuildingType::Repair: case BuildingType::Shipyard: return District::Logistics;
+    default: return District::None;
+    }
+}
+
+bool World::inDistrict(BuildingType t, int cx, int cy) const {
+    const BuildingDef& d = data_[t];
+    const District own = districtFor(t);
+    return own != District::None && map_.district({static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f}) == own;
+}
+
+float World::buildTime(BuildingType t, int cx, int cy) const {
+    return data_[t].buildTime * (1 + 0.6f * earthworks(t, cx, cy)) / (inDistrict(t, cx, cy) ? kDistrictSpeed : 1.0f);
+}
+
+World::Land World::land(int x, int y) const {
+    if (!map_.inside(x, y)) return Land::No;
+    const int i = map_.index(x, y);
+    if (nav_.blocked(i)) return Land::Taken;
+    const bool sea = map_.terrain(i) == Terrain::Sea;
+    if (sea) {  // the first two cells off the shore can be filled up
+        bool shore = false;
+        for (int j = -2; j <= 2; ++j) for (int k = -2; k <= 2; ++k) shore = shore || (map_.inside(x + k, y + j) && Map::firm(map_.terrain(map_.index(x + k, y + j))));
+        if (!shore) return Land::No;
+    } else if (!Map::firm(map_.terrain(i))) return Land::No;
+    if (map_.road(i)) return Land::No;
+    const Vec2 c = map_.centre(i);
+    for (const Site& s : map_.sites) if (distance(s.pos, c) < s.radius()) return Land::No;
+    for (const Well& k : map_.wells) if (x >= k.cx - 1 && y >= k.cy - 1 && x <= k.cx + 2 && y <= k.cy + 2) return Land::No;
+    if (sea || map_.terrain(i) == Terrain::Mountain) return Land::Slope;
+    float lo = 1e9f, hi = -1e9f;
+    for (const Vec2 o : {Vec2{-1, 0}, Vec2{1, 0}, Vec2{0, -1}, Vec2{0, 1}, Vec2{0, 0}})
+        if (map_.inside(c + o)) { const float z = map_.surface(c + o); lo = std::min(lo, z); hi = std::max(hi, z); }
+    return hi - lo > kLevel ? Land::Slope : Land::Free;
 }
 
 Result World::ground(BuildingType t, int cx, int cy) const {
@@ -270,30 +361,45 @@ Result World::ground(BuildingType t, int cx, int cy) const {
     // The border of one cell keeps lanes open between buildings.
     float lo = 1e9f, hi = -1e9f;
     int wet = 0, dry = 0;
+    bool rock = false;
     for (int y = cy - 1; y <= cy + d.h; ++y)
         for (int x = cx - 1; x <= cx + d.w; ++x) {
             if (!map_.inside(x, y)) return Result::BadPlacement;
             const int i = map_.index(x, y);
-            if (nav_.blocked(i)) return Result::BadPlacement;
+            if (nav_.blocked(i)) return Result::Occupied;
             dry += map_.moveCost(MoveClass::Tracked, i) != 0;
             if (x < cx || y < cy || x == cx + d.w || y == cy + d.h) continue;
             const Terrain g = map_.terrain(i);
             const bool water = d.coast && g == Terrain::Sea;
-            wet += water;
-            if ((!water && g != Terrain::Plain && g != Terrain::Sand && g != Terrain::Rough) || map_.road(i)) return Result::BadPlacement;
+            wet += g == Terrain::Sea;
+            if (!water && !Map::firm(g) && (g != Terrain::Sea || t == BuildingType::OilPump)) return Result::BadPlacement;
+            if (map_.road(i)) return Result::OnRoad;
+            rock = rock || g == Terrain::Mountain;
             const float z = map_.surface(map_.centre(i));
             lo = std::min(lo, z);
             hi = std::max(hi, z);
         }
     // On the shore: a row of its cells in the water, and land right beside it. It may reach out to sea, so that the coast road stays open.
     if (d.coast && (wet < d.w || dry < 2 || !map_.seaAt(cx, cy, d.w, d.h))) return Result::NeedsCoast;
-    if (hi - lo > 0.6f) return Result::BadPlacement;
+    if (!d.coast && wet * 2 > d.w * d.h) return Result::BadPlacement;  // no more than half of it on ground won from the sea
+    const bool worked = !d.coast && (rock || wet || hi - lo > kLevel);
+    if (hi - lo > kSteepest || (d.coast && (rock || hi - lo > kLevel))) return Result::TooSteep;
+    // Up on a slope or out on the shore, whatever vehicles have to reach needs a side to the roads of the country.
+    const bool guns = t == BuildingType::Turret || t == BuildingType::Sam || t == BuildingType::Radar || t == BuildingType::Power || t == BuildingType::Barracks;
+    if (worked && !guns) {
+        bool way = false;
+        for (int x = cx - 1; x <= cx + d.w && !way; ++x) {  // vehicles leave towards the south
+            const int region = map_.region(MoveClass::Tracked, map_.index(x, cy + d.h));
+            way = region && std::any_of(map_.sites.begin(), map_.sites.end(), [&](const Site& s) { return map_.region(MoveClass::Tracked, map_.index(s.pos)) == region; });
+        }
+        if (!way) return Result::NoAccess;
+    }
     if (t != BuildingType::OilPump)
         for (const Well& k : map_.wells)  // wells stay free for pumping stations, with a lane around them
-            if (k.cx + 2 >= cx && k.cy + 2 >= cy && k.cx <= cx + d.w && k.cy <= cy + d.h) return Result::BadPlacement;
+            if (k.cx + 2 >= cx && k.cy + 2 >= cy && k.cx <= cx + d.w && k.cy <= cy + d.h) return Result::KeepWell;
     const Vec2 c{static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f};
     for (const Site& s : map_.sites)
-        if (distance(s.pos, c) < (t == BuildingType::OilPump ? 2.0f : s.radius()) + static_cast<float>(std::max(d.w, d.h)) * 0.5f) return Result::BadPlacement;
+        if (distance(s.pos, c) < (t == BuildingType::OilPump ? 2.0f : s.radius()) + static_cast<float>(std::max(d.w, d.h)) * 0.5f) return Result::InCity;
     return Result::Ok;
 }
 
@@ -326,7 +432,7 @@ uint64_t World::hash() const {
     for (const Building& b : buildings_)
         if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.progress); mix(b.oil); }
     for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); }
-    for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); }
+    for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); mix(s.ready); }
     for (const Player& p : players_) { const Money m = p.ledger.balance(); mix(m); mix(p.tech); for (uint32_t t : p.peril) mix(t); }
     for (const MissionState::GoalState& g : mission_.goals) { mix(g.status); mix(g.have); }
     for (const MissionState::CueState& c : mission_.cues) { mix(c.due); mix(c.fired); }
@@ -523,7 +629,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
         const BuildingType t = static_cast<BuildingType>(c.what);
         const Result r = canPlace(p, t, c.cx, c.cy);
         if (r != Result::Ok) return r;
-        me.ledger.post(tick_, LedgerReason::Construction, -data_[t].cost);
+        me.ledger.post(tick_, LedgerReason::Construction, -cost(t, c.cx, c.cy));
         const EntityId id = spawnBuilding(p, t, c.cx, c.cy, false);
         pending_.push_back({EventType::BuildingPlaced, building(id)->pos, {}, p, c.what, id});
         return Result::Ok;
@@ -738,11 +844,12 @@ void World::updateEconomy() {
                     if (u.alive && u.base == b.id && u.flight == Flight::Parked) heal(u.hp, data_[u.type].hp, 0.025f, data_[u.type].cost * 15 / 100);
             const bool workshop = (b.type == BuildingType::Repair || d.coast) && !p.lowPower();
             if (!workshop && b.type != BuildingType::Hq) continue;
+            const float help = support(id, b.pos);
             for (Unit& u : units_) {
                 if (!u.alive || u.owner != id || u.flight != Flight::None || distanceTo(b, u.pos) > 5) continue;
                 const UnitDef& ud = data_[u.type];
                 const bool here = d.coast ? ud.floats() : b.type == BuildingType::Hq ? ud.armor == Armor::Infantry : ud.walks() && ud.armor != Armor::Infantry;
-                if (here) heal(u.hp, ud.hp, 0.05f, ud.cost * 15 / 100);
+                if (here) heal(u.hp, ud.hp, 0.05f * help, ud.cost * 15 / 100);
             }
         }
     }
@@ -754,6 +861,12 @@ void World::updateSites() {
         const Site& site = map_.sites[i];
         if (site.isProtected || !open(site.pos)) continue;
         SiteState& s = sites_[i];
+        if (s.owner != kNeutral && std::any_of(units_.begin(), units_.end(), [&](const Unit& u) {  // armed enemies in the streets
+                return u.alive && data_[u.type].walks() && data_[u.type].weapon.armed() && !allied(u.owner, s.owner) && (def_ || !players_[u.owner].defeated) && distance(u.pos, site.pos) < site.radius();
+            })) {
+            s.ready = std::max(kLeastReady, s.ready - 0.015f * 5 * kDt);
+            s.harmed = tick_;
+        } else if (s.ready < 1 && !harmed(i)) s.ready = std::min(1.0f, s.ready + 5 * kDt / kRecovery);
         PlayerId present = kNeutral;
         bool contested = false;
         for (const Unit& u : units_) {
@@ -768,7 +881,11 @@ void World::updateSites() {
             present = s.capturer;
             s.progress += step;
             if (s.progress >= 1) {
-                s = {present, kNeutral, 0};
+                if (s.owner != kNeutral) s.ready = std::min(s.ready, kFallen);
+                s.owner = present;
+                s.capturer = kNeutral;
+                s.progress = 0;
+                s.seat = false;
                 ++players_[present].stats.sitesTaken;
                 emit({EventType::SiteTaken, site.pos, {}, present, static_cast<uint8_t>(i)});
             }
@@ -796,7 +913,7 @@ void World::updateBuildings() {
         const BuildingDef& d = data_[b.type];
         Player& p = players_[b.owner];
         if (!b.done()) {
-            const float step = kDt / d.buildTime;
+            const float step = kDt / buildTime(b.type, b.cx, b.cy);
             b.progress = std::min(1.0f, b.progress + step);
             b.hp = std::min(d.hp, b.hp + d.hp * 0.8f * step);
             if (b.done()) {
@@ -813,7 +930,7 @@ void World::updateBuildings() {
         if (!b.queue.empty()) {
             QueueItem& q = b.queue.front();
             const UnitDef& ud = data_[q.type];
-            q.progress += kDt / ud.buildTime * p.powerFactor();
+            q.progress += kDt / ud.buildTime * p.powerFactor() * support(b.owner, b.pos);
             if (q.progress >= 1) {
                 const UnitType t = q.type;
                 b.queue.erase(b.queue.begin());
@@ -1288,6 +1405,13 @@ void World::updateProjectiles() {
 
         emit({EventType::Impact, p.to, p.from, p.owner, 0, p.target, p.weapon.damage, p.weapon.warhead, p.arc ? 0 : p.low});
         const auto effect = [&](Armor ar) { return p.weapon.damage * data_.effect(p.weapon.warhead, ar); };
+        if (p.arc || !tu || !tu->aloft())  // what goes off among the houses stops some of the city's work, whoever was meant
+            for (size_t s = 0; s < sites_.size(); ++s) {
+                const Site& site = map_.sites[s];
+                if (site.isProtected || allied(p.owner, sites_[s].owner) || distance(site.pos, p.to) > site.radius() + 1.5f) continue;
+                sites_[s].ready = std::max(kLeastReady, sites_[s].ready - effect(Armor::Building) / (kCityHp * (site.tier == 1 ? 1.5f : site.tier == 2 ? 1.0f : 0.7f)));
+                sites_[s].harmed = std::max(1u, tick_);
+            }
         // Direct hit first, then splash on everything hostile around it.
         if (!p.arc && tu) damageUnit(*mutableUnit(p.target), effect(armorOf(*tu)), p.owner, p.from);
         if (!p.arc && building(p.target)) damageBuilding(*mutableBuilding(p.target), effect(Armor::Building), p.owner);

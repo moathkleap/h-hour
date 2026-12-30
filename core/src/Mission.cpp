@@ -338,7 +338,7 @@ bool World::settle(PlayerId owner, BuildingType t, Vec2 near, EntityId& id) {
         for (int dx = -kReach; dx <= kReach; ++dx) {
             const int x = static_cast<int>(near.x) + dx, y = static_cast<int>(near.y) + dy;
             const float gap = squareGap({static_cast<float>(x) + static_cast<float>(d.w) * 0.5f, static_cast<float>(y) + static_cast<float>(d.h) * 0.5f}, near);
-            if (gap < best && ground(t, x, y) == Result::Ok) { best = gap; bx = x; by = y; }
+            if (gap < best && ground(t, x, y) == Result::Ok && earthworks(t, x, y) <= 0) { best = gap; bx = x; by = y; }
         }
     if (bx < 0) return false;
     id = spawnBuilding(owner, t, bx, by, true);

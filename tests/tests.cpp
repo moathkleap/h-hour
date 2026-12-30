@@ -72,10 +72,11 @@ bool placeNear(World& w, PlayerId p, BuildingType t, Result* why = nullptr) {
     for (int r = 3; r < 15; ++r)
         for (int y = -r; y <= r; ++y)
             for (int x = -r; x <= r; ++x) {
+                if (w.earthworks(t, hq->cx + x, hq->cy + y) > 0) continue;  // at the plain price
                 const Result res = w.execute(p, placeAt(t, hq->cx + x, hq->cy + y));
                 if (why) *why = res;
                 if (res == Result::Ok) return true;
-                if (res != Result::BadPlacement && res != Result::TooFar) return false;
+                if (res != Result::BadPlacement && res != Result::TooFar && (res < Result::Occupied || res > Result::CityDown)) return false;
             }
     return false;
 }
@@ -234,8 +235,8 @@ void base_construction_requirements_and_time() {
 void base_placement_rules() {
     World w(gData, gMap, duel());
     const Building hq = *find(w, 0, BuildingType::Hq);
-    CHECK(w.execute(0, placeAt(BuildingType::Power, hq.cx, hq.cy)) == Result::BadPlacement);
-    CHECK(w.execute(0, placeAt(BuildingType::Power, hq.cx + 4, hq.cy)) == Result::BadPlacement);  // must leave a lane
+    CHECK(w.execute(0, placeAt(BuildingType::Power, hq.cx, hq.cy)) == Result::Occupied);
+    CHECK(w.execute(0, placeAt(BuildingType::Power, hq.cx + 4, hq.cy)) == Result::Occupied);  // must leave a lane
     CHECK(w.execute(0, placeAt(BuildingType::Power, -5, 3)) == Result::BadPlacement);
     CHECK(w.execute(0, placeAt(BuildingType::Power, 1000000, 3)) == Result::BadPlacement);
     // Nothing is built on top of a city's houses, and there is still room for a base around them.
@@ -1137,7 +1138,7 @@ void oil_pump_needs_a_well_and_someone_there() {
     CHECK(w.execute(0, placeAt(BuildingType::OilPump, k.cx, k.cy)) == Result::NeedsUnit);     // an enemy does not help
     w.spawnUnit(0, UnitType::Rifle, k.pos() + Vec2{-3, 3});
     CHECK(w.execute(0, placeAt(BuildingType::OilPump, k.cx, k.cy)) == Result::Ok);
-    CHECK(w.execute(0, placeAt(BuildingType::OilPump, k.cx, k.cy)) == Result::BadPlacement);  // one station per well
+    CHECK(w.execute(0, placeAt(BuildingType::OilPump, k.cx, k.cy)) == Result::Occupied);  // one station per well
     run(w, 13);
     CHECK(w.has(0, BuildingType::OilPump));
     // The station is a foothold: a refinery can go up beside it, but not on another well.
@@ -1378,7 +1379,7 @@ void extractors_stay_away_from_a_well_where_one_was_lost() {
 }
 
 void battles_saved_by_older_versions_still_open() {
-    for (const char* name : {"battle5", "battle6", "battle7"}) {  // written by the versions before the extractor, before attacks from two sides and before plans
+    for (const char* name : {"battle5", "battle6", "battle7", "battle8"}) {  // written by the versions before the extractor, before attacks from two sides, before plans and before the state of the cities
         bool ok = false;
         const std::string old = readFile(gRoot + "/tests/data/" + name + ".gcsave", ok);
         CHECK(ok);
@@ -1386,6 +1387,7 @@ void battles_saved_by_older_versions_still_open() {
         AiPlayer p(1, Difficulty::Easy, 1);
         std::string client;
         CHECK(loadBattle(old, w, p, client));
+        CHECK(std::all_of(w.siteStates().begin(), w.siteStates().end(), [](const SiteState& s) { return s.ready == 1; }));
         CHECK(w.seconds() > 300 && w.count(0, BuildingType::Refinery, false) >= 1);
         const Money sold = w.player(0).stats.oilSold;
         for (int i = 0; i < 60 * kTicksPerSecond; ++i) { p.tick(w); w.tick(); }
@@ -2861,7 +2863,7 @@ void map_room_to_build_is_kept() {
         std::vector<Vec2> all;
         for (int y = 0; y < gMap.h; ++y)
             for (int x = 0; x < gMap.w; ++x)
-                if (w.ground(kLarge, x, y) == Result::Ok) all.push_back(Vec2{static_cast<float>(x), static_cast<float>(y)});
+                if (w.ground(kLarge, x, y) == Result::Ok && w.earthworks(kLarge, x, y) <= 0) all.push_back(Vec2{static_cast<float>(x), static_cast<float>(y)});
         return all;
     };
     CHECK(places(World(gData, gMap, {})).size() >= 50000);
@@ -2884,6 +2886,233 @@ void map_room_to_build_is_kept() {
         }
         if (built < 25) { std::printf("    only %d large buildings fit at %s\n", built, gMap.sites[c].id.c_str()); ++gFailures; }
     }
+}
+
+// ------------------------------------------------------------------------------------ cities and land for building
+
+size_t siteNo(const char* id) { return static_cast<size_t>(gMap.site(id) - gMap.sites.data()); }
+
+void city_under_attack_works_less_but_never_falls_to_ruins() {
+    World w(gData, gMap, duel());
+    const size_t riyadh = siteNo("riyadh");
+    const Vec2 middle = at("riyadh");
+    const Money full = w.siteIncome(riyadh);
+    CHECK(full == w.siteWorth(riyadh) && w.siteStates()[riyadh].ready == 1 && w.services(riyadh));
+    CHECK(w.support(0, middle + Vec2{0, 6}) == 1 && w.support(1, middle + Vec2{0, 6}) < 0.7f);
+    // Shells that fall among the houses.
+    const EntityId bait = w.spawnUnit(0, UnitType::Mbt, middle + Vec2{0.5f, 0});
+    w.spawnUnit(1, UnitType::Recon, middle + Vec2{-7, -6});
+    run(w, 0.5f);
+    std::vector<EntityId> guns;
+    for (int i = 0; i < 6; ++i) guns.push_back(w.spawnUnit(1, UnitType::Artillery, middle + Vec2{-10.0f + static_cast<float>(i) * 0.9f, -8}));
+    CHECK(w.execute(1, [&] { Command c = on(CommandType::Attack, bait); c.units = guns; return c; }()) == Result::Ok);
+    for (int i = 0; i < 60 && w.siteStates()[riyadh].ready > 0.93f; ++i) run(w, 1);
+    const float hit = w.siteStates()[riyadh].ready;
+    std::printf("    shelled for a while, Riyadh works at %.0f%%\n", static_cast<double>(hit) * 100);
+    CHECK(hit < 0.97f && w.harmed(riyadh) && w.siteIncome(riyadh) < full);
+    CHECK(w.execute(1, unitsTo(CommandType::Move, guns, at("tabuk"))) == Result::Ok);
+    // Enemy infantry in the streets, held up by a defender so that the city does not change hands.
+    if (!w.unit(bait)) w.spawnUnit(0, UnitType::Mbt, middle);
+    const PlayerId was = w.siteStates()[riyadh].owner;
+    std::vector<EntityId> men;
+    for (int i = 0; i < 90; ++i) {  // whoever falls is replaced
+        std::erase_if(men, [&](EntityId id) { return !w.unit(id); });
+        while (men.size() < 3) men.push_back(w.spawnUnit(1, UnitType::Rifle, middle + Vec2{2.2f, static_cast<float>(men.size()) * 0.4f}));
+        bool own = false;
+        for (const Unit& u : w.units()) own = own || (u.alive && u.owner == 0 && distance(u.pos, middle) < 2);
+        if (!own) w.spawnUnit(0, UnitType::Mbt, middle);
+        run(w, 1);
+    }
+    const SiteState low = w.siteStates()[riyadh];
+    CHECK(low.owner == was && low.ready >= World::kLeastReady && low.ready < World::kServices);
+    CHECK(!w.services(riyadh) && w.siteIncome(riyadh) > 0 && w.siteIncome(riyadh) * 2 < full);
+    CHECK(w.support(0, middle + Vec2{0, 6}) < 0.8f);
+    CHECK(!w.over() && !w.player(0).defeated);  // a city in distress is no defeat
+    // It is quiet again: after a while everything works.
+    std::vector<EntityId> tanks;
+    for (int i = 0; i < 4; ++i) tanks.push_back(w.spawnUnit(0, UnitType::Ifv, middle + Vec2{2, static_cast<float>(i) * 0.6f - 1}));
+    while (w.seconds() < 400 && w.harmed(riyadh)) run(w, 1);
+    const float least = w.siteStates()[riyadh].ready;
+    CHECK(least >= World::kLeastReady && least < World::kServices);
+    run(w, 60);
+    CHECK(w.siteStates()[riyadh].ready > least + 0.3f && w.siteStates()[riyadh].ready < 1);
+    run(w, 70);
+    CHECK(w.siteStates()[riyadh].ready == 1 && w.siteIncome(riyadh) == full && !w.harmed(riyadh));
+}
+
+void city_lost_is_no_defeat_but_headquarters_is() {
+    World w(gData, gMap, duel());
+    const size_t tabuk = siteNo("tabuk"), makkah = siteNo("makkah");
+    std::vector<EntityId> army;
+    for (int i = 0; i < 12; ++i) army.push_back(w.spawnUnit(0, UnitType::Mbt, at("tabuk") + Vec2{static_cast<float>(i % 4) * 0.8f - 1.2f, static_cast<float>(i / 4) * 0.8f - 0.8f}));
+    for (int i = 0; i < 40 && w.siteStates()[tabuk].owner != 0; ++i) run(w, 1);
+    CHECK(w.siteStates()[tabuk].owner == 0 && w.siteStates()[tabuk].ready <= World::kFallen && w.siteStates()[tabuk].ready >= World::kLeastReady);
+    CHECK(!w.over() && !w.player(1).defeated);
+    CHECK(gMap.sites.size() == w.siteStates().size() && w.siteStates()[makkah].ready == 1);
+    Command c = on(CommandType::Attack, find(w, 1, BuildingType::Hq)->id);
+    c.units = army;
+    CHECK(w.execute(0, c) == Result::Ok);
+    for (int i = 0; i < 120 && !w.over(); ++i) run(w, 1);
+    CHECK(w.player(1).defeated && w.over() && w.winner() == 0 && w.won(0) && !w.won(1));
+    World v(gData, gMap, duel());
+    army.clear();
+    const Vec2 home = find(v, 0, BuildingType::Hq)->pos;
+    for (int i = 0; i < 12; ++i) army.push_back(v.spawnUnit(1, UnitType::Mbt, home + Vec2{static_cast<float>(i % 6) * 0.8f - 2, 4.0f + static_cast<float>(i / 6) * 0.8f}));
+    run(v, 0.5f);
+    c = on(CommandType::Attack, find(v, 0, BuildingType::Hq)->id);
+    c.units = army;
+    CHECK(v.execute(1, c) == Result::Ok);
+    for (int i = 0; i < 120 && !v.over(); ++i) run(v, 1);
+    CHECK(v.over() && v.winner() == 1 && !v.won(0));
+}
+
+void city_of_ones_own_gives_land_for_building() {
+    Setup rich = duel();
+    rich.startingFunds = 20000 * kCredit;
+    World w(gData, gMap, rich);
+    const size_t hail = siteNo("hail");
+    const auto spot = [&](BuildingType t) {
+        for (int r = 6; r < 12; ++r)
+            for (int y = -r; y <= r; ++y)
+                for (int x = -r; x <= r; ++x) {
+                    const int cx = static_cast<int>(at("hail").x) + x, cy = static_cast<int>(at("hail").y) + y;
+                    if (w.ground(t, cx, cy) == Result::Ok && w.earthworks(t, cx, cy) <= 0) return std::pair{cx, cy};
+                }
+        return std::pair{-1, -1};
+    };
+    const auto [x, y] = spot(BuildingType::Power);
+    CHECK(x > 0 && w.canPlace(0, BuildingType::Power, x, y) == Result::TooFar);
+    w.spawnUnit(0, UnitType::Rifle, at("hail"));
+    run(w, World::kCaptureSeconds + 2);
+    CHECK(w.siteStates()[hail].owner == 0 && w.siteStates()[hail].ready == 1);  // nobody defended it: it works as before
+    CHECK(w.canPlace(0, BuildingType::Power, x, y) == Result::Ok && w.canPlace(1, BuildingType::Power, x, y) == Result::TooFar);
+    // In the hands of the enemy's guns nobody builds there.
+    for (int i = 0; i < 70; ++i) {
+        int foes = 0;
+        for (const Unit& u : w.units()) foes += u.alive && u.owner == 1 && distance(u.pos, at("hail")) < 4;
+        for (; foes < 2; ++foes) w.spawnUnit(1, UnitType::Rifle, at("hail") + Vec2{2, static_cast<float>(foes)});
+        int own = 0;
+        for (const Unit& u : w.units()) own += u.alive && u.owner == 0 && distance(u.pos, at("hail")) < 3;
+        if (!own) w.spawnUnit(0, UnitType::Mbt, at("hail"));
+        run(w, 1);
+    }
+    CHECK(w.siteStates()[hail].owner == 0 && !w.services(hail) && w.canPlace(0, BuildingType::Power, x, y) == Result::CityDown);
+    // The land around the bases grows with technology.
+    CHECK(w.buildRange(0, BuildingType::Hq) == World::kBuildRange);
+    // Nothing at all in the holy cities.
+    for (const char* holy : {"makkah", "madinah"})
+        for (int dy = -8; dy <= 8; ++dy) for (int dx = -8; dx <= 8; ++dx) CHECK(!w.inReach(0, at(holy) + Vec2{static_cast<float>(dx), static_cast<float>(dy)}));
+}
+
+void land_that_slopes_is_levelled_for_money() {
+    Setup rich = party({"jizan", "riyadh"}, {0, 1});
+    rich.startingFunds = 50000 * kCredit;
+    World w(gData, gMap, rich);
+    int slopes = 0, rock = 0, steep = 0;
+    bool built = false;
+    for (int y = 1; y < gMap.h - 5; ++y)
+        for (int x = 1; x < gMap.w - 5; ++x) {
+            const Result r = w.ground(BuildingType::Power, x, y);
+            steep += r == Result::TooSteep;
+            if (r != Result::Ok) continue;
+            const float work = w.earthworks(BuildingType::Power, x, y);
+            const Money price = w.cost(BuildingType::Power, x, y);
+            bool on = false;
+            for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i) on = on || gMap.terrain(gMap.index(x + i, y + j)) == Terrain::Mountain;
+            if (work <= 0) { if (price != gData[BuildingType::Power].cost || on) { CHECK(false); return; } continue; }
+            if (!(price > gData[BuildingType::Power].cost && price <= gData[BuildingType::Power].cost * 8 / 5 && work <= 1 && w.buildTime(BuildingType::Power, x, y) * World::kDistrictSpeed > gData[BuildingType::Power].buildTime)) { CHECK(false); return; }
+            ++slopes;
+            rock += on;
+            if (built || w.canPlace(0, BuildingType::Power, x, y) != Result::Ok) continue;
+            const Money before = w.player(0).ledger.balance();
+            CHECK(w.execute(0, placeAt(BuildingType::Power, x, y)) == Result::Ok);
+            CHECK(before - w.player(0).ledger.balance() == price);
+            built = true;
+        }
+    std::printf("    %d places to be levelled, %d of them on rock, %d too steep\n", slopes, rock, steep);
+    CHECK(slopes > 1500 && rock > 1000 && steep > 50 && built);
+    const Building* b = find(w, 0, BuildingType::Power);
+    CHECK(b);
+    run(w, w.buildTime(BuildingType::Power, b->cx, b->cy) + 0.5f);
+    CHECK(b->done());
+    // Selling gives back half of the building, not of the levelling.
+    const Money before = w.player(0).ledger.total(LedgerReason::Sale);
+    CHECK(w.execute(0, on(CommandType::Sell, b->id)) == Result::Ok);
+    CHECK(w.player(0).ledger.total(LedgerReason::Sale) - before == gData[BuildingType::Power].cost / 2);
+}
+
+void land_has_three_districts_around_every_city() {
+    const World w(gData, gMap, duel());
+    for (const Site& s : gMap.sites) {
+        if (s.isProtected) { CHECK(gMap.district(s.pos + Vec2{0, 6}) == District::None || gMap.zoneAt(s.pos + Vec2{0, 6}) != static_cast<int>(&s - gMap.sites.data())); continue; }
+        int cells[4] = {}, room[4] = {};
+        const int reach = static_cast<int>(s.zone());
+        for (int y = static_cast<int>(s.pos.y) - reach; y <= static_cast<int>(s.pos.y) + reach; ++y)
+            for (int x = static_cast<int>(s.pos.x) - reach; x <= static_cast<int>(s.pos.x) + reach; ++x) {
+                if (!gMap.inside(x, y) || distance(gMap.centre(gMap.index(x, y)), s.pos) < s.radius()) continue;
+                if (!Map::firm(gMap.terrain(gMap.index(x, y)))) continue;
+                ++cells[static_cast<int>(gMap.district(gMap.centre(gMap.index(x, y))))];
+                room[static_cast<int>(gMap.district(gMap.centre(gMap.index(x, y))))] += w.ground(BuildingType::Turret, x, y) == Result::Ok;
+            }
+        for (int k = 0; k < 3; ++k) if (cells[k] < 10 || room[k] < 3) { std::printf("    district %d of %s: %d cells, room for %d\n", k, s.id.c_str(), cells[k], room[k]); ++gFailures; }
+    }
+    // The right district saves time, and only for the buildings it is meant for.
+    bool faster = false, plain = false;
+    for (int y = -14; y <= 14; ++y)
+        for (int x = -14; x <= 14; ++x) {
+            const int cx = static_cast<int>(at("riyadh").x) + x, cy = static_cast<int>(at("riyadh").y) + y;
+            if (w.ground(BuildingType::Barracks, cx, cy) != Result::Ok || w.earthworks(BuildingType::Barracks, cx, cy) > 0) continue;
+            (w.inDistrict(BuildingType::Barracks, cx, cy) ? faster : plain) = true;
+            CHECK((w.buildTime(BuildingType::Barracks, cx, cy) < gData[BuildingType::Barracks].buildTime) == w.inDistrict(BuildingType::Barracks, cx, cy));
+        }
+    CHECK(faster && plain && World::districtFor(BuildingType::OilPump) == District::None);
+}
+
+// The owner's complaint: Jizan was too narrow. With slopes levelled, the shore filled up and the land of the city there is
+// room for much more, all of it within thirty cells of the headquarters.
+void land_around_jizan_is_enough_for_large_bases() {
+    for (BuildingType type : {BuildingType::Factory, BuildingType::AirBase}) {
+        const BuildingDef& d = gData[type];
+        int fits[2] = {};
+        for (const bool worked : {false, true}) {
+            World w(gData, gMap, party({"jizan", "riyadh"}, {0, 1}));
+            const Vec2 home = find(w, 0, BuildingType::Hq)->pos;
+            for (bool more = true; more;) {
+                more = false;
+                for (int r = 2; r <= 30 && !more; ++r)
+                    for (int y = -r; y <= r && !more; ++y)
+                        for (int x = -r; x <= r && !more; x += std::abs(y) == r ? 1 : 2 * r) {
+                            const int cx = static_cast<int>(home.x) + x, cy = static_cast<int>(home.y) + y;
+                            const Vec2 c{static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f};
+                            if (distance(c, home) > 30 || w.ground(type, cx, cy) != Result::Ok || !w.inReach(0, c) || (!worked && w.earthworks(type, cx, cy) > 0)) continue;
+                            w.spawnBuilding(0, type, cx, cy, true);
+                            more = true;
+                        }
+            }
+            for (const Building& b : w.buildings()) fits[worked] += b.alive && b.owner == 0 && b.type == type;
+        }
+        std::printf("    %s around Jizan: %d on level ground, %d with the ground made level\n", d.id.c_str(), fits[0], fits[1]);
+        CHECK(fits[1] * 10 >= fits[0] * 13);
+    }
+}
+
+void city_state_is_saved_and_sent() {
+    World w(gData, gMap, duel());
+    const size_t riyadh = siteNo("riyadh");
+    w.spawnUnit(0, UnitType::Mbt, at("riyadh"));
+    for (int i = 0; i < 3; ++i) w.spawnUnit(1, UnitType::Rifle, at("riyadh") + Vec2{2, static_cast<float>(i) * 0.4f});
+    ViewWriter out(1);
+    World m(gData, gMap, duel());
+    m.mirror(1, [](const Command&) {});
+    ViewReader in;
+    for (int i = 0; i < 8 * kTicksPerSecond; ++i) { w.tick(); CHECK(in.apply(out.tick(w), m)); }
+    const SiteState real = w.siteStates()[riyadh], seen = m.siteStates()[riyadh];
+    CHECK(real.ready < 0.97f && std::fabs(real.ready - seen.ready) <= 0.006f && m.harmed(riyadh) == w.harmed(riyadh));
+    AiPlayer p(1, Difficulty::Easy, 1), q(1, Difficulty::Easy, 1);
+    std::string client;
+    World v(gData, gMap, duel());
+    CHECK(loadBattle(saveBattle(w, p, client), v, q, client));
+    CHECK(v.siteStates()[riyadh].ready == real.ready && v.siteStates()[riyadh].harmed == real.harmed && v.hash() == w.hash());
 }
 
 void teams_every_start_city_can_live() {
@@ -3435,6 +3664,7 @@ void pace_finds_the_right_picture_size() {
 struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
+    T(city_under_attack_works_less_but_never_falls_to_ruins), T(city_lost_is_no_defeat_but_headquarters_is), T(city_of_ones_own_gives_land_for_building), T(land_that_slopes_is_levelled_for_money), T(land_has_three_districts_around_every_city), T(land_around_jizan_is_enough_for_large_bases), T(city_state_is_saved_and_sent),
     T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),

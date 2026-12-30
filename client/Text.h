@@ -44,6 +44,13 @@ inline std::string result(gc::Result r) {
     case Result::NeedsShipyard: return pick("لا يوجد حوض سفن لك على هذا البحر", "You have no shipyard on this sea");
     case Result::NoRoom: return pick("لا مكان كافيًا على السفينة", "Not enough room on board");
     case Result::NotAllowed: return pick("غير متاح في هذه المهمة", "Not part of this mission");
+    case Result::Occupied: return pick("المكان مشغول: اترك ممرًا بين المباني", "Occupied: leave a lane between buildings");
+    case Result::OnRoad: return pick("الطريق يجب أن يبقى مفتوحًا", "The road has to stay open");
+    case Result::TooSteep: return pick("المنحدر أشد من أن يُسوّى", "Too steep to be levelled");
+    case Result::NoAccess: return pick("لا طريق للمركبات إلى هذا المكان", "Vehicles cannot get there");
+    case Result::InCity: return pick("داخل الأحياء السكنية: ابنِ حول المدينة", "Among the houses: build around the city");
+    case Result::KeepWell: return pick("المكان محجوز لبئر النفط", "Kept free for the oil well");
+    case Result::CityDown: return pick("المدينة تحت النار: البناء حولها متوقف حتى تتعافى", "The city is under fire: no building around it until it recovers");
     case Result::Invalid: return pick("أمر غير صالح", "Invalid order");
     }
     return "";

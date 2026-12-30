@@ -143,7 +143,7 @@ void World::io(Archive& a) {
         for (size_t i = 1; a.ok() && i < plans_.size(); ++i) for (size_t k = 0; k < i; ++k) a.require(plans_[i].id != plans_[k].id);
         if (a.ok()) for (const Unit& u : units_) if (u.alive && u.plan) { const Plan* p = plan(u.plan); a.require(p && p->owner == u.owner); }
     }
-    for (SiteState& s : sites_) { owner(s.owner, true); owner(s.capturer, true); a(s.progress); a(s.seat); }
+    for (SiteState& s : sites_) { owner(s.owner, true); owner(s.capturer, true); a(s.progress); a(s.seat); if (a.version >= 9) { a(s.ready); a(s.harmed); a.require(s.ready >= kLeastReady && s.ready <= 1); } }
     a.list(projectiles_, [&](Projectile& p) {
         place(p.from); place(p.to);
         a(p.target); a(p.source); owner(p.owner, true); weapon(a, p.weapon); a(p.t); a(p.duration); a(p.arc); a(p.high); a(p.low);

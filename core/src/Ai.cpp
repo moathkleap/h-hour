@@ -189,7 +189,9 @@ bool AiPlayer::place(World& w, BuildingType t, Vec2 centre, int reach) {
     for (int dy = -reach; dy <= reach; ++dy)
         for (int dx = -reach; dx <= reach; ++dx) {
             const int x = static_cast<int>(centre.x) + dx, y = static_cast<int>(centre.y) + dy;
-            const float s = distance({static_cast<float>(x) + static_cast<float>(d.w) * 0.5f, static_cast<float>(y) + static_cast<float>(d.h) * 0.5f}, anchor) + rng_.unit() * 0.5f;
+            float s = distance({static_cast<float>(x) + static_cast<float>(d.w) * 0.5f, static_cast<float>(y) + static_cast<float>(d.h) * 0.5f}, anchor) + rng_.unit() * 0.5f;
+            if (s < best && w.inDistrict(t, x, y)) s -= 1.5f;  // built sooner there
+            if (s < best) if (const float work = w.earthworks(t, x, y); work > 0) s += 6 + 10 * work;  // level ground first
             if (s < best && w.canPlace(self_, t, x, y) == Result::Ok) { best = s; bx = x; by = y; }
         }
     if (best > 1e8f) return false;
@@ -384,7 +386,7 @@ void AiPlayer::capture(World& w) {
         for (size_t s = 0; s < sites.size(); ++s) {
             if (sites[s].isProtected || !w.open(sites[s].pos) || w.allied(self_, w.siteStates()[s].owner) || assigned[s]) continue;
             if (knownEnemyStrength(w, sites[s].pos, 12) > 150) continue;
-            const float score = static_cast<float>(w.siteIncome(s)) / (20 + distance(u.pos, sites[s].pos));
+            const float score = static_cast<float>(w.siteWorth(s)) / (20 + distance(u.pos, sites[s].pos));
             if (score > bestScore) { bestScore = score; best = static_cast<int>(s); }
         }
         if (best < 0) continue;
@@ -698,7 +700,7 @@ bool AiPlayer::pickTarget(const World& w, Vec2 from, Vec2& out, bool raid) const
         const PlayerId o = w.siteStates()[i].owner;
         const Site& site = w.map().sites[i];
         if (!w.foe(self_, o) || spared(site.pos) || !w.open(site.pos)) continue;
-        const float s = static_cast<float>(w.siteIncome(i)) / kCredit * 4 - distance(site.pos, from) * 0.3f - knownEnemyStrength(w, site.pos, 14) * 0.01f;
+        const float s = static_cast<float>(w.siteWorth(i)) / kCredit * 4 - distance(site.pos, from) * 0.3f - knownEnemyStrength(w, site.pos, 14) * 0.01f;
         if (s > best) { best = s; out = site.pos; }
     }
     return best > -1e8f;

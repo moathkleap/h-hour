@@ -184,11 +184,12 @@ std::string ViewWriter::tick(const World& w) {
     for (size_t i = 0; i < sites_.size(); ++i) {
         SiteState s = w.siteStates()[i];
         Archive one;
-        uint8_t part = static_cast<uint8_t>(s.progress * 250), n = static_cast<uint8_t>(i + 1);
-        one(s.owner); one(s.capturer); one(part); one(s.seat);
+        bool burning = w.harmed(i);
+        uint8_t part = static_cast<uint8_t>(s.progress * 250), ready = static_cast<uint8_t>(std::lround(s.ready * 100)), n = static_cast<uint8_t>(i + 1);
+        one(s.owner); one(s.capturer); one(part); one(s.seat); one(ready); one(burning);
         if (one.bytes() == sites_[i]) continue;
         sites_[i] = one.bytes();
-        a(n); a(s.owner); a(s.capturer); a(part); a(s.seat);
+        a(n); a(s.owner); a(s.capturer); a(part); a(s.seat); a(ready); a(burning);
     }
     uint8_t end = 0;
     a(end);
@@ -355,13 +356,18 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         a.require(n <= w.sites_.size());
         if (!a.ok()) break;
         SiteState s = w.sites_[n - 1u];
-        uint8_t part = 0;
-        a(s.owner); a(s.capturer); a(part); a(s.seat);
+        uint8_t part = 0, ready = 0;
+        bool burning = false;
+        a(s.owner); a(s.capturer); a(part); a(s.seat); a(ready); a(burning);
+        a.require(ready <= 100);
         s.progress = static_cast<float>(part) / 250;
+        s.ready = static_cast<float>(ready) / 100;
+        s.harmed = burning ? std::max(1u, w.tick_) : 0;
         for (PlayerId p : {s.owner, s.capturer}) a.require(p == kNeutral || p < w.players_.size());
         if (!a.ok()) return false;
         w.sites_[n - 1u] = s;
     }
+    for (SiteState& s : w.sites_) if (s.harmed) s.harmed = std::max(1u, w.tick_);  // until the server says that it is quiet again
 
     size_t i = 0;
     while (difference(a, units_, i)) {

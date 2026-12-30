@@ -1,5 +1,6 @@
 #include "gc/Map.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -74,7 +75,50 @@ std::string Map::load(std::string_view in, std::string_view sitesCsv, std::strin
     }
     buildMovement();
     for (Site& s : sites) s.sea = s.isProtected ? 0 : seaAt(static_cast<int>(s.pos.x) - 2, static_cast<int>(s.pos.y) - 2, 5, 5);
+    shareOut();
     return {};
+}
+
+// Three districts with the same amount of usable land each, so that a city between the sea and the mountains has all three.
+void Map::shareOut() {
+    for (Site& s : sites) {
+        std::vector<float> way;
+        const int reach = static_cast<int>(s.zone()) + 1;
+        for (int y = static_cast<int>(s.pos.y) - reach; y <= static_cast<int>(s.pos.y) + reach; ++y)
+            for (int x = static_cast<int>(s.pos.x) - reach; x <= static_cast<int>(s.pos.x) + reach; ++x) {
+                bool room = true;  // for something to stand on, not just a strip beside a road
+                for (int j = y - 1; j <= y + 1; ++j) for (int i = x - 1; i <= x + 1; ++i) room = room && inside(i, j) && firm(terrain(index(i, j))) && !road(index(i, j));
+                if (!room) continue;
+                const Vec2 d = centre(index(x, y)) - s.pos;
+                if (length(d) >= s.radius() && length(d) <= s.zone()) way.push_back(std::atan2(d.y, d.x));
+            }
+        std::sort(way.begin(), way.end());
+        if (way.size() < 3) continue;
+        // The first one begins behind the widest gap, which is usually the sea: no district lies on both sides of it.
+        size_t from = 0;
+        float widest = way.front() + 2 * kPi - way.back();
+        for (size_t i = 1; i < way.size(); ++i) if (way[i] - way[i - 1] > widest) { widest = way[i] - way[i - 1]; from = i; }
+        for (size_t k = 0; k < 3; ++k) s.cuts[k] = way[(from + way.size() * k / 3) % way.size()];
+    }
+}
+
+int Map::zoneAt(Vec2 p) const {
+    int best = -1;
+    float near = 1e9f;
+    for (size_t i = 0; i < sites.size(); ++i)
+        if (const float d = distance(sites[i].pos, p); !sites[i].isProtected && d <= sites[i].zone() && d < near) { near = d; best = static_cast<int>(i); }
+    return best;
+}
+
+District Map::district(Vec2 p) const {
+    const int i = zoneAt(p);
+    if (i < 0) return District::None;
+    const Site& s = sites[static_cast<size_t>(i)];
+    const float way = std::atan2(p.y - s.pos.y, p.x - s.pos.x);
+    const auto past = [&](float cut) { const float d = way - cut; return d < 0 ? d + 2 * kPi : d; };
+    size_t best = 0;
+    for (size_t k = 1; k < 3; ++k) if (past(s.cuts[k]) < past(s.cuts[best])) best = k;
+    return static_cast<District>(best);
 }
 
 int Map::seaAt(int cx, int cy, int ww, int hh) const {
