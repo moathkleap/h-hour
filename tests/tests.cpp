@@ -2777,13 +2777,13 @@ void mission_forged_save_cannot_crash() {
 }
 
 // Every mission can be won at every level by someone who only gives orders a player can give. Not on every
-// try at the hard one: up to twelve are made, beginning with a seed that is known to go well. (The last mission at
-// the hard level is won about one time in three, and compilers round differently, so the same seed is another game.)
-void winAll(Difficulty level, size_t first, size_t last, uint64_t begin = 1) {
+// try at the hard one: up to six are made, beginning with a seed that is known to go well. Sines and cosines differ
+// in the last digit between systems, so there a seed is another battle, and the seed that is known helps less.
+void winAll(Difficulty level, size_t first, size_t last, uint64_t begin = 1, uint64_t tries = 6) {
     for (size_t i = first; i < last; ++i) {
         const MissionDef& m = gCampaign.missions[i];
         bool won = false;
-        for (uint64_t n = 0; n < 12 && !won; ++n) won = playMission(m, level, static_cast<int>(level), 35, 1 + (begin - 1 + n) % 12, false).ending == Ending::Won;
+        for (uint64_t n = 0; n < tries && !won; ++n) won = playMission(m, level, static_cast<int>(level), 35, 1 + (begin - 1 + n) % tries, false).ending == Ending::Won;
         if (!won) std::printf("    %s was not won\n", m.id.c_str());
         CHECK(won);
     }
@@ -2796,7 +2796,9 @@ void missions_are_won_normal_8() { winAll(Difficulty::Normal, 7, 8); }
 void missions_are_won_hard_1_to_4() { winAll(Difficulty::Hard, 0, 4, 4); }
 void missions_are_won_hard_5_and_6() { winAll(Difficulty::Hard, 4, 6); }
 void missions_are_won_hard_7() { winAll(Difficulty::Hard, 6, 7, 3); }
-void missions_are_won_hard_8() { winAll(Difficulty::Hard, 7, 8, 2); }
+// The automatic player wins the last one 5 times in 36 (7 in 48 as a Windows program), the same before cities had a
+// state: with 40 tries, bad luck alone fails this once in 400 runs.
+void missions_are_won_hard_8() { winAll(Difficulty::Hard, 7, 8, 2, 40); }
 
 void waitAll(size_t first, size_t last) {
     for (size_t i = first; i < last; ++i) {
