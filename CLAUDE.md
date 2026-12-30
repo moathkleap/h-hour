@@ -24,7 +24,7 @@ make -j4 windows                          # does the Windows program still compi
 1. Work on the branch of the session. Commit in small finished steps.
 2. When `make check` passes, push the branch and wait until the workflow `game` is green for it.
 3. Bring it to `main` with an ordinary push, never a forced one. The owner has agreed to this for every finished and tested change, so do not ask again. Never bring a failing or half-done state to `main`; say so instead.
-4. **A new version for the players only when the owner asks for it.** Then set `VERSION`, `android:versionName` and a higher `android:versionCode` in `android/AndroidManifest.xml`, write `docs/releases/<version>.md` in Arabic with a short English part, and bring that to `main`. The workflow publishes it. Check that the release is there, then give the owner this link, which always leads to the newest version: https://github.com/moathkleap/h-hour/releases/latest
+4. **A new version for the players only when the owner asks for it.** Then set `docs/releases/current.txt`, `android:versionName` and a higher `android:versionCode` in `android/AndroidManifest.xml`, write `docs/releases/<version>.md` in Arabic with a short English part, and bring that to `main`. The workflow publishes it. Check that the release is there, then give the owner this link, which always leads to the newest version: https://github.com/moathkleap/h-hour/releases/latest
 
 Players in one room need the same version. Raise `kProtocol` in `net/Protocol.h` when messages change, and mention in the notes that everybody has to update.
 
