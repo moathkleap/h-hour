@@ -1597,7 +1597,7 @@ void Game::drawSelection() {
         ui_.label(name, x + 128, y - 2, 21, theme::gold, Ui::Start, true);
         ui_.label((owner == me_ ? "" : who(owner) + "  ·  ") + text::level(level), end - (owner == me_ ? 200 : 0), y + 2, 15, owner == me_ ? theme::blue : world_->allied(owner, me_) ? theme::blue : theme::red, Ui::End);
         ui_.bar({x + 128, y + 30, 220, 9}, hp / max, health(hp / max));
-        ui_.label(text::fixed(std::ceil(hp), 0) + "/" + text::fixed(max, 0), x + 358, y + 24, 14, theme::text);
+        ui_.label(text::fixed(std::ceil(hp - 0.01f), 0) + "/" + text::fixed(max, 0), x + 358, y + 24, 14, theme::text);
     };
 
     if (!army.empty()) {

@@ -307,6 +307,7 @@ void AiPlayer::build(World& w) {
     const Money price = raise ? w.data().upgradeCost(raise->type, raise->level + 1) : 0;
     if (raise && !pressing && (next == BuildingType::Power || price > std::max(income * 150, cash - 1500 * kCredit))) raise = nullptr;
     const bool first = learns && me.tech < 2;
+    if (learns && !first && !raise && me.research < 0) saving_ = std::max(saving_, lesson);  // or many factories would spend it as it comes in
     if (first) saving_ = lesson;
     else if (raise && (pressing || next == BuildingType::Count || cash > saving_ + price)) {
         saving_ = price;
