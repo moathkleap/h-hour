@@ -175,7 +175,7 @@ void main() {
 #endif
     land *= mix(1.0, 0.25 + 0.88 * s1.g, close);
     // What the plains are made of changes from place to place: dark gravel, pale clay, and dry stream beds with darker banks.
-    float firm = 1.0 - sand, kind = noise(q * 0.19 + 31.0) + (s1.g - 0.85) * 0.5 + (h.x - 0.5) * 0.16;
+    float firm = 1.0 - sand, wide = noise(q * 0.19 + 31.0), kind = wide + (s1.g - 0.85) * 0.5 + (h.x - 0.5) * 0.16;
     float gravel = smoothstep(0.47, 0.60, kind) * (0.45 + 0.55 * firm), clay = (1.0 - smoothstep(0.28, 0.42, kind)) * firm;
     vec3 bed = slope(q * vec2(0.085, 0.11) + (broad - 0.5) * 0.35 + 57.0);
     float off = (bed.x - 0.5) / max(length(bed.yz), 0.35), wadi = (1.0 - smoothstep(0.05, 0.11, abs(off))) * firm, bank = smoothstep(0.05, 0.10, abs(off)) * (1.0 - smoothstep(0.10, 0.19, abs(off))) * firm;
@@ -184,7 +184,7 @@ void main() {
     land *= 1.0 - 0.27 * bank * close;
     m.xz += bed.yz * sign(off) * bank * 0.42 * close;
     // Wind ripples on the sand seas, and the long dunes they lie on: a slow rise and a steep far side.
-    float crest = fract((q.x * 0.55 - q.y * 0.30 + noise(q * 0.21) * 2.6) * 0.16), dune = crest < 0.78 ? -0.20 : 0.75;
+    float crest = fract((q.x * 0.55 - q.y * 0.30 + wide * 2.6) * 0.16), dune = crest < 0.78 ? -0.20 : 0.75;
     dune *= smoothstep(0.0, 0.10, crest) * (1.0 - smoothstep(0.93, 1.0, crest)) * smoothstep(0.0, 0.07, abs(crest - 0.78));
     m.xz -= vec2(0.88, -0.48) * dune * sand * close;
     land *= 1.0 - 0.34 * max(dune, 0.0) * sand * close;
@@ -193,14 +193,14 @@ void main() {
     land *= 1.0 + sin(phase) * 0.05 * sand * close;
 #endif
     float rock = smoothstep(0.05, 0.24, 1.0 - n.y);
-    vec3 stone = vec3(0.17, 0.125, 0.09) * (0.65 + 0.8 * noise(vec2(wpos.y * 9.0 + broad * 3.0, q.x * 0.7)));
 #ifdef CLOSE
     // Bare rock on the slopes: layers, cracks between them, and sand left on the ledges.
     float layer = noise(vec2(wpos.y * 26.0 + h.x * 1.6, broad * 5.0));
-    stone *= mix(1.0, 0.55 + 0.75 * layer, close);
+    vec3 stone = vec3(0.17, 0.125, 0.09) * (0.65 + 0.8 * broad) * mix(1.0, 0.55 + 0.75 * layer, close);
     m.xz += n.xz * (layer - 0.5) * 1.3 * rock * close;
     land = mix(land, stone, rock * mix(0.55, 0.42 + 0.44 * smoothstep(0.30, 0.55, layer), close));
 #else
+    vec3 stone = vec3(0.17, 0.125, 0.09) * (0.65 + 0.8 * noise(vec2(wpos.y * 9.0 + broad * 3.0, q.x * 0.7)));
     land = mix(land, stone, rock * 0.55);
 #endif
     c = lit(land, normalize(m), wpos);
