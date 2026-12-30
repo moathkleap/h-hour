@@ -7,7 +7,11 @@
 #define GC_CALL
 #else
 extern "C" void* glfwGetProcAddress(const char* name);  // GLFW is part of raylib
+#ifdef _WIN32
 #define GC_CALL __stdcall
+#else
+#define GC_CALL
+#endif
 #endif
 
 namespace gl {

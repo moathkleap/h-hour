@@ -14,18 +14,33 @@ bool device::enterOwnFolder() {
     const unsigned long n = GetModuleFileNameW(nullptr, name, 2048);
     std::error_code e;
     if (n && n < 2048) std::filesystem::current_path(std::filesystem::path(name, name + n).parent_path(), e);
+#else
+    std::error_code e;
+    if (const std::filesystem::path name = std::filesystem::read_symlink("/proc/self/exe", e); !e) std::filesystem::current_path(name.parent_path(), e);
 #endif
     return true;
 }
 float device::dotsPerInch() { return 96; }
 device::Screen device::screen() { return {}; }
 
+#ifdef _WIN32
 std::vector<std::string> device::fonts(bool bold) {
     const char* root = std::getenv("WINDIR");
     const std::string dir = std::string(root ? root : "C:/Windows") + "/Fonts/";
     return {dir + (bold ? "segoeuib.ttf" : "segoeui.ttf"), dir + (bold ? "tahomabd.ttf" : "tahoma.ttf"), dir + "arial.ttf"};
 }
 std::vector<std::string> device::latinFonts(bool) { return {}; }
+#else
+// Linux, where the tests run: Noto as on phones, else DejaVu, which has both kinds of letters.
+std::vector<std::string> device::fonts(bool bold) {
+    const std::string dir = "/usr/share/fonts/truetype/", end = bold ? "-Bold.ttf" : "-Regular.ttf";
+    return {dir + "noto/NotoNaskhArabicUI" + end, dir + "noto/NotoNaskhArabic" + end, dir + (bold ? "dejavu/DejaVuSans-Bold.ttf" : "dejavu/DejaVuSans.ttf")};
+}
+std::vector<std::string> device::latinFonts(bool bold) {
+    const std::string dir = "/usr/share/fonts/truetype/";
+    return {dir + (bold ? "noto/NotoSans-Bold.ttf" : "noto/NotoSans-Regular.ttf"), dir + (bold ? "dejavu/DejaVuSans-Bold.ttf" : "dejavu/DejaVuSans.ttf")};
+}
+#endif
 std::vector<device::Finger> device::takeFingers() { return {}; }
 void device::sound(bool) {}
 void device::ask(const std::string&, const std::string&, int, bool) {}

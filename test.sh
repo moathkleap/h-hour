@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Runs the automatic tests on Linux, several at once. The counterpart of test.ps1.
+#
+#   ./test.sh               core rules, then the interface scripts
+#   ./test.sh core          core rules only
+#   ./test.sh ui [name…]    interface scripts only, or only those named, such as: ./test.sh ui sea oil
+#
+# The game runs on a screen without a monitor and is drawn by the processor, so what the scripts say about the
+# drawing speed is left out here. SHOTS: where logs and pictures go. PARALLEL: how many at once. SIZE: of the window.
+# GAME: another program to test, for example "wine /somewhere/H-Hour.exe".
+set -uo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+export SHOTS="${SHOTS:-/tmp/gc-shots}" SIZE="${SIZE:-1280x720}" GAME="${GAME:-$root/bin/H-Hour}" LIMIT="${LIMIT:-900}" root
+parallel="${PARALLEL:-$(nproc)}"
+what="${1:-all}"; shift || true
+mkdir -p "$SHOTS"
+SHOTS="$(cd "$SHOTS" && pwd)"
+bad=0
+
+core_test() { timeout "$LIMIT" "$root/bin/gc_tests" "$1" >"$SHOTS/$1.log" 2>&1; echo "$? $1"; }
+ui_test() {
+    local copy="$SHOTS/$1.script" more began=$SECONDS code
+    rm -rf "$copy.saves"   # each run starts without saved battles
+    sed -e "s#OUT/#$SHOTS/#g" -e 's/^expect ms .*$//' "$root/tests/ui/$1.txt" >"$copy"
+    more="$(sed -n 's/^# arguments: //p' "$root/tests/ui/$1.txt")"
+    # shellcheck disable=SC2086
+    timeout "$LIMIT" $GAME --size "$SIZE" --script "$copy" $more >"$SHOTS/$1.log" 2>&1 </dev/null
+    code=$?
+    ((code == 124)) && echo "TIMED OUT after $LIMIT s" >>"$SHOTS/$1.log"
+    echo "$code $1 $((SECONDS - began)) s"
+}
+export -f core_test ui_test
+
+report() {   # reads "<exit code> <name> …" lines, prints what failed and counts it
+    local code name rest failed=0
+    while read -r code name rest; do
+        [ "$code" = 0 ] && { [ -n "$rest" ] && echo "  passed $name, $rest"; continue; }
+        failed=$((failed + 1))
+        echo "FAILED $name (code $code) $rest"
+        grep -E 'FAIL|SCRIPT|TIMED|rror' "$SHOTS/$name.log" | head -20 | sed 's/^/    /' || true
+    done
+    return "$((failed > 250 ? 250 : failed))"
+}
+
+if [ "$what" = core ] || [ "$what" = all ]; then
+    mapfile -t names < <(grep -oP '\bT\(\K[a-z0-9]+_[a-z0-9_]+(?=\))' "$root/tests/tests.cpp")
+    ((${#names[@]})) || { echo 'no core tests found'; exit 1; }
+    report < <(printf '%s\n' "${names[@]}" | xargs -P "$parallel" -I{} bash -c 'core_test {}')
+    n=$?; bad=$((bad + n))
+    echo "core: ${#names[@]} tests, $n failed"
+fi
+if [ "$what" = ui ] || [ "$what" = all ]; then
+    if (($#)); then names=("$@"); else mapfile -t names < <(cd "$root/tests/ui" && ls -S -- *.txt | sed 's/\.txt$//'); fi
+    ((${#names[@]})) || { echo 'no interface scripts found'; exit 1; }
+    display=":$((90 + RANDOM % 900))"
+    Xvfb "$display" -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
+    screen=$!
+    trap 'kill $screen 2>/dev/null' EXIT
+    export DISPLAY="$display" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
+    sleep 1
+    report < <(printf '%s\n' "${names[@]}" | xargs -P "$parallel" -I{} bash -c 'ui_test {}')
+    n=$?; bad=$((bad + n))
+    checks=$(for s in "${names[@]}"; do grep -c '^ok' "$SHOTS/$s.log"; done | awk '{n += $1} END {print n + 0}')
+    echo "interface: ${#names[@]} scripts, $checks checks passed, $n scripts failed. Screenshots: $SHOTS"
+fi
+exit $((bad ? 1 : 0))
