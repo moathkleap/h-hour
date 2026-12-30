@@ -80,7 +80,7 @@ void Game::sendPlan() {
     const Result r = world_->execute(me_, c);
     fail(r);
     if (r != Result::Ok) return;
-    audio_.play(synth::Cue::Order, 0.9f);
+    confirm(synth::Cue::Mission);
     say(draft_->from ? pick("عُدّلت الخطة، والتنفيذ مستمر", "The plan is changed and goes on") : pick("بدأ تنفيذ الخطة", "The plan is under way"), theme::green);
     draft_.reset();
 }

@@ -15,6 +15,7 @@ shot OUT/battle2_fight.png
 wait 90
 shot OUT/battle3_fight.png
 print ms units enemies seconds
+expect sound:chatter >= 1
 expect ms < 34
 wait 1
 key tab

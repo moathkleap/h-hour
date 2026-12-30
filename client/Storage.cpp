@@ -50,9 +50,9 @@ Settings Storage::settings() const {
     Settings s;
     bool ok = false;
     const std::string text = gc::readFile(dir_ + "/settings.txt", ok);
-    int arabic = 1, shadows = 1, effects = 80, music = 50, rich = s.rich;  // files from before there were two graphics levels end after the music
-    if (ok && std::sscanf(text.c_str(), "arabic %d shadows %d effects %d music %d graphics %d", &arabic, &shadows, &effects, &music, &rich) >= 4)
-        s = {arabic != 0, shadows != 0, static_cast<float>(std::clamp(effects, 0, 100)) / 100, static_cast<float>(std::clamp(music, 0, 100)) / 100, rich != 0};
+    int arabic = 1, shadows = 1, effects = 80, music = 50, rich = s.rich, alerts = -1;  // older files end after the music or the graphics
+    if (ok && std::sscanf(text.c_str(), "arabic %d shadows %d effects %d music %d graphics %d alerts %d", &arabic, &shadows, &effects, &music, &rich, &alerts) >= 4)
+        s = {arabic != 0, shadows != 0, static_cast<float>(std::clamp(effects, 0, 100)) / 100, static_cast<float>(std::clamp(music, 0, 100)) / 100, rich != 0, static_cast<float>(std::clamp(alerts < 0 ? effects : alerts, 0, 100)) / 100};
     return s;
 }
 
@@ -77,8 +77,8 @@ void Storage::keep(const Progress& p) const {
 }
 
 void Storage::keep(const Settings& s) const {
-    char text[96];
-    std::snprintf(text, sizeof text, "arabic %d\nshadows %d\neffects %.0f\nmusic %.0f\ngraphics %d\n", s.arabic, s.shadows, static_cast<double>(s.effects * 100), static_cast<double>(s.music * 100), s.rich);
+    char text[128];
+    std::snprintf(text, sizeof text, "arabic %d\nshadows %d\neffects %.0f\nmusic %.0f\ngraphics %d\nalerts %.0f\n", s.arabic, s.shadows, static_cast<double>(s.effects * 100), static_cast<double>(s.music * 100), s.rich, static_cast<double>(s.alerts * 100));
     write("settings.txt", text);
 }
 

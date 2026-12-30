@@ -79,6 +79,7 @@ void Game::enter(bool restored) {
     render_.onTick(*world_, me_, false);
     saved_ = world_->seconds();
     fighting_ = 0;
+    chatter_ = 0;
     lastSale_ = lastStray_ = lastLanding_ = -100;
     raided_ = fleetSeen_ = false;
     sold_ = world_->player(me_).stats.oilSold;
@@ -162,7 +163,7 @@ bool Game::pictureRow(Rectangle r) {
     return shadows != render_.shadows || level != render_.wanted;
 }
 
-void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted}); }
+void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts}); }
 
 // ---------------------------------------------------------------- sound
 
@@ -197,10 +198,58 @@ void Game::hear(const Event& e) {
     case EventType::GoalSet: case EventType::Message: audio_.play(Cue::Radio, 0.8f); break;
     case EventType::GoalFailed: audio_.play(Cue::CityLost, 0.8f); break;
     case EventType::Reinforced: audio_.play(Cue::Ready); break;
-    case EventType::StageDone: if (mine) audio_.play(Cue::Order, 0.8f); break;
-    case EventType::PlanDone: if (mine) audio_.play(Cue::Goal, 0.8f); break;
+    case EventType::StageDone: {  // the next order is repeated by voice
+        const Plan* p = mine ? world_->plan(static_cast<uint16_t>(e.id)) : nullptr;
+        if (p && e.what + 1u < p->stages.size()) { const StageType next = p->stages[e.what + 1u].type; confirm(next == StageType::Attack ? Cue::Strike : next == StageType::Defend ? Cue::Guard : Cue::Go); }
+        break;
+    }
+    case EventType::PlanDone: if (mine) { audio_.play(Cue::Goal, 0.8f); confirm(Cue::Mission); } break;
     case EventType::GameOver: audio_.play(world_->won(me_) ? Cue::Victory : Cue::Defeat); break;
     default: break;
+    }
+}
+
+void Game::greet() {
+    using synth::Cue;
+    constexpr Cue houses[] = {Cue::Command, Cue::Hum, Cue::Barracks, Cue::Works, Cue::Works, Cue::Scope, Cue::Lab, Cue::Works, Cue::Guns, Cue::Oil, Cue::Oil, Cue::Airfield, Cue::Lock, Cue::Dock};
+    static_assert(std::size(houses) == static_cast<size_t>(BuildingType::Count));
+    std::map<Cue, int> kinds;
+    int strong = 0, n = 0;
+    for (EntityId id : selected_) {
+        if (const Building* b = world_->building(id)) ++kinds[b->done() ? houses[static_cast<size_t>(b->type)] : Cue::Works];
+        const Unit* u = world_->unit(id);
+        if (!u) continue;
+        const UnitDef& d = data_[u->type];
+        ++n;
+        strong += d.tech > 1;
+        ++kinds[d.cargo ? Cue::Rig : d.floats() ? Cue::Ship : d.hovers() ? Cue::Rotary : d.flies() ? Cue::Turbine : d.move == MoveClass::Foot ? Cue::Foot : u->type == UnitType::Artillery ? Cue::Guns : u->type == UnitType::AntiAir ? Cue::Lock : Cue::Armour];
+    }
+    if (kinds.empty()) return;
+    const Cue most = std::max_element(kinds.begin(), kinds.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+    fatigue_ = time_ - greeted_ < 2.5 ? std::min(fatigue_ + 1, 5) : 0;
+    greeted_ = time_;
+    const float volume = 0.85f * std::pow(0.82f, static_cast<float>(fatigue_));
+    audio_.play(synth::Cue::Select, 0.35f);
+    audio_.play(most, volume, 0.5f, 0.97f + 0.02f * static_cast<float>(fatigue_ % 4));
+    if (strong * 2 > n) audio_.play(Cue::Elite, volume * 0.8f);  // most of them need the second level of technology
+}
+
+void Game::confirm(synth::Cue order) {
+    if (time_ - spoken_ < 1.1) { audio_.play(synth::Cue::Order, 0.55f); return; }
+    spoken_ = time_;
+    float heavy = 0, n = 0;
+    for (EntityId id : selected_) if (const Unit* u = world_->unit(id)) { heavy += data_[u->type].armor == Armor::Heavy ? 1.0f : data_[u->type].flies() ? -1.0f : 0.0f; ++n; }
+    audio_.play(order, 0.85f, 0.5f, 1 - 0.07f * heavy / std::max(1.0f, n));  // crews of tanks speak lower than pilots
+}
+
+synth::Cue Game::answer(const Command& c) const {
+    switch (c.type) {
+    case CommandType::Move: return synth::Cue::Go;
+    case CommandType::Attack: case CommandType::AttackMove: return synth::Cue::Strike;
+    case CommandType::Stop: return synth::Cue::Guard;
+    case CommandType::SetRally: return c.what ? synth::Cue::Order : synth::Cue::Rally;
+    case CommandType::SetPlan: return synth::Cue::Mission;
+    default: return synth::Cue::Order;
     }
 }
 
@@ -219,7 +268,7 @@ Audio::Scene Game::scene() const {
         const UnitDef& d = data_[u.type];
         if (!u.alive || d.move == MoveClass::Foot || (!reveal_ && !world_->sees(me_, u))) continue;
         if (d.floats()) s.ships += (0.1f + 0.3f * u.speed / d.speed) * close(u.pos) * (d.dives() ? 0.3f : 1);
-        else if (!d.flies()) { if (u.moving) s.engines += 0.3f * close(u.pos); else if (world_->pumping(u)) s.pump += 0.8f * close(u.pos); }
+        else if (!d.flies()) { if (u.moving) { s.engines += 0.3f * close(u.pos); if (d.move == MoveClass::Tracked) s.tracks += 0.35f * close(u.pos); } else if (world_->pumping(u)) s.pump += 0.8f * close(u.pos); }
         else if (u.flight != Flight::Parked) (d.hovers() ? s.rotor : s.jets) += (d.hovers() ? 0.6f : u.flight == Flight::TakeOff ? 1.0f : u.aloft() ? 0.65f : 0.2f) * close(s.at + (u.pos - s.at) * 0.7f);
     }
     for (const Building& b : world_->buildings()) {
@@ -264,7 +313,7 @@ void Game::pickProducers() {
     selected_.clear();
     inspected_ = 0;
     for (const Building& b : world_->buildings()) if (b.alive && b.owner == me_ && b.done() && World::gathers(data_[b.type], b.type)) selected_.insert(b.id);
-    if (!selected_.empty()) audio_.play(synth::Cue::Select, 0.8f);
+    greet();
 }
 
 std::vector<EntityId> Game::tankers() const {
@@ -409,7 +458,7 @@ void Game::tick() {
                 const bool base = isBuildingId(e.id), rig = hit && data_[hit->type].pump, told = alarmed_.count(near) && world_->seconds() - alarmed_[near] < 30;
                 if (told) { alarm_ = e.pos; lastAlarm_ = world_->seconds(); break; }
                 alarmed_[near] = world_->seconds();
-                audio_.play(synth::Cue::Alarm, base ? 0.9f : 0.5f);
+                audio_.play(base ? synth::Cue::Siren : synth::Cue::Alarm, base ? 0.9f : 0.6f);
                 say((base ? pick("قاعدتك تتعرض للهجوم قرب ", "Your base is under attack near ") : rig ? pick("آلة سحب النفط تتعرض للهجوم قرب ", "An oil extractor is under attack near ") : pick("قواتك تشتبك قرب ", "Your units are engaged near ")) + nameOf(*near), base ? theme::red : theme::amber);
             }
             alarm_ = e.pos;
@@ -473,6 +522,11 @@ void Game::tick() {
         sold_ = sold;
     }
     fighting_ = std::max(0.0f, fighting_ - 0.12f * kDt);
+    if (fighting_ < 0.25f) chatter_ = std::max(chatter_, world_->seconds() + 3);
+    else if (world_->seconds() > chatter_ && time_ - spoken_ > 2) {  // voices on the radio while it is being fought, now and then
+        chatter_ = world_->seconds() + 9 + static_cast<float>(world_->now() % 97) * 0.1f;
+        audio_.play(synth::Cue::Chatter, 0.45f, 0.35f + 0.3f * static_cast<float>(world_->now() % 7) / 6);
+    }
     std::erase_if(selected_, [&](EntityId id) { return !world_->unit(id) && !world_->building(id); });
 }
 
@@ -482,6 +536,7 @@ void Game::watchSky() {
     for (const Unit& u : world_->units()) {
         if (!fleetSeen_ && u.alive && world_->foe(me_, u.owner) && data_[u.type].floats() && data_[u.type].weapon.armed() && world_->sees(me_, u)) {
             fleetSeen_ = true;
+            audio_.play(synth::Cue::Contact, 0.9f);
             say(pick("رُصدت سفن معادية قبالة الساحل", "Enemy warships sighted off the coast"), theme::amber);
         }
         if (!u.alive || !u.aloft()) continue;
@@ -490,6 +545,7 @@ void Game::watchSky() {
     }
     if (enemy && !raided_) {
         raided_ = true;
+        audio_.play(synth::Cue::Contact, 0.9f);
         if (!world_->has(me_, BuildingType::Sam)) say(pick("طائرات معادية في السماء: تحتاج إلى دفاع جوي أو مقاتلات", "Enemy aircraft overhead: you need air defence or fighters"), theme::amber);
     }
     if (stray && world_->seconds() - lastStray_ > 25) {
@@ -505,7 +561,7 @@ void Game::simulate(float seconds) {
 Command Game::to(CommandType t) const { Command c; c.type = t; c.units = selectedUnits(); return c; }
 void Game::send(const Command& c) {
     const Result r = world_->execute(me_, c);
-    if (r == Result::Ok && !c.units.empty()) audio_.play(synth::Cue::Order, 0.8f);
+    if (r == Result::Ok && !c.units.empty()) confirm(answer(c));
     fail(r);
 }
 
@@ -655,16 +711,17 @@ void Game::selectAt(Vector2 m, bool add, bool twice) {
             if (o.alive && o.owner == me_ && o.type == u->type && CheckCollisionPointRec(screen(o, 0), view)) selected_.insert(o.id);
         return;
     }
-    audio_.play(synth::Cue::Select, 0.8f);
     if (twice && b) {  // likewise every building of this kind
         const Rectangle view{0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())};
         for (const Building& o : world_->buildings())
             if (o.alive && o.owner == me_ && o.type == b->type && CheckCollisionPointRec(screen(o.pos), view)) selected_.insert(o.id);
+        greet();
         return;
     }
     if (!add || (b != nullptr) != !selectedBuildings().empty()) selected_.clear();  // units and buildings are never mixed
     if (add && selected_.count(id)) selected_.erase(id);
     else selected_.insert(id);
+    greet();
 }
 
 void Game::selectBox(Rectangle r, bool add) {
@@ -672,7 +729,7 @@ void Game::selectBox(Rectangle r, bool add) {
     inspected_ = 0;
     for (const Unit& u : world_->units())
         if (u.alive && u.owner == me_ && CheckCollisionPointRec(screen(u, 0.15f), r)) selected_.insert(u.id);
-    if (!selected_.empty()) audio_.play(synth::Cue::Select, 0.8f);
+    greet();
 }
 
 void Game::orderAt(Vec2 at, EntityId enemy, bool attackMove) {
@@ -689,13 +746,13 @@ void Game::orderAt(Vec2 at, EntityId enemy, bool attackMove) {
     c.target = enemy;
     const Result r = world_->execute(me_, c);
     fail(r);
-    if (r == Result::Ok) { audio_.play(synth::Cue::Order, 0.8f); pulses_.push_back({at, enemy || attackMove ? theme::red : theme::green, 0}); }
+    if (r == Result::Ok) { confirm(answer(c)); pulses_.push_back({at, enemy || attackMove ? theme::red : theme::green, 0}); }
 }
 
 bool Game::carryOut(const Command& c, Vec2 at, Color mark) {
     const Result r = world_->execute(me_, c);
     fail(r);
-    if (r == Result::Ok) { audio_.play(synth::Cue::Order, 0.8f); pulses_.push_back({at, mark, 0}); }
+    if (r == Result::Ok) { confirm(answer(c)); pulses_.push_back({at, mark, 0}); }
     return r == Result::Ok;
 }
 
@@ -768,14 +825,14 @@ void Game::act(Vector2 m) {
         c.target = stop->id;
         const Result r = world_->execute(me_, c);
         fail(r);
-        if (r == Result::Ok) { audio_.play(synth::Cue::Order, 0.8f); pulses_.push_back({stop->pos, kOil, 0}); }
+        if (r == Result::Ok) { confirm(answer(c)); pulses_.push_back({stop->pos, kOil, 0}); }
     } else if (stop && stop->done() && data_[stop->type].pads && !aircraft().empty()) {
         Command c;
         c.type = CommandType::Retreat;
         c.units = aircraft();
         const Result r = world_->execute(me_, c);
         fail(r);
-        if (r == Result::Ok) { audio_.play(synth::Cue::Order, 0.8f); pulses_.push_back({stop->pos, theme::blue, 0}); }
+        if (r == Result::Ok) { confirm(answer(c)); pulses_.push_back({stop->pos, theme::blue, 0}); }
     } else if (stop && stop->done() && data_[stop->type].coast && !ships().empty()) {
         Command c;
         c.type = CommandType::Retreat;
@@ -876,6 +933,7 @@ void Game::toggleCountry() {
 void Game::gather(int kind) {
     selected_.clear();
     for (const Unit& u : world_->units()) if (u.alive && u.owner == me_ && (data_[u.type].weapon.armed() || data_[u.type].hold) && (data_[u.type].flies() ? 1 : data_[u.type].floats() ? 2 : 0) == kind) selected_.insert(u.id);
+    greet();
 }
 
 void Game::goTo(Vec2 p) {
@@ -1644,7 +1702,7 @@ void Game::drawSelection() {
             for (int i = 0; i < left; ++i) box(nullptr, -1, false, {52, 58, 66, 255});
             ui_.label(pick("خالية ", "Free ") + std::to_string(std::max(0, left)), bx + 6, y + 48, 14, left > 0 ? theme::text : theme::amber);
             ui_.label(pick("من ", "of ") + std::to_string(d.pads), bx + 6, y + 68, 14, theme::dim);
-            if (chosen) { selected_ = {chosen}; audio_.play(synth::Cue::Select, 0.8f); }
+            if (chosen) { selected_ = {chosen}; greet(); }
         } else if (own->type == BuildingType::Barracks || own->type == BuildingType::Factory || own->type == BuildingType::Shipyard || !own->queue.empty()) {
             if (own->queue.empty()) ui_.label(in_.touch ? pick("جاهز للإنتاج", "Ready") : d.coast ? pick("جاهز. نقطة التجمع على البحر", "Ready. Its rally point lies at sea") : pick("جاهز للإنتاج", "Ready"), x + 128, y + 48, 14, theme::dim);
             for (size_t q = 0; q < own->queue.size(); ++q) {
@@ -1747,18 +1805,18 @@ Game::Exit Game::drawMenus() {
         ui_.label(pick(mission()->nameAr, mission()->nameEn), x + 20, 158, 24, theme::gold, Ui::Start, true);
         goalsHeight_ = drawGoals(x + 20, 202, 380, 16);
     }
-    const float top = in_.touch ? (ui_.h() - 540) / 2 : 146, step = in_.touch ? 52.5f : 54;
+    const float top = in_.touch ? (ui_.h() - 540) / 2 : 146, step = in_.touch ? 47.5f : 49;
     ui_.panel({cx - 190, top, 380, in_.touch ? 540.0f : 566.0f});
     ui_.label(pick("إيقاف مؤقت", "Paused"), cx, top + (in_.touch ? 4 : 12), 32, theme::gold, Ui::Centre, true);
     float y = top + (in_.touch ? 56 : 68);
-    const auto place = [&] { const Rectangle r{cx - 160, y, 320, 46}; y += step; return r; };
+    const auto place = [&] { const Rectangle r{cx - 160, y, 320, step - 6}; y += step; return r; };
     const auto row = [&](const char* name, const std::string& caption) { return ui_.button(name, caption, place(), 19); };
     if (row("resume", pick("متابعة المعركة", "Resume"))) paused_ = false;
     if (row("save", pick("حفظ المعركة", "Save the battle") + (in_.touch ? "" : "  F5"))) { save(false); paused_ = false; }
     if (files_.exists()) { if (row("load", pick("تحميل آخر حفظ", "Load the last save") + (in_.touch ? "" : "  F9"))) { loadNewest(); return Exit::None; } }
     else ui_.label(pick("لا توجد معركة محفوظة", "There is no saved battle"), cx, place().y + 10, 17, theme::dim, Ui::Centre);
-    const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
-    bool changed = (a || b) && in_.pressed(Input::Left);
+    const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("alerts", pick("التنبيهات", "Alerts"), place(), audio_.alerts), c = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
+    bool changed = (a || b || c) && in_.pressed(Input::Left);
     if (row("language", pick("English", "العربية"))) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
     if (pictureRow(place())) changed = true;
     if (row("restart", mission() ? pick("بدء المهمة من جديد", "Restart the mission") : pick("بدء المعركة من جديد", "Restart the battle"))) return Exit::Again;
@@ -1839,6 +1897,7 @@ double Game::metric(const std::string& n) const {
     if (n == "share") return static_cast<double>(render_.share);
     if (n == "effects") return audio_.effects;
     if (n == "music") return audio_.music;
+    if (n == "alerts") return audio_.alerts;
     if (n.rfind("sound:", 0) == 0) return audio_.count(n.substr(6));
     if (n == "oil") return static_cast<double>(me.oilPerSecond) / kCredit;
     if (n == "oilsold") return static_cast<double>(me.stats.oilSold) / kCredit;

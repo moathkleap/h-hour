@@ -16,7 +16,8 @@ void Audio::open() {
 }
 
 void Audio::prepare() {
-    for (size_t i = 0; i < kCues; ++i) waves_[i] = synth::cue(static_cast<Cue>(i));
+    for (size_t i = 0; i < kCues; ++i)
+        for (int take = 0; take < synth::takes(static_cast<Cue>(i)); ++take) waves_[i][static_cast<size_t>(take)] = synth::cue(static_cast<Cue>(i), take);
     for (size_t i = 0; i < kLoops; ++i) loops_[i] = synth::loop(static_cast<synth::Loop>(i));
     std::thread other([this] { pieces_[1] = synth::music(true); });
     pieces_[0] = synth::music(false);
@@ -25,13 +26,17 @@ void Audio::prepare() {
 
 void Audio::upload() {
     for (size_t i = 0; i < kCues; ++i) {
-        std::vector<short> pcm(waves_[i].size());
-        std::transform(waves_[i].begin(), waves_[i].end(), pcm.begin(), [](float x) { return static_cast<short>(std::clamp(x, -1.0f, 1.0f) * 32767); });
-        const ::Wave w{static_cast<unsigned>(pcm.size()), synth::kRate, 16, 1, pcm.data()};
-        cues_[i].v[0] = LoadSoundFromWave(w);
-        for (int k = 1; k < kVoices; ++k) cues_[i].v[static_cast<size_t>(k)] = LoadSoundAlias(cues_[i].v[0]);
-        cues_[i].loaded = true;
-        waves_[i] = {};
+        Voices& c = cues_[i];
+        for (; c.takes < synth::takes(static_cast<Cue>(i)); ++c.takes) {
+            synth::Wave& from = waves_[i][static_cast<size_t>(c.takes)];
+            std::vector<short> pcm(from.size());
+            std::transform(from.begin(), from.end(), pcm.begin(), [](float x) { return static_cast<short>(std::clamp(x, -1.0f, 1.0f) * 32767); });
+            const ::Wave w{static_cast<unsigned>(pcm.size()), synth::kRate, 16, 1, pcm.data()};
+            Sound* v = &c.v[static_cast<size_t>(c.takes * kVoices)];
+            v[0] = LoadSoundFromWave(w);
+            for (int k = 1; k < kVoices; ++k) v[k] = LoadSoundAlias(v[0]);
+            from = {};
+        }
     }
     AttachAudioMixedProcessor(limit);
     if (!tape_.empty()) { SetMasterVolume(0); taped_.reserve(static_cast<size_t>(synth::kRate) * 2 * 240); AttachAudioMixedProcessor(listen); }
@@ -49,9 +54,11 @@ void Audio::close() {
         DetachAudioMixedProcessor(limit);
         if (!tape_.empty()) DetachAudioMixedProcessor(listen);
         for (Voices& c : cues_) {
-            if (!c.loaded) continue;
-            for (size_t k = 1; k < kVoices; ++k) UnloadSoundAlias(c.v[k]);
-            UnloadSound(c.v[0]);
+            for (int take = 0; take < c.takes; ++take) {
+                Sound* v = &c.v[static_cast<size_t>(take * kVoices)];
+                for (int k = 1; k < kVoices; ++k) UnloadSoundAlias(v[k]);
+                UnloadSound(v[0]);
+            }
         }
     }
     if (device_) CloseAudioDevice();
@@ -102,10 +109,13 @@ void Audio::update(const Scene& s, float dt) {
     if (!ready_ && computed_) { worker_.join(); computed_ = false; upload(); }
     scene_ = s;
     for (Voices& c : cues_) c.since += dt;
+    crowd_ *= std::exp(-dt * 1.6f);
+    duck_ = std::max(0.0f, duck_ - dt / 1.6f);
+    distant_ += dt;
     // The change-over needs a real fight to start and a while of quiet to end.
     fight_ = s.battle > fight_ ? std::min(s.battle, fight_ + dt * 0.8f) : std::max(s.battle, fight_ - dt * 0.09f);
     if (!ready_) return;
-    const float hush = s.paused ? 0.35f : 1, near = s.playing ? std::clamp(1.35f - s.distance / 120, 0.0f, 1.0f) : 0, war = s.playing ? std::clamp(fight_ * 2 - 0.3f, 0.0f, 1.0f) : 0;
+    const float hush = (s.paused ? 0.35f : 1) * (1 - 0.45f * std::min(1.0f, duck_ * 2)), near = s.playing ? std::clamp(1.35f - s.distance / 120, 0.0f, 1.0f) : 0, war = s.playing ? std::clamp(fight_ * 2 - 0.3f, 0.0f, 1.0f) : 0;
     const auto set = [&](size_t k, float v) { level_[k].store(v, std::memory_order_relaxed); };
     const auto loop = [&](synth::Loop l, float v) { set(static_cast<size_t>(l), v * effects * hush); };
     loop(synth::Loop::Wind, 0.10f + (s.playing ? std::clamp(s.distance / 400, 0.0f, 0.1f) : 0.05f));
@@ -116,18 +126,28 @@ void Audio::update(const Scene& s, float dt) {
     loop(synth::Loop::Jets, 0.4f * std::min(1.0f, s.jets) * near);
     loop(synth::Loop::Waves, 0.26f * std::min(1.0f, s.waves) * near);
     loop(synth::Loop::Ships, 0.32f * std::min(1.0f, s.ships) * near);
+    loop(synth::Loop::Tracks, 0.36f * std::min(1.0f, s.tracks) * near);
     set(kLoops, music * hush * std::sqrt(1 - war));
     set(kLoops + 1, music * hush * std::sqrt(war));
 }
 
+bool Audio::warns(Cue c) { return c == Cue::Alarm || c == Cue::Siren || c == Cue::Contact || c == Cue::CityLost || c == Cue::Radio; }
+
 void Audio::play(Cue c, float volume, float pan, float pitch) {
     const size_t i = static_cast<size_t>(c);
     ++asked_[i];
-    if (!ready_ || volume * effects < 0.01f || cues_[i].since < 0.045f) return;
-    cues_[i].since = 0;
-    for (Sound& v : cues_[i].v) {
+    Voices& of = cues_[i];
+    const float level = volume * (warns(c) ? alerts : effects);
+    if (!ready_ || level < 0.01f || of.since < 0.045f) return;
+    of.since = 0;
+    if (warns(c)) duck_ = 1;
+    // Never the same take twice running.
+    const int take = of.takes > 1 ? (of.last + 1 + static_cast<int>(rng_.unit() * static_cast<float>(of.takes - 1) * 0.999f)) % of.takes : 0;
+    of.last = take;
+    for (int k = 0; k < kVoices; ++k) {
+        Sound& v = of.v[static_cast<size_t>(take * kVoices + k)];
         if (IsSoundPlaying(v)) continue;
-        SetSoundVolume(v, volume * effects * 0.8f);
+        SetSoundVolume(v, level * 0.8f);
         SetSoundPan(v, 1 - pan);  // raylib 5.5 counts its pan from the right speaker (measured)
         SetSoundPitch(v, pitch);
         PlaySound(v);
@@ -139,8 +159,16 @@ void Audio::at(Cue c, gc::Vec2 where, float volume) {
     const gc::Vec2 d = where - scene_.at;
     const float side = d.x * std::cos(scene_.yaw) - d.y * std::sin(scene_.yaw), reach = 14 + scene_.distance * 0.9f, away = gc::length(d) / reach;
     const float height = std::clamp(46 / (scene_.distance + 12), 0.12f, 1.0f);  // from far above the battle is faint
-    const float loud = volume * height / (1 + away * away * 6);
-    play(c, away > 2.2f ? 0 : loud, std::clamp(0.5f + 0.42f * side / reach, 0.08f, 0.92f), 0.94f + 0.12f * rng_.unit());
+    // In a large battle rifles and splinters make room for what matters more; an alert makes room for itself.
+    const bool small = c == Cue::Rifle || c == Cue::Autocannon || c == Cue::Ricochet, heavy = c == Cue::Cannon || c == Cue::Howitzer || c == Cue::Naval || c == Cue::Blast || c == Cue::Bomb || c == Cue::Collapse;
+    const float room = (small ? 1 / (1 + crowd_ * 0.12f) : heavy ? 1 / (1 + crowd_ * 0.03f) : 1 / (1 + crowd_ * 0.06f)) * (1 - 0.35f * std::min(1.0f, duck_ * 2));
+    const float loud = volume * height * room / (1 + away * away * 6), pan = std::clamp(0.5f + 0.42f * side / reach, 0.08f, 0.92f);
+    if (away <= 2.2f) crowd_ += small ? 0.5f : 1.0f;
+    if (heavy && away > 1.3f && distant_ > 0.7f) {  // guns far from the camera are a rumble on that side
+        distant_ = 0;
+        play(Cue::Far, 0.5f * volume / (1 + away * 0.25f), pan, 0.9f + 0.2f * rng_.unit());
+    }
+    play(c, away > 2.2f ? 0 : loud, pan, 0.94f + 0.12f * rng_.unit());
 }
 
 int Audio::count(const std::string& cue) const {

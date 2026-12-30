@@ -176,15 +176,15 @@ void Game::drawLine() {
 
 Game::Exit Game::drawOnlineMenu() {
     const float cx = ui_.w() / 2;
-    const float top = in_.touch ? (ui_.h() - 512) / 2 : 176;
-    ui_.panel({cx - 190, top, 380, 512});
+    const float top = in_.touch ? (ui_.h() - 530) / 2 : 166;
+    ui_.panel({cx - 190, top, 380, 530});
     ui_.label(pick("القائمة", "Menu"), cx, top + 10, 32, theme::gold, Ui::Centre, true);
     ui_.label(pick("المباراة مستمرة ولا تتوقف", "The match goes on"), cx, top + 54, 16, theme::amber, Ui::Centre);
     float y = top + 88;
-    const auto place = [&] { const Rectangle r{cx - 160, y, 320, 46}; y += 54; return r; };
+    const auto place = [&] { const Rectangle r{cx - 160, y, 320, 46}; y += 52; return r; };
     if (ui_.button("resume", pick("متابعة المعركة", "Resume"), place(), 19)) paused_ = false;
-    const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
-    bool changed = (a || b) && in_.pressed(Input::Left);
+    const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("alerts", pick("التنبيهات", "Alerts"), place(), audio_.alerts), c = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
+    bool changed = (a || b || c) && in_.pressed(Input::Left);
     if (ui_.button("language", pick("English", "العربية"), place(), 19)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
     if (pictureRow(place())) changed = true;
     if (!world_->player(me_).defeated) {

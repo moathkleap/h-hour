@@ -3,14 +3,18 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <tuple>
 
 namespace synth {
 namespace {
 constexpr float kTau = 6.2831853f, kSr = static_cast<float>(kRate);
 
+thread_local uint32_t gTake = 0;                                    // which take of a sound is being made
+float vary(float spread) { return gTake == 1 ? 1 - spread : gTake == 2 ? 1 + spread : 1; }  // the first is the plain one
+
 struct Noise {
     uint32_t s;
-    explicit Noise(uint32_t seed) : s(seed * 2654435761u | 1) {}
+    explicit Noise(uint32_t seed) : s((seed + gTake * 1009) * 2654435761u | 1) {}
     float operator()() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return static_cast<float>(static_cast<int32_t>(s)) / 2147483648.0f; }
     float unit() { return ((*this)() + 1) / 2; }
 };
@@ -63,6 +67,7 @@ Wave shot(uint32_t seed, float seconds, float crack, float crackTau, float bodyH
     Noise n(seed);
     Filter c, b, r;
     float phase = 0;
+    bodyHz *= vary(0.13f); tailHz *= vary(-0.18f); tailTau *= vary(0.2f); crack *= vary(-0.15f);
     for (size_t i = 0; i < w.size(); ++i) {
         const float t = static_cast<float>(i) / kSr;
         phase += slide(subFrom, subTo, t, subTau * 0.5f) / kSr;
@@ -81,6 +86,7 @@ Wave explosion(uint32_t seed, float seconds, float size) {
     Noise n(seed);
     Filter a, b, g, h;
     float phase = 0, grain = 0;
+    size *= vary(0.11f);
     for (size_t i = 0; i < w.size(); ++i) {
         const float t = static_cast<float>(i) / kSr;
         phase += slide(95 / size, 30 / size, t, 0.09f * size) / kSr;
@@ -136,6 +142,83 @@ Wave squelch(uint32_t seed, float seconds) {  // the breath of a radio channel o
         w[i] = f.bp(n(), 1900, 1.4f) * std::min(1.0f, t / 0.004f) * decay(t, seconds * 0.45f);
     }
     fadeEnds(w, 0.01f);
+    return w;
+}
+
+// Somebody talks over a bad radio: a throat, vowels, stops, and the narrow band of a field set. The sounds of speech
+// without words, so that it fits both languages. Rise: how the voice ends, up or down.
+Wave voice(uint32_t seed, int syllables, float pitch, float rise, float pace = 0.125f) {
+    constexpr float vowels[][3] = {{730, 1190, 2440}, {390, 1990, 2550}, {300, 870, 2240}, {530, 1840, 2480}, {570, 840, 2410}, {660, 1720, 2410}};
+    Wave w(frames(pace * static_cast<float>(syllables) + 0.12f));
+    Noise n(seed);
+    Filter f1, f2, f3, hiss, low, high;
+    std::vector<int> v;
+    std::vector<float> stress;
+    for (int i = 0; i <= syllables; ++i) { v.push_back(static_cast<int>(n.unit() * 5.99f)); stress.push_back(0.65f + 0.35f * n.unit()); }
+    float phase = 0, jitter = 0;
+    for (size_t i = 0; i < w.size(); ++i) {
+        const float t = static_cast<float>(i) / kSr, at = std::min(t / pace, static_cast<float>(syllables) - 0.001f), u = at - std::floor(at), all = at / static_cast<float>(syllables), x = n();
+        const size_t k = static_cast<size_t>(at);
+        jitter += (x - jitter) * 0.002f;
+        phase += pitch * (1 + 0.10f * std::sin(kTau * all * 1.3f) + rise * all * all + 0.6f * jitter + 0.05f * stress[k]) / kSr;
+        phase -= std::floor(phase);
+        const float throat = (phase < 0.6f ? phase / 0.6f : (1 - phase) / 0.4f) * 2 - 1 + 0.12f * x, glide = std::clamp((u - 0.55f) / 0.45f, 0.0f, 1.0f);
+        const auto tone = [&](int m) { return vowels[v[k]][m] + (vowels[v[k + 1]][m] - vowels[v[k]][m]) * glide; };
+        const float open = std::min(1.0f, u / 0.14f) * std::min(1.0f, (1 - u) / 0.2f) * stress[k] * (t < pace * static_cast<float>(syllables) ? 1.0f : 0.0f), stop = u < 0.16f ? std::exp(-u * 30) : 0;
+        const float said = (f1.bp(throat, tone(0), 6) + 0.7f * f2.bp(throat, tone(1), 9) + 0.35f * f3.bp(throat, tone(2), 10)) * open * 4 + hiss.bp(x, 2300 + 900 * stress[k], 1.5f) * stop * 0.16f;
+        w[i] = drive(low.lp(high.hp(said, 420), 2700) * 2.4f) + x * 0.018f;
+    }
+    fadeEnds(w, 0.02f);
+    return w;
+}
+Wave onAir(uint32_t seed, int syllables, float pitch, float rise, float peak) {  // with the click and the breath of the channel around it
+    const float pace = 0.118f * vary(0.07f), said = pace * static_cast<float>(syllables) + 0.12f;
+    Wave w(frames(said + 0.3f));
+    mix(w, squelch(seed + 1, 0.07f), 0, 0.45f);
+    mix(w, voice(seed + gTake * 31, syllables, pitch * vary(0.12f), rise, pace), 0.06f, 0.9f);
+    mix(w, squelch(seed + 2, 0.13f), said + 0.05f, 0.4f);
+    normalise(w, peak);
+    return w;
+}
+// Boots, straps, a rifle taken up; the same grains with other tones make tools and gravel.
+Wave rattle(uint32_t seed, float seconds, int knocks, float tone, float tau) {
+    Wave w(frames(seconds));
+    Noise n(seed);
+    for (int i = 0; i < knocks; ++i) {
+        Filter f;
+        const float at = seconds * 0.8f * (static_cast<float>(i) + 0.4f * n.unit()) / static_cast<float>(knocks), hertz = tone * (0.75f + 0.5f * n.unit()), loud = 0.6f + 0.4f * n.unit();
+        Wave k(frames(tau * 6));
+        for (size_t j = 0; j < k.size(); ++j) k[j] = f.bp(n(), hertz, 2.2f) * decay(static_cast<float>(j) / kSr, tau) * loud;
+        mix(w, k, at, 1);
+    }
+    return w;
+}
+// An engine is given throttle: firing pulses whose rate climbs and falls back.
+Wave rev(uint32_t seed, float seconds, float from, float to, float bite) {
+    Wave w(frames(seconds));
+    Noise n(seed);
+    Filter a, b;
+    float phase = 0;
+    for (size_t i = 0; i < w.size(); ++i) {
+        const float t = static_cast<float>(i) / kSr, u = t / seconds, push = std::sin(kTau / 2 * std::pow(u, 0.7f)), x = n();
+        phase += (from + (to - from) * push) / kSr;
+        phase -= std::floor(phase);
+        const float fire = std::exp(-phase * 6) - 0.16f;
+        w[i] = drive((a.lp(fire, 380 + 900 * push) * 2.2f + b.bp(x * std::max(0.0f, fire), 1300, 0.8f) * bite) * (0.55f + 0.6f * push)) * std::min(1.0f, t / 0.03f);
+    }
+    fadeEnds(w, seconds * 0.35f);
+    return w;
+}
+Wave whine(uint32_t seed, float seconds, float from, float to, float air) {  // a turbine spooling up
+    Wave w(frames(seconds));
+    Noise n(seed);
+    Filter f, g;
+    float phase = 0;
+    for (size_t i = 0; i < w.size(); ++i) {
+        const float t = static_cast<float>(i) / kSr, u = t / seconds, tone = from + (to - from) * std::min(1.0f, u * 1.4f), env = std::min(1.0f, t / 0.08f) * std::min(1.0f, (1 - u) / 0.45f);
+        phase += tone / kSr;
+        w[i] = ((std::sin(kTau * phase) + 0.4f * std::sin(kTau * phase * 2.51f)) * 0.28f + f.bp(n(), tone * 0.9f, 2) * air + g.lp(n(), 420) * air) * env;
+    }
     return w;
 }
 
@@ -261,7 +344,15 @@ void horns(Score& s, const Table& t, float at, float seconds, float tone, float 
 }
 }  // namespace
 
-Wave cue(Cue c) {
+Wave cue(Cue c, int take) {
+    gTake = static_cast<uint32_t>(take);
+    const auto parts = [](float seconds, float peak, std::initializer_list<std::tuple<Wave, float, float>> list) {  // sound, when, how loud
+        Wave w(frames(seconds));
+        for (const auto& [what, at, gain] : list) { Wave one = what; normalise(one, 1); mix(w, one, at, gain); }
+        fadeEnds(w, 0.03f);
+        normalise(w, peak);
+        return w;
+    };
     switch (c) {
     case Cue::Rifle: {  // a squad's short burst
         Wave w(frames(0.75f));
@@ -458,12 +549,74 @@ Wave cue(Cue c) {
     case Cue::Deny: { Wave w(frames(0.34f)); mix(w, blip(196, 185, 0.13f), 0, 1); mix(w, blip(165, 155, 0.17f), 0.15f, 1); for (float& x : w) x = drive(x * 3); normalise(w, 0.35f); return w; }
     case Cue::Select: { Wave w(frames(0.16f)); mix(w, squelch(161, 0.05f), 0, 0.35f); mix(w, blip(990, 1320, 0.07f), 0.03f, 0.7f); normalise(w, 0.28f); return w; }
     case Cue::Order: { Wave w(frames(0.26f)); mix(w, blip(1320, 1320, 0.05f), 0, 0.7f); mix(w, blip(990, 990, 0.06f), 0.07f, 0.7f); mix(w, squelch(171, 0.1f), 0.13f, 0.5f); normalise(w, 0.3f); return w; }
+    // What is selected answers in its own way, short and not loud.
+    case Cue::Foot: return parts(0.62f, 0.34f, {{rattle(301, 0.34f, 5, 1500, 0.012f), 0, 0.8f}, {clank(2100, 0.1f, 0.012f), 0.16f, 0.3f}, {voice(302 + gTake * 7, 2, 128 * vary(0.1f), -0.1f), 0.24f, 0.8f}});
+    case Cue::Armour: { Wave w = parts(0.95f, 0.42f, {{rev(311, 0.9f, 26 * vary(0.08f), 62 * vary(0.08f), 2.6f), 0, 1}, {clank(260, 0.4f, 0.05f), 0.04f, 0.22f}}); lean(w, 130, 0.5f); return w; }
+    case Cue::Guns: return parts(0.9f, 0.42f, {{clank(170, 0.7f, 0.11f), 0, 0.8f}, {rattle(321, 0.3f, 3, 700, 0.03f), 0.16f, 0.7f}, {clank(330, 0.4f, 0.05f), 0.36f, 0.75f}, {squelch(322, 0.1f), 0.5f, 0.3f}});  // the breech opens, a shell goes in, it closes
+    case Cue::Lock: return parts(0.62f, 0.3f, {{blip(1450, 1450, 0.06f), 0, 0.7f}, {blip(1450, 1450, 0.06f), 0.13f, 0.75f}, {blip(1930, 1940, 0.24f), 0.26f, 0.9f}, {whine(331, 0.5f, 240, 330, 0.3f), 0, 0.35f}});  // a seeker finds its tone
+    case Cue::Rotary: {
+        Wave w(frames(0.95f));
+        Noise n(341);
+        Filter a, b;
+        for (size_t i = 0; i < w.size(); ++i) {
+            const float t = static_cast<float>(i) / kSr, u = t * 15 - std::floor(t * 15), env = std::sin(kTau / 2 * std::min(1.0f, t / 0.93f));
+            w[i] = (drive(a.bp(n(), 460, 0.8f) * 3 * (1 - std::exp(-u * 45)) * std::exp(-u * 6)) + b.bp(n(), 2900, 9) * 0.12f) * env;
+        }
+        mix(w, squelch(342, 0.1f), 0.62f, 0.35f);
+        normalise(w, 0.4f);
+        return w;
+    }
+    case Cue::Turbine: return parts(1.05f, 0.36f, {{whine(351, 1.0f, 480, 1650, 1.1f), 0, 1}, {squelch(352, 0.09f), 0.04f, 0.3f}});
+    case Cue::Ship: return parts(1.15f, 0.36f, {{bell(587, 1.0f, 0.3f), 0, 0.7f}, {bell(587, 0.9f, 0.3f), 0.2f, 0.75f}, {rattle(361, 0.9f, 2, 420, 0.16f), 0.1f, 0.3f}});  // two strokes of the ship's bell
+    case Cue::Rig: return parts(0.85f, 0.36f, {{rev(371, 0.8f, 20, 38, 1.4f), 0, 0.9f}, {clank(620, 0.4f, 0.06f), 0.22f, 0.35f}, {squelch(372, 0.18f), 0.4f, 0.3f}});
+    case Cue::Elite: return parts(1.15f, 0.42f, {{drum(92, 50, 0.12f, 0.4f, 381), 0, 0.8f}, {bell(hz(0), 0.9f, 0.22f), 0.02f, 0.35f}, {bell(hz(7), 0.9f, 0.26f), 0.1f, 0.35f}, {voice(382, 3, 104, -0.15f), 0.24f, 0.8f}});  // the heavy ones
+    case Cue::Command: return parts(1.0f, 0.36f, {{rattle(391, 0.4f, 9, 2600, 0.006f), 0, 0.5f}, {blip(880, 880, 0.05f), 0.08f, 0.4f}, {blip(1320, 1320, 0.05f), 0.2f, 0.4f}, {voice(392, 4, 118, 0.05f), 0.3f, 0.7f}, {bell(hz(12), 0.6f, 0.2f), 0, 0.25f}});
+    case Cue::Barracks: return parts(1.0f, 0.36f, {{rattle(401, 0.95f, 4, 380, 0.04f), 0, 0.9f}, {rattle(402, 0.95f, 4, 1700, 0.012f), 0.01f, 0.35f}, {voice(403, 1, 150, 0.35f, 0.24f), 0.5f, 0.6f}});  // four steps and a shout
+    case Cue::Works: return parts(1.05f, 0.38f, {{clank(480, 0.5f, 0.07f), 0, 0.7f}, {clank(505, 0.5f, 0.06f), 0.22f, 0.6f}, {rattle(411, 0.4f, 13, 1900, 0.008f), 0.45f, 0.8f}, {whine(412, 0.5f, 300, 520, 0.4f), 0.42f, 0.3f}});  // hammer and wrench
+    case Cue::Airfield: return parts(1.25f, 0.34f, {{whine(421, 1.2f, 340, 900, 1.2f), 0, 0.7f}, {voice(422, 4, 124, -0.1f), 0.2f, 0.7f}, {squelch(423, 0.1f), 0.72f, 0.4f}});  // the tower speaks
+    case Cue::Scope: return parts(1.2f, 0.32f, {{bell(1175, 1.1f, 0.3f), 0, 0.8f}, {bell(1175, 0.7f, 0.2f), 0.42f, 0.22f}, {whine(431, 0.6f, 190, 190, 0.1f), 0, 0.2f}});
+    case Cue::Hum: { Wave w(frames(0.8f)); for (size_t i = 0; i < w.size(); ++i) { const float t = static_cast<float>(i) / kSr; w[i] = drive((std::sin(kTau * 100 * t) + 0.5f * std::sin(kTau * 200 * t) + 0.35f * std::sin(kTau * 300 * t)) * 1.5f) * std::sin(kTau / 2 * t / 0.8f); } mix(w, clank(880, 0.2f, 0.03f), 0.02f, 0.25f); normalise(w, 0.34f); return w; }
+    case Cue::Lab: return parts(0.95f, 0.3f, {{bell(hz(24), 0.6f, 0.12f), 0, 0.6f}, {bell(hz(28), 0.6f, 0.12f), 0.09f, 0.6f}, {bell(hz(31), 0.7f, 0.18f), 0.18f, 0.6f}, {rattle(441, 0.4f, 8, 3000, 0.005f), 0.3f, 0.3f}});
+    case Cue::Oil: return parts(1.0f, 0.36f, {{clank(210, 0.6f, 0.09f), 0, 0.5f}, {rattle(451, 0.9f, 6, 330, 0.05f), 0.08f, 0.9f}, {squelch(452, 0.4f), 0.35f, 0.35f}});
+    case Cue::Dock: return parts(1.2f, 0.36f, {{clank(140, 1.0f, 0.2f), 0, 0.7f}, {bell(440, 0.9f, 0.3f), 0.28f, 0.5f}, {rattle(461, 0.8f, 3, 420, 0.14f), 0.2f, 0.35f}});
+    // Orders: each has its own melody of speech and its own tones, so that they are told apart without a word.
+    case Cue::Go: { Wave w = onAir(501, 3, 126, -0.12f, 0.34f); mix(w, blip(1320, 1330, 0.05f), 0, 0.16f); return w; }
+    case Cue::Strike: { Wave w = onAir(511, 4, 142, 0.18f, 0.4f); mix(w, blip(740, 720, 0.07f), 0, 0.24f); mix(w, blip(740, 720, 0.07f), 0.1f, 0.24f); return w; }
+    case Cue::Guard: { Wave w = onAir(521, 3, 108, -0.22f, 0.36f); mix(w, clank(300, 0.25f, 0.04f), 0, 0.09f); return w; }
+    case Cue::Rally: { Wave w = onAir(531, 2, 120, -0.05f, 0.34f); mix(w, blip(988, 988, 0.06f), 0, 0.2f); mix(w, blip(1318, 1318, 0.1f), 0.08f, 0.2f); return w; }
+    case Cue::Mission: { Wave w = onAir(541, 6, 114, -0.15f, 0.4f); mix(w, drum(100, 52, 0.12f, 0.4f, 542), 0, 0.3f); return w; }
+    case Cue::Siren: {  // the hand siren of a base: winds up, hangs, runs down
+        Wave w(frames(3.4f));
+        Filter f;
+        float p = 0, q = 0;
+        for (size_t i = 0; i < w.size(); ++i) {
+            const float t = static_cast<float>(i) / kSr, up = t < 1.1f ? 1 - std::exp(-t * 3.4f) : t < 2.0f ? 0.976f : 0.976f * std::exp(-(t - 2) * 0.9f), tone = 190 + 330 * up;
+            p += tone / kSr; p -= std::floor(p);
+            q += tone * 1.2f / kSr; q -= std::floor(q);
+            w[i] = f.lp((p < 0.5f ? 1.0f : -1.0f) + 0.7f * (q < 0.5f ? 1.0f : -1.0f), 1500) * std::min(1.0f, t / 0.1f) * std::min(1.0f, (3.4f - t) / 0.9f);
+        }
+        normalise(w, 0.42f);
+        return w;
+    }
+    case Cue::Contact: return parts(1.3f, 0.36f, {{bell(1480, 0.8f, 0.16f), 0, 0.7f}, {bell(1480, 0.8f, 0.16f), 0.24f, 0.7f}, {bell(1480, 0.9f, 0.22f), 0.48f, 0.7f}, {squelch(551, 0.2f), 0.75f, 0.25f}});
+    case Cue::Chatter: return onAir(561 + gTake * 17, 6 + static_cast<int>(gTake) * 2, 122 + 14 * static_cast<float>(gTake), gTake == 1 ? 0.2f : -0.12f, 0.3f);
+    case Cue::Far: {  // guns beyond the horizon: only the deep part of them arrives
+        Wave w(frames(3.2f));
+        for (int i = 0; i < 3; ++i) mix(w, explosion(571 + static_cast<uint32_t>(i), 2.2f, 1.5f), 0.31f * static_cast<float>(i) * vary(0.3f), 1 - 0.25f * static_cast<float>(i));
+        Filter f;
+        for (float& x : w) x = f.lp(x, 420);
+        lean(w, 120, 0.25f);
+        fadeEnds(w, 0.6f);
+        normalise(w, 0.6f);
+        return w;
+    }
     case Cue::Count: break;
     }
     return {};
 }
 
 Wave loop(Loop l) {
+    gTake = 0;
     const float seconds = l == Loop::Pump ? 6.0f : 8.0f, over = 1.0f;
     Wave w(frames(seconds + over));
     Noise n(200 + static_cast<uint32_t>(l));
@@ -484,6 +637,11 @@ Wave loop(Loop l) {
                 v += (std::exp(-u * 7) - 0.14f) * (0.8f + 0.2f * std::sin(static_cast<float>(3 + k) * turn));
             }
             w[i] = a.lp(v, 420) * 1.1f + b.lp(x * std::max(0.0f, v), 1100) * 0.55f + c.bp(x, 2600, 2) * 0.05f;
+            break;
+        }
+        case Loop::Tracks: {  // links running over the sprocket, the big engine under them
+            const float link = t * 21 - std::floor(t * 21), fire = t * 34 - std::floor(t * 34);
+            w[i] = a.bp(x, 1700 + 250 * std::sin(3 * turn), 2.5f) * std::exp(-link * 9) * 0.5f + b.lp(std::exp(-fire * 6) - 0.16f, 300) * 1.3f + c.bp(x, 620, 1.2f) * std::exp(-link * 5) * 0.4f;
             break;
         }
         case Loop::Plant:

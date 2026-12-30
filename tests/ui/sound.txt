@@ -1,0 +1,65 @@
+# What is selected answers in its own way, orders are confirmed, and the three volumes are kept.
+wait 3
+press start
+wait 3
+at unit rifle
+wait 2
+expect sound:foot == 1
+expect sound:armour == 0
+wait 40
+at unit recon
+wait 2
+expect sound:armour == 1
+at hq 0 0
+wait 2
+expect sound:command == 1
+press build:power
+at hq 6 0
+wait 1
+sim 14
+press build:barracks
+at hq 6 5
+wait 1
+sim 16
+at own power
+wait 2
+expect sound:hum == 1
+at own barracks
+wait 2
+expect sound:barracks == 1
+at hq 1 10 right
+wait 2
+expect sound:rally == 1
+wait 80
+key f
+wait 2
+expect sound:foot == 2
+at hq 0 10 right
+wait 2
+expect sound:go == 1
+# Orders in quick succession get a tick, not a crowd of voices
+at hq 1 10 right
+wait 2
+at hq 2 10 right
+wait 2
+expect sound:go == 1
+expect sound:order >= 2
+wait 80
+key a
+at hq -2 10
+wait 2
+expect sound:strike == 1
+wait 80
+key s
+wait 2
+expect sound:guard == 1
+key esc
+wait 2
+expect paused == 1
+shot OUT/sound1_menu.png
+expect alerts == 0.8
+press alerts
+wait 2
+expect alerts < 0.8
+expect effects == 0.8
+quit

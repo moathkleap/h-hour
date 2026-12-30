@@ -142,7 +142,8 @@ int exportSounds(const std::string& dir) {
         const ::Wave out{static_cast<unsigned>(w.size()) / channels, synth::kRate, 32, channels, w.data()};
         ExportWave(out, (dir + "/" + name + ".wav").c_str());
     };
-    for (int i = 0; i < static_cast<int>(synth::Cue::Count); ++i) write(synth::kCueNames[i], synth::cue(static_cast<synth::Cue>(i)), 1);
+    for (int i = 0; i < static_cast<int>(synth::Cue::Count); ++i)
+        for (int take = 0; take < synth::takes(static_cast<synth::Cue>(i)); ++take) write(synth::kCueNames[i] + (take ? "_" + std::to_string(take + 1) : ""), synth::cue(static_cast<synth::Cue>(i), take), 1);
     for (int i = 0; i < static_cast<int>(synth::Loop::Count); ++i) write(std::string("loop_") + synth::kLoopNames[i], synth::loop(static_cast<synth::Loop>(i)), 1);
     write("music_calm", synth::music(false), 2);
     write("music_battle", synth::music(true), 2);
@@ -261,6 +262,7 @@ int main(int argc, char** argv) {
     Audio audio;
     audio.effects = settings.effects;
     audio.music = settings.music;
+    audio.alerts = settings.alerts;
     if (!tape.empty()) audio.record(tape);
     if (!automatic || !tape.empty()) audio.open();
     renderer.shadows = settings.shadows;
@@ -302,7 +304,7 @@ int main(int argc, char** argv) {
     while (!WindowShouldClose() && !in.quit) {
         if (device::kPhone && !IsWindowFocused()) {  // the player left the app, and Android may end it at any time
             if (playing) game.leave();
-            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted});
+            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts});
             device::sound(false);
             PollInputEvents();  // stops here until the app is back
             if (IsWindowFocused()) device::sound(true);
@@ -365,7 +367,7 @@ int main(int argc, char** argv) {
             const Menu::Choice c = choosing || online ? Menu::Choice::None : menu.draw(ui, in, files.when(), stars, screen.most());
             if (ui.presses != pressed) audio.play(synth::Cue::Click);
             audio.update({}, dt);
-            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted});
+            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts});
             if (c == Menu::Choice::Continue) {
                 playing = game.resume(files.load());
                 menu.trouble = playing ? "" : pick("الملف المحفوظ تالف ولا يمكن فتحه", "The saved file is damaged and cannot be opened");

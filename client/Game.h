@@ -56,6 +56,9 @@ private:
     std::string clientState(const std::string* from);
     void hear(const gc::Event& e);
     Audio::Scene scene() const;
+    void greet();                            // the selection answers, by what it is
+    void confirm(synth::Cue order);          // a voice repeats the order, unless one has just spoken
+    synth::Cue answer(const gc::Command& c) const;
 
     // input
     void moveCamera(float dt);
@@ -249,6 +252,9 @@ private:
     std::map<const gc::Site*, float> alarmed_;  // when an attack near each city was last reported
     float saved_ = 0;                        // battle time of the last automatic save
     float fighting_ = 0;                     // rises with shots the player can see, falls in quiet
+    double greeted_ = -10, spoken_ = -10;    // when the selection last answered, and a voice last confirmed
+    int fatigue_ = 0;                        // answers given one after the other become quieter
+    float chatter_ = 0;                      // battle time of the next voices on the radio
     float lastSale_ = -100;
     float lastStray_ = -100;                 // last warning about aircraft that have nowhere to land
     bool raided_ = false;                    // enemy aircraft have been seen
