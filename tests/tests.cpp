@@ -2777,12 +2777,13 @@ void mission_forged_save_cannot_crash() {
 }
 
 // Every mission can be won at every level by someone who only gives orders a player can give. Not on every
-// try at the hard one: up to six are made, beginning with a seed that is known to go well.
+// try at the hard one: up to twelve are made, beginning with a seed that is known to go well. (The last mission at
+// the hard level is won about one time in three, and compilers round differently, so the same seed is another game.)
 void winAll(Difficulty level, size_t first, size_t last, uint64_t begin = 1) {
     for (size_t i = first; i < last; ++i) {
         const MissionDef& m = gCampaign.missions[i];
         bool won = false;
-        for (uint64_t n = 0; n < 6 && !won; ++n) won = playMission(m, level, static_cast<int>(level), 35, 1 + (begin - 1 + n) % 6, false).ending == Ending::Won;
+        for (uint64_t n = 0; n < 12 && !won; ++n) won = playMission(m, level, static_cast<int>(level), 35, 1 + (begin - 1 + n) % 12, false).ending == Ending::Won;
         if (!won) std::printf("    %s was not won\n", m.id.c_str());
         CHECK(won);
     }

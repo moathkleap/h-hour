@@ -984,7 +984,7 @@ void Renderer::ring(Vec2 at, float radius, Color c, float width, float level) co
 
 void Renderer::arc(Vec2 at, float radius, float from, float to, Color c, float width) const {
     const float turn = to - from <= 0 ? to - from + 2 * kPi : to - from;
-    const int n = std::max(2, static_cast<int>(turn * radius * 1.5f));
+    const int n = std::max(2, static_cast<int>(turn * radius * 3));
     const auto p = [&](int i, float r) {
         const Vec2 q = at + direction(from + turn * static_cast<float>(i) / static_cast<float>(n)) * r;
         rlVertex3f(q.x, ground(q) + 0.06f, q.y);

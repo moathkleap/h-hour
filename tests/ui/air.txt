@@ -111,7 +111,7 @@ expect aloft == 1
 look enemyhq 40
 wait 2
 at enemy any right
-sim 2
+sim 4
 expect helicopter == 1
 expect ammo > 0
 expect ammo < 8

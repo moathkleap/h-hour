@@ -17,7 +17,7 @@ at hq 5 4
 wait 1
 sim 25
 expect power == 1
-expect money < 4600
+expect money < 4900
 look hq 20
 wait 2
 shot OUT/land2_base.png

@@ -13,7 +13,7 @@ namespace {
 template <class T> std::string nameOf(const T& t) { return pick(t.nameAr, t.nameEn); }
 Color fade(Color c, float a) { c.a = static_cast<unsigned char>(static_cast<float>(c.a) * std::clamp(a, 0.0f, 1.0f)); return c; }
 constexpr Color kDistricts[] = {{255, 176, 64, 255}, {255, 104, 92, 255}, {96, 176, 255, 255}};
-constexpr uint8_t kNotMine = 9;
+constexpr uint8_t kNotMine = 9, kTaken = 8;  // instead of a state that was told: another player's; taken, and not yet in order
 std::string percent(float v) { return text::fixed(v * 100, 0) + "%"; }
 }  // namespace
 
@@ -85,7 +85,7 @@ void Game::watchCities() {
         const uint8_t state = s.ready < World::kServices ? 2 : s.ready < 0.8f ? 1 : 0;
         const uint8_t before = cityNews_[i];
         if (s.owner != me_) { cityNews_[i] = kNotMine; continue; }
-        if (before == kNotMine) { cityNews_[i] = state; continue; }  // just taken: the news of its capture says enough
+        if (before >= kTaken) { cityNews_[i] = s.ready < 1 ? kTaken : 0; continue; }  // the news of its capture says enough
         const std::string city = nameOf(map_.sites[i]);
         if (state > before) {
             say(state == 2 ? city + pick(": الخدمات متوقفة والدخل منخفض", ": services have stopped, little income") : city + pick(" تحت الضغط: الجاهزية ", " under pressure: readiness ") + percent(s.ready), state == 2 ? theme::red : theme::amber);

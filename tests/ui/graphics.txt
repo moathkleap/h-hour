@@ -43,7 +43,7 @@ shot OUT/graphics3_menu.png
 press resume
 wait 5
 pilot
-battle
+battle 1200 5
 wait 10
 expect rich == 1
 shot OUT/graphics4_battle.png
