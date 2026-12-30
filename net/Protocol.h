@@ -9,7 +9,7 @@
 namespace net {
 
 constexpr uint32_t kMagic = 0x52484848;  // "HHHR"
-constexpr uint16_t kProtocol = 2, kPort = 7420;
+constexpr uint16_t kProtocol = 3, kPort = 7420;
 // A match has up to five players, each in one of these cities. All other cities are there to be taken.
 constexpr const char* kStartCities[] = {"riyadh", "jeddah", "dammam", "tabuk", "jizan"};
 constexpr size_t kSeats = std::size(kStartCities);
@@ -58,7 +58,8 @@ struct Opening {
 
 inline void io(gc::Archive& a, gc::Command& c) {
     a(c.type); a(c.units); a(c.pos); a(c.target); a(c.what); a(c.cx); a(c.cy);
-    a.require(c.type <= gc::CommandType::Land && c.units.size() <= static_cast<size_t>(gc::World::kUnitCap));
+    a.list(c.stages, [&](gc::Stage& s) { gc::stage(a, s); });
+    a.require(c.type <= gc::CommandType::SetPlan && c.stages.size() <= static_cast<size_t>(gc::World::kStagesMax) && c.units.size() <= static_cast<size_t>(gc::World::kUnitCap));
 }
 
 // A name as it may appear on other people's screens: up to 16 letters, no control characters, no direction marks.

@@ -322,9 +322,10 @@ uint64_t World::hash() const {
     };
     mix(tick_);
     for (const Unit& u : units_)
-        if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
+        if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
     for (const Building& b : buildings_)
         if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.progress); mix(b.oil); }
+    for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); }
     for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); }
     for (const Player& p : players_) { const Money m = p.ledger.balance(); mix(m); mix(p.tech); for (uint32_t t : p.peril) mix(t); }
     for (const MissionState::GoalState& g : mission_.goals) { mix(g.status); mix(g.have); }
@@ -339,6 +340,7 @@ void World::mirror(PlayerId me, std::function<void(const Command&)> outlet) {
     units_.clear();
     buildings_.clear();
     projectiles_.clear();
+    plans_.clear();
     events_.clear();
     nav_ = NavGrid(map_);
     for (Player& p : players_) {
@@ -349,7 +351,17 @@ void World::mirror(PlayerId me, std::function<void(const Command&)> outlet) {
 
 // ------------------------------------------------------------------------------------ commands
 
+// A new order ends the plan of those it reaches.
 Result World::execute(PlayerId p, const Command& c) {
+    const Result r = carryOut(p, c);
+    if (r != Result::Ok || mirror_ != kNeutral || !(c.type <= CommandType::Retreat || c.type == CommandType::Haul || c.type == CommandType::Board || c.type == CommandType::Land)) return r;
+    const auto free = [&](EntityId id) { if (Unit* u = mutableUnit(id); u && u->owner == p && u->plan && (c.type != CommandType::Attack || u->order.target == c.target)) { u->plan = 0; u->duty = Duty::None; } };
+    for (EntityId id : c.units) free(id);
+    if (c.type == CommandType::Board) free(c.target);
+    return r;
+}
+
+Result World::carryOut(PlayerId p, const Command& c) {
     if (p >= players_.size()) return Result::Invalid;
     if (over_ || players_[p].defeated) return Result::GameOver;
     if (mirror_ != kNeutral) {
@@ -488,6 +500,25 @@ Result World::execute(PlayerId p, const Command& c) {
         if (ids.empty()) return Result::NotYours;
         return goodPos ? land(ids, c.pos) : Result::Invalid;
     }
+    case CommandType::SetPlan: return setPlan(p, c, ownUnits());
+    case CommandType::SetRally: {
+        // One point for as many buildings as were chosen.
+        if (c.what != 1 && !goodPos) return Result::Invalid;
+        std::vector<EntityId> ids = c.units;
+        if (c.target) ids.push_back(c.target);
+        Result why = Result::BadTarget;
+        bool any = false;
+        for (EntityId id : ids) {
+            Building* b = mutableBuilding(id);
+            if (!b) continue;
+            if (b->owner != p) { why = Result::NotYours; continue; }
+            if (!gathers(data_[b->type], b->type)) continue;
+            b->hasRally = c.what != 1;
+            if (b->hasRally) b->rally = c.pos;
+            any = true;
+        }
+        return any ? Result::Ok : why;
+    }
     case CommandType::Place: {
         const BuildingType t = static_cast<BuildingType>(c.what);
         const Result r = canPlace(p, t, c.cx, c.cy);
@@ -520,12 +551,6 @@ Result World::execute(PlayerId p, const Command& c) {
                 return Result::Ok;
             }
         return Result::BadTarget;
-    case CommandType::SetRally:
-        if (!goodPos) return Result::Invalid;
-        if (b->type != BuildingType::Barracks && b->type != BuildingType::Factory && !data_[b->type].coast) return Result::BadTarget;
-        b->rally = c.pos;
-        b->hasRally = true;
-        return Result::Ok;
     case CommandType::Sell: {
         if (b->type == BuildingType::Hq) return Result::BadTarget;
         const BuildingDef& d = data_[b->type];
@@ -630,6 +655,7 @@ void World::tick() {
     if (tick_ % kTicksPerSecond == 0) updateEconomy();
     rebuildBuckets();
     updateBuildings();
+    updatePlans();
     for (Unit& u : units_) {
         if (!u.alive) continue;
         if (u.flight == Flight::None) updateUnit(u);
@@ -806,7 +832,8 @@ void World::updateBuildings() {
                     ++p.stats.unitsBuilt;
                     emit({EventType::UnitBuilt, unit(id)->pos, {}, b.owner, static_cast<uint8_t>(t), id});
                     if (ud.cargo) mutableUnit(id)->order.type = OrderType::Haul;
-                    else if (!ud.flies()) orderGroup(b.owner, {id}, b.hasRally ? OrderType::AttackMove : OrderType::Move, b.hasRally ? b.rally : door + (d.coast ? direction(bow) * 3.5f : Vec2{0, 2.5f}), 0);
+                    else if (ud.flies()) { if (b.hasRally) orderGroup(b.owner, {id}, data_.harmsAir(ud.weapon) || ud.hovers() ? OrderType::AttackMove : OrderType::Move, b.rally, 0); }  // guards the place until the fuel calls it back
+                    else orderGroup(b.owner, {id}, b.hasRally ? OrderType::AttackMove : OrderType::Move, b.hasRally ? b.rally : door + (d.coast ? direction(bow) * 3.5f : Vec2{0, 2.5f}), 0);
                 } else {
                     p.ledger.post(tick_, LedgerReason::Refund, ud.cost);
                 }
@@ -1376,7 +1403,8 @@ void World::look(PlayerId owner, Vec2 pos, float sight, float eye) {
 void World::defeat(PlayerId id) {
     players_[id].defeated = true;
     for (Unit& u : units_)
-        if (u.alive && u.owner == id) { u.order = {OrderType::Idle, u.pos, u.pos, 0, 0}; u.target = 0; }
+        if (u.alive && u.owner == id) { u.plan = 0; u.duty = Duty::None; u.order = {OrderType::Idle, u.pos, u.pos, 0, 0}; u.target = 0; }
+    std::erase_if(plans_, [&](const Plan& p) { return p.owner == id; });
     emit({EventType::PlayerDefeated, {}, {}, id});
 }
 

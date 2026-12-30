@@ -99,6 +99,42 @@ swipe 400 120 800 420
 wait 2
 expect selected >= 2
 shot OUT/touch7_box.png
+# A plan with fingers: two stages, changed, begun.
+press cancel
+wait 1
+press home
+wait 2
+press army
+wait 2
+press plan
+wait 2
+expect draft == 0
+at hq -7 7
+wait 1
+press plan:defend
+at hq 5 7
+wait 2
+expect draft == 2
+shot OUT/touch9_plan.png
+press plan:go
+wait 2
+expect plans == 1
+expect stages == 2
+shot OUT/touch10_under_way.png
+# One rally point for all that produces
+press cancel
+wait 1
+press producers
+wait 2
+expect buildings >= 1
+press rally
+wait 1
+at hq 4 9
+wait 2
+expect rally >= 1
+shot OUT/touch11_rally.png
+press cancel
+wait 1
 press menu
 wait 1
 expect paused == 1

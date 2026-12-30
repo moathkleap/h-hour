@@ -23,8 +23,8 @@ public:
     Archive() = default;                                              // writes
     explicit Archive(std::string_view bytes, uint32_t version = kVersion) : version(version), in_(bytes), loading_(true) {}  // reads
 
-    // 2: aircraft, 3: start cities, the opponent remembers lost outposts, 4: ships, 5: missions, 6: oil extractors, 7: attacks from two sides, groups on one road
-    static constexpr uint32_t kVersion = 7, kOldest = 5;
+    // 2: aircraft, 3: start cities, the opponent remembers lost outposts, 4: ships, 5: missions, 6: oil extractors, 7: attacks from two sides, groups on one road, 8: plans
+    static constexpr uint32_t kVersion = 8, kOldest = 5;
     const uint32_t version = kVersion;  // of the file that is read
 
     bool loading() const { return loading_; }
@@ -89,6 +89,8 @@ private:
     std::string_view in_;
     bool loading_ = false, ok_ = true;
 };
+
+void stage(Archive& a, struct Stage& s);  // one stage of a plan, in a file or a message
 
 // The whole battle as bytes. `client` holds whatever the caller wants to keep with it (the camera, say).
 std::string saveBattle(const World& world, const AiPlayer& ai, std::string client);

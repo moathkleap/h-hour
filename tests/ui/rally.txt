@@ -1,0 +1,57 @@
+# One rally point for several buildings: chosen with a key, with Shift, with two clicks, set, moved and taken away.
+wait 3
+press start
+wait 3
+press build:power
+at hq 6 0
+wait 1
+sim 14
+press build:barracks
+at hq 6 5
+wait 1
+sim 16
+press build:factory
+at hq 12 -5
+wait 1
+sim 40
+expect barracks == 1
+expect factory == 1
+# B: everything that produces. One click gives all of it the same rally point.
+key b
+wait 2
+expect buildings == 2
+at hq 1 10 right
+wait 2
+expect rally == 2
+shot OUT/rally1_both.png
+wait 1
+press norally
+wait 2
+expect rally == 0
+press rally
+wait 1
+at hq 1 9
+wait 2
+expect rally == 2
+# Shift and a click adds one building to another
+at own factory
+wait 2
+expect buildings == 1
+keydown shift
+at own barracks
+wait 1
+keyup shift
+wait 1
+expect buildings == 2
+press train:rifle
+press train:recon
+wait 1
+sim 30
+expect recon == 2
+shot OUT/rally2_gathered.png
+wait 30
+# Two clicks take every building of this kind
+at own barracks double
+wait 2
+expect buildings == 1
+quit

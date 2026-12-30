@@ -64,7 +64,7 @@ void Game::touchField() {
         aim(ghost_, map_.inside(ghost_));
         return;
     }
-    const bool armed = attackMove_ || landing_ || rallying_;
+    const bool armed = attackMove_ || landing_ || rallying_ || draft_;
     if (!dragging_ && field_ && !armed && in_.fingers == 1 && ((boxing_ && in_.began) || in_.held)) {
         dragging_ = true;
         dragFrom_ = in_.from;
@@ -90,6 +90,7 @@ void Game::touchField() {
 void Game::tapAt(Vector2 m, bool twice) {
     Vec2 ground;
     const bool onMap = groundAt(m, ground);
+    if (draft_) { if (onMap) addStage(ground, draft_->tool == StageType::Attack ? entityAt(m, false, true) : 0); return; }
     if (attackMove_ || rallying_) {
         if (onMap) orderAt(ground, 0, attackMove_);
         attackMove_ = rallying_ = false;
@@ -294,19 +295,21 @@ void Game::drawTouch() {
     int troops[3] = {};
     for (const Unit& u : world_->units())
         if (u.alive && u.owner == me_ && (data_[u.type].weapon.armed() || data_[u.type].hold)) ++troops[data_[u.type].flies() ? 1 : data_[u.type].floats() ? 2 : 0];
-    if (chip("cancel", placing_ || attackMove_ || landing_ || rallying_ || !selected_.empty() ? pick("إلغاء", "Cancel") : pick("تحديد", "Select"), 0, nullptr, 0, boxing_)) {
-        if (placing_ || attackMove_ || landing_ || rallying_ || boxing_) { placing_.reset(); attackMove_ = landing_ = rallying_ = boxing_ = false; }
+    if (chip("cancel", draft_ || placing_ || attackMove_ || landing_ || rallying_ || !selected_.empty() ? pick("إلغاء", "Cancel") : pick("تحديد", "Select"), 0, nullptr, 0, boxing_)) {
+        if (draft_) draft_.reset();
+        else if (placing_ || attackMove_ || landing_ || rallying_ || boxing_) { placing_.reset(); attackMove_ = landing_ = rallying_ = boxing_ = false; }
         else if (!selected_.empty()) selected_.clear();
         else boxing_ = true;
     }
-    if (troops[0] && chip("army", pick("الجيش", "Army"), 1, &render_.icon(UnitType::Ifv), troops[0])) gather(0);
-    if (troops[1] && chip("wing", pick("الطيران", "Air"), 2, &render_.icon(UnitType::Fighter), troops[1])) gather(1);
-    if (troops[2] && chip("fleet", pick("الأسطول", "Fleet"), 3, &render_.icon(UnitType::Frigate), troops[2])) gather(2);
+    if (troops[0] && chip("army", pick("الجيش", "Army"), 1, &render_.icon(UnitType::Ifv), troops[0])) if (!draft_) gather(0);
+    if (troops[1] && chip("wing", pick("الطيران", "Air"), 2, &render_.icon(UnitType::Fighter), troops[1])) if (!draft_) gather(1);
+    if (troops[2] && chip("fleet", pick("الأسطول", "Fleet"), 3, &render_.icon(UnitType::Frigate), troops[2])) if (!draft_) gather(2);
     if (hq(me_) ? chip("home", pick("المقر", "Base"), 4, &render_.icon(BuildingType::Hq)) : chip("home", pick("قواتي", "Troops"), 4)) goTo(home());
+    if (std::any_of(world_->buildings().begin(), world_->buildings().end(), [&](const Building& b) { return b.alive && b.owner == me_ && b.done() && World::gathers(data_[b.type], b.type); }) && chip("producers", pick("المصانع", "Makers"), 6) && !draft_) pickProducers();
     if (lastAlarm_ > 0 && chip("event", pick("آخر حدث", "Last event"), 5)) goTo(alarm_);
 
-    const Rectangle box = panelBox();
-    const std::string mode = attackMove_ ? pick("هجوم متقدم: المس الوجهة", "Attack-move: touch the destination") : landing_ ? pick("إنزال: المس المكان على الساحل", "Landing: touch a place on the shore")
+    const Rectangle box = draft_ ? planBox() : panelBox();
+    const std::string mode = draft_ ? "" : attackMove_ ? pick("هجوم متقدم: المس الوجهة", "Attack-move: touch the destination") : landing_ ? pick("إنزال: المس المكان على الساحل", "Landing: touch a place on the shore")
         : rallying_ ? pick("المس المكان الذي تتجمع فيه الوحدات الجديدة", "Touch the place where new units gather") : boxing_ ? pick("ارسم مربعًا حول القوات، أو المسها واحدة واحدة", "Draw a box around the troops, or touch them one by one") : "";
     const auto note = [&](const std::string& words, float size, Color c) {
         const float wide = ui_.width(words, size, true) + 24;
@@ -314,7 +317,7 @@ void Game::drawTouch() {
         ui_.label(words, box.x + box.width / 2, box.y - 34 + (27 - size) / 2 - 2, size, c, Ui::Centre, true);
     };
     if (!mode.empty()) note(mode, 18, attackMove_ ? theme::red : theme::blue);
-    else if (!placing_ && !selected_.empty()) {
+    else if (!placing_ && !draft_ && !selected_.empty()) {
         const size_t now = selected_.size() * 65536 + *selected_.begin();
         if (now != hinted_) { hinted_ = now; hintSince_ = time_; }
         if (const std::string hint = touchHint(); !hint.empty() && time_ - hintSince_ < 5) note(hint, 17, theme::text);

@@ -59,6 +59,7 @@ void Game::enter(bool restored) {
     messages_.clear();
     pulses_.clear();
     placing_.reset();
+    draft_.reset();
     inspected_ = hovered_ = 0;
     attackMove_ = landing_ = rallying_ = boxing_ = dragging_ = panning_ = paused_ = reveal_ = sellArmed_ = country_ = soldOil_ = false;
     speed_ = 1;
@@ -196,6 +197,8 @@ void Game::hear(const Event& e) {
     case EventType::GoalSet: case EventType::Message: audio_.play(Cue::Radio, 0.8f); break;
     case EventType::GoalFailed: audio_.play(Cue::CityLost, 0.8f); break;
     case EventType::Reinforced: audio_.play(Cue::Ready); break;
+    case EventType::StageDone: if (mine) audio_.play(Cue::Order, 0.8f); break;
+    case EventType::PlanDone: if (mine) audio_.play(Cue::Goal, 0.8f); break;
     case EventType::GameOver: audio_.play(world_->won(me_) ? Cue::Victory : Cue::Defeat); break;
     default: break;
     }
@@ -252,6 +255,18 @@ const Building* Game::selectedBuilding() const {
     return b && b->owner == me_ ? b : nullptr;
 }
 
+std::vector<const Building*> Game::selectedBuildings() const {
+    std::vector<const Building*> v;
+    for (EntityId id : selected_) if (const Building* b = world_->building(id); b && b->owner == me_) v.push_back(b);
+    return v;
+}
+void Game::pickProducers() {
+    selected_.clear();
+    inspected_ = 0;
+    for (const Building& b : world_->buildings()) if (b.alive && b.owner == me_ && b.done() && World::gathers(data_[b.type], b.type)) selected_.insert(b.id);
+    if (!selected_.empty()) audio_.play(synth::Cue::Select, 0.8f);
+}
+
 std::vector<EntityId> Game::tankers() const {
     std::vector<EntityId> v = selectedUnits();
     std::erase_if(v, [&](EntityId id) { return !data_[world_->unit(id)->type].cargo; });
@@ -276,6 +291,11 @@ std::vector<EntityId> Game::ships(bool loaded) const {
     return v;
 }
 std::string Game::activity(const Unit& u) const {
+    if (const Plan* p = u.owner == me_ ? world_->plan(u.plan) : nullptr) {
+        const std::string words[] = {"", pick("تتحرك", "moving"), pick("تنتظر بقية المجموعة", "waiting for the others"), pick("تشتبك", "fighting"), pick("في موقعها", "in place")};
+        const std::string what = u.flight == Flight::Parked ? (world_->ready(u) ? pick("جاهزة في القاعدة", "ready at the base") : pick("تتزود بالوقود والذخيرة", "refuelling and rearming")) : u.order.type == OrderType::Retreat ? pick("تعود إلى القاعدة", "returning to base") : words[static_cast<size_t>(u.duty)];
+        return planLine(*p) + "  ·  " + what;
+    }
     const size_t o = static_cast<size_t>(u.order.type);
     if (u.order.type == OrderType::Haul) {
         const Building* stop = world_->building(u.stop);
@@ -396,6 +416,9 @@ void Game::tick() {
             lastAlarm_ = world_->seconds();
             break;
         case EventType::BuildingDone: if (mine) say(pick("اكتمل البناء: ", "Construction complete: ") + nameOf(data_.buildings[e.what]), theme::green); break;
+        case EventType::StageDone: if (mine) { const Plan* p = world_->plan(static_cast<uint16_t>(e.id)); if (p && e.what + 1u < p->stages.size()) say(pick("الخطة: اكتملت المرحلة ", "Plan: stage ") + std::to_string(e.what + 1) + pick(" من ", " of ") + std::to_string(p->stages.size()) + pick("", " is done"), theme::green); } break;
+        case EventType::StageLost: if (mine) say(pick("الخطة: تعذر الوصول إلى الهدف، والمجموعة تتابع المرحلة التالية", "Plan: the target got away, the group goes on to the next stage"), theme::amber); break;
+        case EventType::PlanDone: if (mine) say(pick("اكتملت الخطة", "The plan is complete"), theme::gold); break;
         case EventType::ResearchDone: if (mine) say(pick("اكتمل البحث: الدبابات والمدفعية وطائرات القصف والمدمرات والغواصات متاحة", "Research complete: tanks, artillery, strike aircraft, destroyers and submarines are available"), theme::blue); break;
         case EventType::UnitDied:
             if (data_.units[e.what].floats()) {
@@ -491,6 +514,7 @@ void Game::build(BuildingType t) {
     if (d.hasRequirement && !world_->has(me_, d.requirement)) { say(pick("يتطلب أولًا: ", "First you need: ") + nameOf(data_[d.requirement]), theme::red); return; }
     if (world_->player(me_).ledger.balance() < d.cost) { fail(Result::NoFunds); return; }
     placing_ = t;
+    draft_.reset();
     attackMove_ = false;
     if (in_.touch) suggest();
 }
@@ -550,7 +574,8 @@ void Game::research() {
 
 Rectangle Game::panelBox() const {
     const float left = in_.touch ? kColumn : 0;
-    return {(left + ui_.w() - side()) / 2 - 330, ui_.h() - 128, 660, 120};
+    const float high = in_.touch ? 120 : 142;
+    return {(left + ui_.w() - side()) / 2 - 330, ui_.h() - high - 8, 660, high};
 }
 
 bool Game::overInterface() const {
@@ -559,6 +584,7 @@ bool Game::overInterface() const {
     const float w = ui_.w();
     if (glide_ || (mission() && ui_.over(goalsBox_)) || (line_ && ui_.over(playersBox_))) return true;
     if (ui_.over({w - side(), 0, side(), ui_.h()}) || ui_.over({0, 0, w - side(), kTop})) return true;
+    if (draft_) return ui_.over(planBox());
     const bool info = !selected_.empty() || world_->unit(inspected_) || world_->building(inspected_);
     return info && !(in_.touch && placing_) && ui_.over(panelBox());
 }
@@ -630,13 +656,19 @@ void Game::selectAt(Vector2 m, bool add, bool twice) {
         return;
     }
     audio_.play(synth::Cue::Select, 0.8f);
-    if (!add || b || selectedBuilding()) selected_.clear();
+    if (twice && b) {  // likewise every building of this kind
+        const Rectangle view{0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())};
+        for (const Building& o : world_->buildings())
+            if (o.alive && o.owner == me_ && o.type == b->type && CheckCollisionPointRec(screen(o.pos), view)) selected_.insert(o.id);
+        return;
+    }
+    if (!add || (b != nullptr) != !selectedBuildings().empty()) selected_.clear();  // units and buildings are never mixed
     if (add && selected_.count(id)) selected_.erase(id);
     else selected_.insert(id);
 }
 
 void Game::selectBox(Rectangle r, bool add) {
-    if (!add || selectedBuilding()) selected_.clear();
+    if (!add || !selectedBuildings().empty()) selected_.clear();
     inspected_ = 0;
     for (const Unit& u : world_->units())
         if (u.alive && u.owner == me_ && CheckCollisionPointRec(screen(u, 0.15f), r)) selected_.insert(u.id);
@@ -645,14 +677,11 @@ void Game::selectBox(Rectangle r, bool add) {
 
 void Game::orderAt(Vec2 at, EntityId enemy, bool attackMove) {
     if (selectedUnits().empty()) {
-        const Building* b = selectedBuilding();
-        if (!b || (b->type != BuildingType::Barracks && b->type != BuildingType::Factory && b->type != BuildingType::Shipyard)) return;
         Command c;
         c.type = CommandType::SetRally;
-        c.target = b->id;
+        for (const Building* b : selectedBuildings()) if (World::gathers(data_[b->type], b->type)) c.units.push_back(b->id);
         c.pos = at;
-        send(c);
-        pulses_.push_back({at, theme::blue, 0});
+        if (!c.units.empty()) carryOut(c, at, theme::blue);
         return;
     }
     Command c = to(enemy ? CommandType::Attack : attackMove ? CommandType::AttackMove : CommandType::Move);
@@ -782,9 +811,21 @@ void Game::battlefieldInput() {
         return;
     }
 
+    if (draft_) {  // every click is a stage
+        if (!onMap) return;
+        if (in_.pressed(Input::Left)) addStage(ground, draft_->tool == StageType::Attack ? entityAt(in_.mouse, false, true) : 0);
+        else if (in_.pressed(Input::Right)) { if (draft_->stages.size() > draft_->from) draft_->stages.pop_back(); else draft_.reset(); }
+        return;
+    }
     if (in_.pressed(Input::Left) && !ui) {
+        if (rallying_) {
+            if (onMap) orderAt(ground, 0, false);
+            rallying_ = false;
+            return;
+        }
         if (attackMove_) {
-            if (onMap) orderAt(ground, 0, true);
+            if (onMap && in_.shift()) quickStage(ground, 0, true);
+            else if (onMap) orderAt(ground, 0, true);
             attackMove_ = false;
             return;
         }
@@ -810,7 +851,8 @@ void Game::battlefieldInput() {
         } else selectBox(r, in_.shift());
     }
     if (in_.pressed(Input::Right) && !ui) {
-        if (attackMove_ || landing_) { attackMove_ = landing_ = false; return; }
+        if (attackMove_ || landing_ || rallying_) { attackMove_ = landing_ = rallying_ = false; return; }
+        if (in_.shift() && !planners().empty()) { if (onMap) quickStage(ground, entityAt(in_.mouse, false, true), false); return; }
         act(in_.mouse);
     }
 }
@@ -843,6 +885,15 @@ void Game::goTo(Vec2 p) {
 }
 
 void Game::hotkeys() {
+    if (draft_) {
+        if (in_.keyPressed(KEY_ESCAPE)) { draft_.reset(); return; }
+        if (in_.keyPressed(KEY_ENTER) && !draft_->stages.empty()) { sendPlan(); return; }
+        if (in_.keyPressed(KEY_BACKSPACE) && draft_->stages.size() > draft_->from) draft_->stages.pop_back();
+        if (in_.keyPressed(KEY_TAB)) toggleCountry();
+        if (in_.keyPressed(KEY_H)) goTo(home());
+        if (in_.keyPressed(KEY_SPACE) && lastAlarm_ > 0) goTo(alarm_);
+        return;
+    }
     if (in_.keyPressed(KEY_ESCAPE)) {
         if (placing_ || attackMove_ || landing_ || rallying_ || boxing_) { placing_.reset(); attackMove_ = landing_ = rallying_ = boxing_ = false; }
         else paused_ = true;
@@ -855,6 +906,8 @@ void Game::hotkeys() {
     if (in_.keyPressed(KEY_S) && army) send(to(CommandType::Stop));
     if (in_.keyPressed(KEY_R) && army) send(to(CommandType::Retreat));
     if (in_.keyPressed(KEY_U) && !ships(true).empty()) landing_ = true;
+    if (in_.keyPressed(KEY_P)) openPlan();
+    if (in_.keyPressed(KEY_B)) pickProducers();
     if (in_.keyPressed(KEY_F)) gather(0);
     if (in_.keyPressed(KEY_G)) gather(1);
     if (in_.keyPressed(KEY_N)) gather(2);
@@ -923,13 +976,15 @@ Game::Exit Game::frame(float dt, float realDt) {
     for (std::string* s : {&infoTitle_, &infoMore_, &infoFlight_}) s->clear();
     if (mission()) drawTheatre();
     drawOverlay(alpha_);
+    if (!world_->over()) drawPlans();
     if (mission() && !world_->over()) drawGoalMarks(false);
     touchBoxes_.clear();
     if (in_.touch) { drawSmallBar(); drawSmallSide(); drawTouch(); }
     else { drawTopBar(); drawSidebar(); }
     if (mission() && !paused_ && !world_->over()) drawObjectives();
     if (line_ && !world_->over()) drawPlayers();
-    if (!in_.touch || !placing_) drawSelection();
+    if (draft_ && !paused_ && !world_->over()) drawPlanner();
+    else if (!in_.touch || !placing_) drawSelection();
     drawMessages(dt);
     for (Pulse& p : pulses_) p.age += dt;
     std::erase_if(pulses_, [](const Pulse& p) { return p.age > 0.7f; });
@@ -1070,6 +1125,7 @@ void Game::drawOverlay(float alpha) {
             DrawRectangleRec({p.x - w / 2 - 1, p.y - 1, w + 2, h + 2}, {0, 0, 0, 190});
             DrawRectangleRec({p.x - w / 2, p.y, w * part, h}, health(part));
             badge(p.x - w / 2, p.y, h, u.owner);
+            if (u.owner == me_ && selected_.count(u.id)) { DrawCircleV({p.x, p.y - 7 * s}, 4.6f * s, {0, 0, 0, 210}); DrawCircleV({p.x, p.y - 7 * s}, 3.2f * s, toneFor(doing(u))); }  // moves, fights, waits
             if (u.owner == me_ && !u.supplied) ui_.labelPx("!", p.x + w / 2 + 7 * s, p.y + 2 * s, 15, theme::amber, true);
         }
         for (const Building& b : world_->buildings()) {
@@ -1261,6 +1317,8 @@ void Game::drawMinimap(Rectangle r) {
         lookAt(here);
         if (country_ && in_.pressed(Input::Left)) { country_ = false; want_ = tactical_.distance; }
     }
+    if (draft_) { if (in_.pressed(Input::Right) && map_.inside(here)) addStage(here, 0); return; }
+    if (in_.pressed(Input::Right) && map_.inside(here) && in_.shift() && !planners().empty()) { quickStage(here, 0, attackMove_); attackMove_ = false; return; }
     if (in_.pressed(Input::Right) && map_.inside(here)) { orderAt(here, 0, attackMove_); attackMove_ = false; }
 }
 
@@ -1422,10 +1480,10 @@ void Game::drawSidebar() {
         {pick("زر يسار أو سحب", "Left click, drag"), pick("تحديد", "Select")}, {pick("زر يمين", "Right click"), pick("تحرك أو هجوم", "Move or attack")},
         base ? std::pair{pick("آلة السحب ثم يمين على بئر", "Extractor, right click a well"), pick("سحب النفط", "Draw oil")} : std::pair{pick("المسافة", "Space"), pick("مكان آخر حدث", "The last thing that happened")},
         {"A   S   R", pick("هجوم متقدم، توقف، انسحاب", "Attack-move, stop, retreat")}, {pick("العجلة، الأسهم", "Wheel, arrows"), pick("تقريب وتحريك", "Zoom and pan")},
-        {"Q   E", pick("تدوير الكاميرا", "Turn the camera")}, {"Tab   H", pick("خريطة الدولة، المقر", "Country view, headquarters")}, {"F   G   N   Ctrl+1", pick("الجيش، الطيران، الأسطول، مجموعة", "Army, aircraft, fleet, group")}};
+        {"Q   E", pick("تدوير الكاميرا", "Turn the camera")}, {"Tab   H", pick("خريطة الدولة، المقر", "Country view, headquarters")}, {"F   G   N   Ctrl+1", pick("الجيش، الطيران، الأسطول، مجموعة", "Army, aircraft, fleet, group")}, {"P   B", pick("خطة بمراحل، مباني الإنتاج", "Plan in stages, all that produces")}};
     for (size_t k = 0; k < std::size(help); ++k) {
-        ui_.label(help[k].first, x0 + 18, y + 10 + 25 * static_cast<float>(k), 14, theme::blue);
-        ui_.label(help[k].second, x0 + side() - 18, y + 10 + 25 * static_cast<float>(k), 14, theme::dim, Ui::End);
+        ui_.label(help[k].first, x0 + 18, y + 8 + 22.5f * static_cast<float>(k), 14, theme::blue);
+        ui_.label(help[k].second, x0 + side() - 18, y + 8 + 22.5f * static_cast<float>(k), 14, theme::dim, Ui::End);
     }
 }
 
@@ -1436,7 +1494,8 @@ void Game::drawSelection() {
     const Building* spyBuilding = world_->building(inspected_);
     if (spyUnit && !reveal_ && !world_->sees(me_, *spyUnit)) spyUnit = nullptr;
     if (spyBuilding && !reveal_ && !world_->sees(me_, *spyBuilding)) spyBuilding = nullptr;
-    if (army.empty() && !own && !spyUnit && !spyBuilding) { inspected_ = 0; return; }
+    const std::vector<const Building*> several = selectedBuildings();
+    if (army.empty() && several.empty() && !spyUnit && !spyBuilding) { inspected_ = 0; return; }
 
     const Rectangle r = panelBox();
     ui_.panel(r);
@@ -1500,20 +1559,49 @@ void Game::drawSelection() {
                 cx += step;
             }
             ui_.bar({x, y + 70, 416, 8}, hp / max, health(hp / max));
-            ui_.label(std::to_string(army.size()) + pick(" وحدة محددة", " units selected"), x, y + 80, 14, theme::dim);
+            ui_.label(std::to_string(army.size()) + pick(" وحدة محددة", " units selected") + "  ·  " + groupLine(), x, y + 80, 14, theme::dim);
+            if (const Plan* p = sharedPlan(); p && !in_.touch) ui_.label(planLine(*p), x, y + 103, 15, theme::gold, Ui::Start, true);
         }
         if (tankers().size() == army.size()) {
             // Only while one of them does something else: at work there is nothing to resume.
             if ((!mission() || mission()->sides[0].base()) && std::any_of(army.begin(), army.end(), [&](EntityId id) { return world_->unit(id)->order.type != OrderType::Haul; })) if (ui_.button("haul", machines().size() == army.size() ? pick("استئناف سحب النفط", "Resume drawing oil") : pick("استئناف نقل النفط", "Resume hauling"), {end - 186, y, 186, tall}, 16)) send(to(CommandType::Haul));
         } else if (army.size() == ships(true).size()) {
-            if (ui_.button("unload", key(pick("إنزال القوات", "Land the troops"), "U"), {end - 186, y, 186, tall}, 16, landing_)) landing_ = true;
-        } else if (ui_.button("attackmove", key(pick("هجوم متقدم", "Attack-move"), "A"), {end - 186, y, 186, tall}, 16, attackMove_)) attackMove_ = true;
+            if (ui_.button("unload", in_.touch ? pick("إنزال", "Land") : pick("إنزال القوات", "Land the troops") + "  U", {end - 186, y, in_.touch ? 90.0f : 186.0f, tall}, 16, landing_)) landing_ = true;
+        } else if (ui_.button("attackmove", in_.touch ? pick("هجوم", "Attack") : pick("هجوم متقدم", "Attack-move") + "  A", {end - 186, y, in_.touch ? 90.0f : 186.0f, tall}, 16, attackMove_)) attackMove_ = true;
+        const Plan* plan = sharedPlan();
+        if (tankers().size() != army.size() && ui_.button("plan", in_.touch ? pick("خطة", "Plan") : (plan ? pick("تعديل الخطة", "Change the plan") : pick("خطة بمراحل", "Plan in stages")) + "  P", in_.touch ? Rectangle{end - 92, y, 92, tall} : Rectangle{end - 186, y + 70, 186, tall}, 16, plan != nullptr)) openPlan();
         if (ui_.button("stop", key(pick("توقف", "Stop"), "S"), {end - 186, low, 90, tall}, 16)) send(to(CommandType::Stop));
         const bool wing = aircraft().size() == army.size(), fleet = ships().size() == army.size();
         const Unit* boat = army.size() == 1 && data_[world_->unit(army[0])->type].hold ? world_->unit(army[0]) : nullptr;
         const bool refuge = !mission() || mission()->sides[0].base() || (!fleet && !wing && world_->has(me_, BuildingType::Repair));  // somewhere to go back to
         if (refuge && ui_.button("retreat", key(wing ? pick("هبوط", "Land") : fleet ? pick("إلى الميناء", "To port") : pick("انسحاب", "Retreat"), "R"), {end - 92, low, 92, tall}, 16)) send(to(CommandType::Retreat));
-        if (!in_.touch) ui_.label(tankers().size() == army.size() ? (mission() && !mission()->sides[0].base() ? pick("زر يمين: تحرك إلى هناك", "Right click: drive there") : machines().size() == army.size() ? pick("زر يمين على بئر: اسحب منها", "Right click a well: draw oil there") : pick("زر يمين على مضخة: اعمل هناك", "Right click a pump: work there")) : wing ? pick("زر يمين على القاعدة: هبوط", "Right click the base: land") : boat ? (boat->riders.empty() ? pick("حدد قوات ثم زر يمين على السفينة", "Select troops, right click the ship") : pick("زر يمين على اليابسة: إنزال", "Right click on land: put ashore")) : pick("زر يمين على العدو: هجوم مركز", "Right click an enemy: focus fire"), end, y + 75, 13, theme::dim, Ui::End);
+        if (!in_.touch) ui_.label(tankers().size() == army.size() ? (mission() && !mission()->sides[0].base() ? pick("زر يمين: تحرك إلى هناك", "Right click: drive there") : machines().size() == army.size() ? pick("زر يمين على بئر: اسحب منها", "Right click a well: draw oil there") : pick("زر يمين على مضخة: اعمل هناك", "Right click a pump: work there")) : wing ? pick("زر يمين على القاعدة: هبوط", "Right click the base: land") : boat ? (boat->riders.empty() ? pick("حدد قوات ثم زر يمين على السفينة", "Select troops, right click the ship") : pick("زر يمين على اليابسة: إنزال", "Right click on land: put ashore")) : pick("زر يمين على العدو: هجوم مركز  ·  مع Shift: مرحلة تالية", "Right click an enemy: focus fire  ·  with Shift: one more stage"), end, y + 107, 13, theme::dim, Ui::End);
+        return;
+    }
+    if (several.size() > 1) {  // buildings: together they get one rally point
+        std::array<int, kBuildingTypes> n{};
+        int can = 0, have = 0;
+        for (const Building* b : several) { ++n[static_cast<size_t>(b->type)]; can += World::gathers(data_[b->type], b->type); have += b->hasRally; }
+        const float kinds = static_cast<float>(std::count_if(n.begin(), n.end(), [](int k) { return k > 0; })), step = std::min(70.0f, 436 / kinds), wide = step - 4;
+        float cx = x;
+        for (int t = 0; t < kBuildingTypes; ++t) {
+            if (!n[static_cast<size_t>(t)]) continue;
+            const Rectangle c{cx, y + 2, wide, 58};
+            const bool hover = ui_.hot("pick:" + data_.buildings[static_cast<size_t>(t)].id, c);
+            ui_.box(c, {30, 37, 45, 255}, hover ? theme::gold : Color{80, 90, 102, 255});
+            ui_.image(render_.icon(static_cast<BuildingType>(t)), {cx, y + (66 - wide) * 0.3f, wide, wide * 0.75f});
+            ui_.label("×" + std::to_string(n[static_cast<size_t>(t)]), cx + wide - 5, y + 38, 15, WHITE, Ui::End, true);
+            if (hover && in_.pressed(Input::Left) && !paused_) std::erase_if(selected_, [&](EntityId e) { const Building* b = world_->building(e); return !b || static_cast<int>(b->type) != t; });
+            cx += step;
+        }
+        ui_.label(std::to_string(several.size()) + pick(" مبانٍ محددة  ·  لها نقطة تجمع: ", " buildings selected  ·  with a rally point: ") + std::to_string(have), x, y + 68, 14, theme::text);
+        if (can) ui_.label(in_.touch ? pick("نقطة واحدة تتجمع عندها وحداتها كلها", "One point where all their units gather") : pick("زر يمين على الأرض: نقطة تجمع واحدة لها كلها", "Right click the ground: one rally point for all of them"), x, y + 88, 13, theme::dim);
+        if (can && ui_.button("rally", pick("نقطة التجمع", "Rally point"), {end - 186, y, 186, tall}, 16, rallying_)) rallying_ = !rallying_;
+        if (have && ui_.button("norally", pick("إلغاء نقطة التجمع", "No rally point"), {end - 186, low, 186, tall}, 15)) {
+            Command c; c.type = CommandType::SetRally; c.what = 1;
+            for (const Building* b : several) if (b->hasRally) c.units.push_back(b->id);
+            send(c);
+        }
         return;
     }
     if (own) {
@@ -1558,7 +1646,7 @@ void Game::drawSelection() {
             ui_.label(pick("من ", "of ") + std::to_string(d.pads), bx + 6, y + 68, 14, theme::dim);
             if (chosen) { selected_ = {chosen}; audio_.play(synth::Cue::Select, 0.8f); }
         } else if (own->type == BuildingType::Barracks || own->type == BuildingType::Factory || own->type == BuildingType::Shipyard || !own->queue.empty()) {
-            if (own->queue.empty()) ui_.label(in_.touch ? pick("جاهز للإنتاج", "Ready") : d.coast ? pick("جاهز. زر يمين على البحر يحدد نقطة التجمع", "Ready. Right click the sea to set a rally point") : pick("جاهز. زر يمين على الأرض يحدد نقطة التجمع", "Ready. Right click the ground to set a rally point"), x + 128, y + 48, 14, theme::dim);
+            if (own->queue.empty()) ui_.label(in_.touch ? pick("جاهز للإنتاج", "Ready") : d.coast ? pick("جاهز. نقطة التجمع على البحر", "Ready. Its rally point lies at sea") : pick("جاهز للإنتاج", "Ready"), x + 128, y + 48, 14, theme::dim);
             for (size_t q = 0; q < own->queue.size(); ++q) {
                 const Rectangle c{x + 128 + 56 * static_cast<float>(q), y + 46, 52, 46};
                 ui_.box(c, {30, 37, 45, 255}, q ? Color{80, 90, 102, 255} : theme::blue);
@@ -1566,7 +1654,12 @@ void Game::drawSelection() {
                 if (!q) ui_.bar({c.x + 3, c.y + 38, 46, 5}, own->queue[q].progress, theme::blue);
             }
         } else ui_.label(d.weapon.armed() ? figures(d.weapon, 0) : text::about(own->type), x + 128, y + 48, 14, theme::text);
-        const bool hurt = own->done() && own->hp < d.hp, rally = in_.touch && own->done() && (own->type == BuildingType::Barracks || own->type == BuildingType::Factory || own->type == BuildingType::Shipyard);
+        const bool hurt = own->done() && own->hp < d.hp, gathers = own->done() && World::gathers(d, own->type), rally = in_.touch && gathers;
+        if (gathers && !in_.touch) {
+            if (ui_.button("producers", own->hasRally ? pick("المصانع", "All") + "  B" : pick("كل مباني الإنتاج", "All that produce") + "  B", {end - 186, y + 70, own->hasRally ? 90.0f : 186.0f, tall}, 15)) { pickProducers(); return; }
+            if (own->hasRally && ui_.button("norally", pick("إلغاء التجمع", "No rally"), {end - 92, y + 70, 92, tall}, 14)) { Command c; c.type = CommandType::SetRally; c.target = own->id; c.what = 1; send(c); }
+            ui_.label(pick("زر يمين على الأرض: نقطة التجمع  ·  Shift ونقرة: مبنى آخر معه", "Right click the ground: rally point  ·  Shift and click: one more building"), end, y + 107, 13, theme::dim, Ui::End);
+        }
         if (rally && ui_.button("rally", hurt ? pick("التجمع", "Rally") : pick("نقطة التجمع", "Rally point"), {end - (hurt ? 92 : 186), y, hurt ? 92.0f : 186.0f, tall}, 16, rallying_)) rallying_ = !rallying_;
         if (hurt && ui_.button("repair", own->repairing ? (rally ? pick("إيقاف", "Stop") : pick("إيقاف الإصلاح", "Stop repairs")) : pick("إصلاح", "Repair"), {end - 186, y, rally ? 90.0f : 186.0f, tall}, 16, own->repairing)) {
             Command c; c.type = CommandType::Repair; c.target = own->id; send(c);
@@ -1720,6 +1813,11 @@ double Game::metric(const std::string& n) const {
     if (n == "queue") { size_t c = 0; for (const Building& b : world_->buildings()) if (b.alive && b.owner == me_) c += b.queue.size(); return static_cast<double>(c); }
     if (n == "moving") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.order.type != OrderType::Idle; return c; }
     if (n == "rally") { int c = 0; for (const Building& b : world_->buildings()) c += b.alive && b.owner == me_ && b.hasRally; return c; }
+    if (n == "buildings") return static_cast<double>(selectedBuildings().size());  // selected ones
+    if (n == "draft") return draft_ ? static_cast<double>(draft_->stages.size()) : -1;
+    if (n == "plans") return static_cast<double>(world_->plans().size());
+    if (n == "planned") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.plan; return c; }
+    if (n == "stage" || n == "stages") { for (const Plan& p : world_->plans()) if (p.owner == me_) return n == "stage" ? p.now + 1 : static_cast<double>(p.stages.size()); return 0; }  // of the first plan
     if (n == "paused") return paused_;
     if (n == "attacking") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.order.type == OrderType::AttackMove; return c; }
     if (n == "placing") return placing_.has_value();

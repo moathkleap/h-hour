@@ -533,6 +533,324 @@ void vision_hides_distant_enemies_and_remembers_ground() {
     CHECK(w.vision(0, at("abha")) == 1);
 }
 
+// ---------------------------------------------------------------------------------------- plans
+
+Stage stageTo(StageType t, Vec2 pos, bool clear = false, int hold = 0, EntityId target = 0) { Stage s; s.type = t; s.pos = pos; s.clear = clear; s.hold = static_cast<uint8_t>(hold); s.target = target; return s; }
+Command planOf(std::vector<EntityId> ids, std::vector<Stage> stages, bool home = false) { Command c; c.type = CommandType::SetPlan; c.units = std::move(ids); c.stages = std::move(stages); c.what = home; return c; }
+std::vector<EntityId> squad(World& w, PlayerId p, Vec2 pos, std::initializer_list<std::pair<UnitType, int>> kinds) {
+    std::vector<EntityId> ids;
+    for (const auto& [t, n] : kinds) for (int i = 0; i < n; ++i) { const int k = static_cast<int>(ids.size()); ids.push_back(w.spawnUnit(p, t, pos + Vec2{static_cast<float>(k % 6) - 2.5f, static_cast<float>(k / 6)})); }
+    return ids;
+}
+Vec2 centreOf(const World& w, const std::vector<EntityId>& ids) { Vec2 c{}; float n = 0; for (EntityId id : ids) if (const Unit* u = w.unit(id)) { c = c + u->pos; ++n; } return c * (1 / std::max(1.0f, n)); }
+int planNow(const World& w, EntityId id) { const Unit* u = w.unit(id); const Plan* p = u ? w.plan(u->plan) : nullptr; return p ? p->now : -1; }
+// Runs until the plan of this unit has come to a stage, and says how many seconds that took; -1 if it never did.
+float runTo(World& w, EntityId id, int stage, float most) {
+    for (float t = 0; t < most; t += kDt) { if (planNow(w, id) == stage) return t; w.tick(); }
+    return -1;
+}
+
+void rally_point_is_shared_by_many_buildings_and_aircraft_fly_there() {
+    Setup s = duel();
+    s.startingFunds = 50000 * kCredit;
+    World w(gData, gMap, s);
+    const EntityId barracks = give(w, 0, BuildingType::Barracks), factory = give(w, 0, BuildingType::Factory), base = give(w, 0, BuildingType::AirBase), power = give(w, 0, BuildingType::Power);
+    give(w, 0, BuildingType::Power);
+    sendStartingUnitsAway(w, 0);
+    const Vec2 meet = find(w, 0, BuildingType::Hq)->pos + Vec2{-14, 10};
+    Command c = on(CommandType::SetRally, 0);
+    c.units = {barracks, factory, base, power};
+    c.pos = meet;
+    CHECK(w.execute(0, c) == Result::Ok);
+    for (EntityId id : {barracks, factory, base}) CHECK(w.building(id)->hasRally && distance(w.building(id)->rally, meet) < 0.01f);
+    CHECK(!w.building(power)->hasRally);
+    CHECK(w.execute(1, c) == Result::NotYours);
+    c.units = {power};
+    CHECK(w.execute(0, c) == Result::BadTarget);
+    CHECK(w.execute(0, on(CommandType::Produce, barracks, static_cast<uint8_t>(UnitType::Rifle))) == Result::Ok);
+    CHECK(w.execute(0, on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Recon))) == Result::Ok);
+    CHECK(w.execute(0, on(CommandType::Produce, base, static_cast<uint8_t>(UnitType::Helicopter))) == Result::Ok);
+    std::map<UnitType, EntityId> made;
+    bool flew = false;
+    for (int i = 0; i < 90 * kTicksPerSecond; ++i) {
+        w.tick();
+        for (const Event& e : w.events()) if (e.type == EventType::UnitBuilt && e.owner == 0) made[static_cast<UnitType>(e.what)] = e.id;
+        if (made.count(UnitType::Helicopter)) { const Unit* u = w.unit(made[UnitType::Helicopter]); flew = flew || (u->aloft() && distance(u->pos, meet) < 3); }
+    }
+    CHECK(made.size() == 3 && flew);
+    for (UnitType t : {UnitType::Rifle, UnitType::Recon}) CHECK(distance(w.unit(made[t])->pos, meet) < 4);
+    // Moved in the middle of the match, and taken away again.
+    c.units = {barracks, factory};
+    c.pos = meet + Vec2{4, 4};
+    CHECK(w.execute(0, c) == Result::Ok && distance(w.building(factory)->rally, c.pos) < 0.01f && distance(w.building(base)->rally, meet) < 0.01f);
+    c.what = 1;
+    CHECK(w.execute(0, c) == Result::Ok && !w.building(factory)->hasRally && w.building(base)->hasRally);
+}
+
+void plan_goes_through_its_stages_and_comes_home() {
+    World w(gData, gMap, duel());
+    const Vec2 from = at("riyadh") + Vec2{0, 8};
+    const std::vector<EntityId> ids = squad(w, 0, from, {{UnitType::Ifv, 4}, {UnitType::Rifle, 4}, {UnitType::Artillery, 1}, {UnitType::AntiAir, 1}});
+    const Vec2 a = from + Vec2{-12, 8}, b = from + Vec2{-22, 2}, c = from + Vec2{-22, -10}, d = from + Vec2{-10, -14};
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Move, a), stageTo(StageType::Defend, b, false, 2), stageTo(StageType::Recon, c), stageTo(StageType::Attack, d), stageTo(StageType::Move, a)}, true)) == Result::Ok);
+    std::vector<int> done;
+    int finished = 0;
+    const Vec2 places[] = {a, b, c, d, a};
+    float arrived = 0, left = 0;
+    for (int i = 0; i < 400 * kTicksPerSecond && !finished; ++i) {
+        w.tick();
+        const Plan* p = w.plan(w.unit(ids[0])->plan);
+        if (p && p->now == 1 && p->met && arrived <= 0) arrived = w.seconds();
+        for (const Event& e : w.events()) {
+            if (e.type == EventType::StageDone) { done.push_back(e.what); CHECK(distance(centreOf(w, ids), places[e.what]) < 7); if (e.what == 1) left = w.seconds(); }
+            finished += e.type == EventType::PlanDone;
+        }
+    }
+    CHECK((done == std::vector<int>{0, 1, 2, 3, 4}) && finished == 1);
+    CHECK(left - arrived > 19 && left - arrived < 24);  // twenty seconds on guard
+    CHECK(w.plans().empty() && w.unit(ids[0])->plan == 0);
+    CHECK(distance(centreOf(w, ids), find(w, 0, BuildingType::Hq)->pos) < 9);
+}
+
+void plan_waits_until_the_target_is_destroyed() {
+    World w(gData, gMap, duel());
+    const Vec2 post = at("riyadh") + Vec2{-30, 10};
+    const EntityId target = w.spawnBuilding(1, BuildingType::Barracks, static_cast<int>(post.x), static_cast<int>(post.y), true);
+    const std::vector<EntityId> ids = squad(w, 0, post + Vec2{12, 0}, {{UnitType::Mbt, 4}, {UnitType::Ifv, 3}});
+    run(w, 1);
+    const Vec2 next = post + Vec2{12, 8};
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Attack, w.building(target)->pos, false, 0, target), stageTo(StageType::Move, next)})) == Result::Ok);
+    bool early = false;
+    float fell = -1, on = -1;
+    for (int i = 0; i < 200 * kTicksPerSecond && on < 0; ++i) {
+        w.tick();
+        if (!w.building(target) && fell < 0) fell = w.seconds();
+        if (planNow(w, ids[0]) == 1) { on = w.seconds(); early = w.building(target) != nullptr; }
+    }
+    CHECK(fell > 0 && on >= fell && on - fell < 3 && !early);
+    run(w, 30);
+    CHECK(distance(centreOf(w, ids), next) < 4);
+    const Plan* p = w.plan(w.unit(ids[0])->plan);
+    CHECK(p && p->now == 2);  // holds the last place
+    // A place is attacked until nobody hostile is left there.
+    const std::vector<EntityId> few = squad(w, 1, post + Vec2{0, 3}, {{UnitType::Rifle, 3}, {UnitType::Tanker, 1}});
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Attack, post + Vec2{0, 3}), stageTo(StageType::Move, next)})) == Result::Ok);
+    CHECK(runTo(w, ids[0], 1, 120) > 0);
+    for (EntityId id : few) CHECK(!w.unit(id));
+}
+
+void plan_is_not_stopped_by_one_small_enemy() {
+    World w(gData, gMap, duel());
+    const Vec2 from = at("riyadh") + Vec2{0, 8}, goal = from + Vec2{-34, 6};
+    const std::vector<EntityId> ids = squad(w, 0, from, {{UnitType::Mbt, 6}, {UnitType::Ifv, 6}});
+    const EntityId lone = w.spawnUnit(1, UnitType::Rifle, from + Vec2{-17, 3});
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Move, goal)})) == Result::Ok);
+    int most = 0;
+    float took = -1;
+    for (int i = 0; i < 90 * kTicksPerSecond && took < 0; ++i) {
+        w.tick();
+        int fighting = 0;
+        for (EntityId id : ids) fighting += w.unit(id) && w.unit(id)->duty == Duty::Fight;
+        most = std::max(most, fighting);
+        if (planNow(w, ids[0]) == 1) took = w.seconds();
+    }
+    CHECK(!w.unit(lone));              // answered
+    CHECK(most >= 1 && most <= 3);     // by as many as it takes
+    CHECK(took > 0 && took < 40);      // and the others went on
+    run(w, 15);
+    for (EntityId id : ids) CHECK(w.unit(id) && distance(w.unit(id)->pos, goal) < 7);  // whoever fought came after them
+
+    // A real force on the way is another matter: the group fights it, then goes on.
+    const std::vector<EntityId> foe = squad(w, 1, from + Vec2{-17, 3}, {{UnitType::Ifv, 4}, {UnitType::AntiTank, 2}});
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Move, from)})) == Result::Ok);
+    CHECK(runTo(w, ids[0], 1, 150) > 0 || runTo(w, ids[5], 1, 1) >= 0);
+    int left = 0;
+    for (EntityId id : foe) left += w.unit(id) != nullptr;
+    CHECK(left == 0);
+}
+
+void plan_defenders_answer_and_return_to_their_post() {
+    World w(gData, gMap, duel());
+    const Vec2 post = at("riyadh") + Vec2{-20, 14};
+    const std::vector<EntityId> ids = squad(w, 0, post, {{UnitType::Mbt, 3}, {UnitType::Ifv, 3}, {UnitType::AntiAir, 1}});
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Defend, post)})) == Result::Ok);
+    run(w, 10);
+    CHECK(planNow(w, ids[0]) == 1);  // nothing after it: they stay
+    const std::vector<EntityId> foe = squad(w, 1, post + Vec2{-11, 0}, {{UnitType::Ifv, 2}});
+    run(w, 45);
+    for (EntityId id : foe) CHECK(!w.unit(id));
+    for (EntityId id : ids) CHECK(w.unit(id) && distance(w.unit(id)->pos, post) < 6);
+    CHECK(planNow(w, ids[0]) == 1);
+}
+
+void plan_can_be_changed_and_called_off_and_groups_are_separate() {
+    World w(gData, gMap, duel());
+    const Vec2 from = at("riyadh") + Vec2{0, 8};
+    const std::vector<EntityId> a = squad(w, 0, from, {{UnitType::Ifv, 4}}), b = squad(w, 0, from + Vec2{0, 4}, {{UnitType::Ifv, 4}});
+    const Stage one = stageTo(StageType::Move, from + Vec2{-12, 6}), two = stageTo(StageType::Move, from + Vec2{-24, 6}), other = stageTo(StageType::Move, from + Vec2{-12, 14});
+    CHECK(w.execute(0, planOf(a, {one, two})) == Result::Ok);
+    CHECK(w.execute(0, planOf(b, {other})) == Result::Ok);
+    CHECK(w.plans().size() == 2 && w.unit(a[0])->plan != w.unit(b[0])->plan);
+    CHECK(runTo(w, a[0], 1, 60) > 0);
+    const uint16_t id = w.unit(a[0])->plan;
+    CHECK(w.execute(0, planOf(a, {one, two, other})) == Result::Ok);  // one more stage: goes on where it is
+    CHECK(w.unit(a[0])->plan == id && planNow(w, a[0]) == 1);
+    Command c = planOf(a, {one, other});                              // the present stage changed: begins the new one
+    c.cx = 1;
+    CHECK(w.execute(0, c) == Result::Ok);
+    CHECK(w.unit(a[0])->plan == id && planNow(w, a[0]) == 1 && distance(w.unit(a[0])->hub, other.pos) < 1);
+    CHECK(runTo(w, a[0], 2, 60) > 0);
+    CHECK(w.execute(0, planOf(a, {one, other, two})) == Result::Ok);  // added after the end
+    CHECK(planNow(w, a[0]) == 2);
+    CHECK(runTo(w, a[0], 3, 60) > 0);
+    // An ordinary order takes one of them out, Stop ends the plan of the others.
+    CHECK(w.execute(0, unitsTo(CommandType::Move, {a[0]}, from)) == Result::Ok);
+    CHECK(w.unit(a[0])->plan == 0 && w.unit(a[1])->plan == id);
+    CHECK(w.execute(0, unitsTo(CommandType::Stop, a, {})) == Result::Ok);
+    run(w, 2);
+    CHECK(!w.plan(id) && w.unit(b[0])->plan != 0);
+}
+
+void plan_brings_aircraft_over_the_troops() {
+    Setup s = duel();
+    s.startingFunds = 50000 * kCredit;
+    World w(gData, gMap, s);
+    const EntityId base = give(w, 0, BuildingType::AirBase);
+    give(w, 0, BuildingType::Power);
+    std::vector<EntityId> planes;
+    for (UnitType t : {UnitType::Helicopter, UnitType::Helicopter}) {
+        CHECK(w.execute(0, on(CommandType::Produce, base, static_cast<uint8_t>(t))) == Result::Ok);
+        for (int i = 0; i < 60 * kTicksPerSecond && planes.size() < (planes.empty() ? 1u : 2u); ++i) { w.tick(); bool made = false; for (const Event& e : w.events()) if (e.type == EventType::UnitBuilt && e.owner == 0) { planes.push_back(e.id); made = true; } if (made) break; }
+    }
+    CHECK(planes.size() == 2);
+    const Vec2 post = at("riyadh") + Vec2{-32, 10};
+    const EntityId target = w.spawnBuilding(1, BuildingType::Factory, static_cast<int>(post.x), static_cast<int>(post.y), true);
+    std::vector<EntityId> ids = squad(w, 0, at("riyadh") + Vec2{-8, 10}, {{UnitType::Ifv, 4}});
+    const EntityId scout = w.spawnUnit(0, UnitType::Recon, post + Vec2{8, 0});
+    run(w, 1);
+    ids.insert(ids.end(), planes.begin(), planes.end());
+    CHECK(w.execute(0, planOf(ids, {stageTo(StageType::Attack, w.building(target)->pos, false, 0, target)}, true)) == Result::Ok);
+    w.execute(0, unitsTo(CommandType::Move, {scout}, post + Vec2{9, 0}));
+    int shots = 0;
+    bool home = false;
+    for (int i = 0; i < 240 * kTicksPerSecond && !home; ++i) {
+        w.tick();
+        for (const Event& e : w.events()) { shots += e.type == EventType::Shot && (e.id == planes[0] || e.id == planes[1]); home = home || e.type == EventType::PlanDone; }
+    }
+    CHECK(shots > 3 && home && !w.building(target));
+    run(w, 40);
+    for (EntityId id : planes) CHECK(w.unit(id) && w.unit(id)->flight == Flight::Parked);
+
+    // On their own they carry out a plan as well.
+    CHECK(w.execute(0, planOf(planes, {stageTo(StageType::Recon, post), stageTo(StageType::Move, post + Vec2{10, -12})}, true)) == Result::Ok);
+    home = false;
+    for (int i = 0; i < 200 * kTicksPerSecond && !home; ++i) { w.tick(); for (const Event& e : w.events()) home = home || e.type == EventType::PlanDone; }
+    CHECK(home);
+}
+
+void plan_forged_ones_are_refused() {
+    World w(gData, gMap, duel());
+    std::vector<EntityId> mine, theirs;
+    for (const Unit& u : w.units()) (u.owner == 0 ? mine : theirs).push_back(u.id);
+    const Vec2 ok = at("riyadh") + Vec2{-8, 8};
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(w.execute(0, planOf(theirs, {stageTo(StageType::Move, ok)})) == Result::NotYours);
+    CHECK(w.execute(0, planOf(mine, {})) == Result::Invalid);
+    CHECK(w.execute(0, planOf(mine, std::vector<Stage>(World::kStagesMax + 1, stageTo(StageType::Move, ok)))) == Result::Invalid);
+    CHECK(w.execute(0, planOf(mine, {stageTo(StageType::Move, {nan, 3})})) == Result::Invalid);
+    CHECK(w.execute(0, planOf(mine, {stageTo(StageType::Move, {-4, 3})})) == Result::Invalid);
+    CHECK(w.execute(0, planOf(mine, {stageTo(static_cast<StageType>(9), ok)})) == Result::Invalid);
+    CHECK(w.execute(0, planOf(mine, {stageTo(StageType::Defend, ok, false, 200)})) == Result::Invalid);
+    const EntityId far = find(w, 1, BuildingType::Hq)->id;
+    CHECK(w.execute(0, planOf(mine, {stageTo(StageType::Attack, at("tabuk"), false, 0, far)})) == Result::NotVisible);
+    CHECK(w.execute(0, planOf(mine, {stageTo(StageType::Attack, ok, false, 0, mine[0])})) == Result::BadTarget);
+    CHECK(w.plans().empty());
+    // A message with too many stages does not pass the door.
+    Command c = planOf(mine, std::vector<Stage>(World::kStagesMax + 1, stageTo(StageType::Move, ok)));
+    Archive out;
+    net::io(out, c);
+    Archive in(out.bytes());
+    Command back;
+    net::io(in, back);
+    CHECK(!in.ok());
+    c.stages.resize(3);
+    Archive out2;
+    net::io(out2, c);
+    Archive in2(out2.bytes());
+    net::io(in2, back);
+    CHECK(in2.finished() && back.stages.size() == 3 && back.stages[0] == c.stages[0]);
+}
+
+void plan_saved_half_way_goes_on_exactly_and_shows_only_to_its_owner() {
+    World a(gData, gMap, duel()), b(gData, gMap, duel());
+    const Vec2 from = at("riyadh") + Vec2{0, 8};
+    const std::vector<EntityId> ids = squad(a, 0, from, {{UnitType::Ifv, 5}, {UnitType::Artillery, 1}});
+    squad(a, 1, from + Vec2{-24, 6}, {{UnitType::Ifv, 3}});
+    CHECK(a.execute(0, planOf(ids, {stageTo(StageType::Move, from + Vec2{-10, 6}), stageTo(StageType::Attack, from + Vec2{-24, 6}), stageTo(StageType::Defend, from, false, 1)}, true)) == Result::Ok);
+    CHECK(runTo(a, ids[0], 1, 60) > 0);
+    run(a, 4);
+    AiPlayer x(1, Difficulty::Easy, 1), y(1, Difficulty::Easy, 1);
+    std::string client;
+    CHECK(loadBattle(saveBattle(a, x, ""), b, y, client));
+    CHECK(b.hash() == a.hash() && b.plans().size() == 1 && b.plans()[0].stages.size() == 3);
+    bool same = true;
+    for (int i = 0; i < 120 * kTicksPerSecond && same; ++i) { a.tick(); b.tick(); same = a.hash() == b.hash(); }
+    CHECK(same);
+
+    // Over the wire: the owner sees the plan and what his units do for it, the other player nothing of it.
+    World w(gData, gMap, duel()), mine(gData, gMap, duel()), theirs(gData, gMap, duel());
+    mine.mirror(0, [](const Command&) {});
+    theirs.mirror(1, [](const Command&) {});
+    ViewWriter toMe(0), toThem(1);
+    ViewReader me, them;
+    const std::vector<EntityId> group = squad(w, 0, from, {{UnitType::Ifv, 4}});
+    CHECK(w.execute(0, planOf(group, {stageTo(StageType::Move, from + Vec2{-10, 6}), stageTo(StageType::Recon, from)})) == Result::Ok);
+    bool told = false;
+    for (int i = 0; i < 40 * kTicksPerSecond; ++i) {
+        w.tick();
+        CHECK(me.apply(toMe.tick(w), mine) && them.apply(toThem.tick(w), theirs));
+        for (const Event& e : theirs.events()) CHECK(e.type != EventType::StageDone);
+        for (const Event& e : mine.events()) told = told || e.type == EventType::StageDone;
+        CHECK(theirs.plans().empty());
+    }
+    CHECK(told && mine.plans().size() == 1 && mine.plans()[0].stages.size() == 2 && mine.plans()[0].now == w.plans()[0].now);
+    CHECK(mine.unit(group[0])->plan == w.unit(group[0])->plan && mine.unit(group[0])->duty == w.unit(group[0])->duty);
+    w.execute(0, unitsTo(CommandType::Stop, group, {}));
+    for (int i = 0; i < 40; ++i) { w.tick(); CHECK(me.apply(toMe.tick(w), mine)); }
+    CHECK(mine.plans().empty());
+}
+
+void plan_many_groups_in_a_large_battle_fit_the_tick_budget() {
+    Setup s = duel();
+    s.startingFunds = 200000 * kCredit;
+    World w(gData, gMap, s);
+    std::vector<std::vector<EntityId>> groups[2];
+    const Vec2 field = at("buraydah");
+    for (int side = 0; side < 2; ++side)
+        for (int g = 0; g < 4; ++g) {
+            const Vec2 from = (side ? at("hail") : at("riyadh")) + Vec2{static_cast<float>(g * 7) - 10, side ? -6.0f : 5.0f};
+            groups[side].push_back(squad(w, static_cast<PlayerId>(side), from, {{UnitType::Mbt, 7}, {UnitType::Ifv, 7}, {UnitType::Rifle, 6}, {UnitType::AntiTank, 3}, {UnitType::Artillery, 3}, {UnitType::AntiAir, 2}}));
+            const float off = static_cast<float>(g) * 5 - 7;
+            CHECK(w.execute(static_cast<PlayerId>(side), planOf(groups[side].back(), {stageTo(StageType::Move, field + Vec2{off, side ? -16.0f : 16.0f}), stageTo(StageType::Attack, field + Vec2{off, 0}), stageTo(StageType::Defend, field + Vec2{off, 0}, false, 2), stageTo(StageType::Attack, field + Vec2{off, side ? 14.0f : -14.0f}), stageTo(StageType::Recon, field)}, true)) == Result::Ok);
+        }
+    std::vector<double> ms;
+    int done = 0, killed = 0;
+    for (int i = 0; i < 240 * kTicksPerSecond; ++i) {
+        const auto t0 = std::chrono::steady_clock::now();
+        w.tick();
+        ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        for (const Event& e : w.events()) { done += e.type == EventType::StageDone; killed += e.type == EventType::UnitDied; }
+    }
+    std::sort(ms.begin(), ms.end());
+    double mean = 0;
+    for (double m : ms) mean += m / static_cast<double>(ms.size());
+    std::printf("    224 units in 8 plans: %d stages done, %d units lost, mean %.2f ms, 99th percentile %.2f ms, worst %.2f ms (budget 50 ms)\n", done, killed, mean, ms[ms.size() * 99 / 100], ms.back());
+    CHECK(done >= 8 && killed > 40);
+    CHECK(ms[ms.size() * 99 / 100] < 25);
+    // Nobody stands about with work left to do: whoever is under a plan has a duty.
+    for (const Unit& u : w.units()) if (u.alive && u.plan) CHECK(u.duty != Duty::None && w.plan(u.plan) && w.plan(u.plan)->owner == u.owner);
+}
+
 // ---------------------------------------------------------------------------------------- matches
 
 void victory_when_headquarters_falls() {
@@ -1060,7 +1378,7 @@ void extractors_stay_away_from_a_well_where_one_was_lost() {
 }
 
 void battles_saved_by_older_versions_still_open() {
-    for (const char* name : {"battle5", "battle6"}) {  // written by the versions before the extractor and before attacks from two sides
+    for (const char* name : {"battle5", "battle6", "battle7"}) {  // written by the versions before the extractor, before attacks from two sides and before plans
         bool ok = false;
         const std::string old = readFile(gRoot + "/tests/data/" + name + ".gcsave", ok);
         CHECK(ok);
@@ -3104,6 +3422,7 @@ const Test kTests[] = {
     T(air_patrol_comes_home_before_the_fuel_ends), T(air_aircraft_do_not_hold_cities), T(air_saved_sorties_go_on_exactly),
     T(sea_has_two_waters_and_eleven_cities_on_them), T(ship_yard_stands_on_the_shore_of_every_coastal_city), T(ship_yard_builds_repairs_and_calls_ships_home), T(ship_sails_only_where_there_is_water),
     T(ship_guns_reach_the_shore_and_the_shore_fires_back), T(ship_submarine_is_hidden_until_sonar_or_its_own_shot), T(ship_carries_troops_across_the_sea), T(ship_that_sinks_takes_its_troops_along), T(ship_does_not_hold_a_city), T(ship_battle_saved_at_sea_goes_on_exactly),
+    T(rally_point_is_shared_by_many_buildings_and_aircraft_fly_there), T(plan_goes_through_its_stages_and_comes_home), T(plan_waits_until_the_target_is_destroyed), T(plan_is_not_stopped_by_one_small_enemy), T(plan_defenders_answer_and_return_to_their_post), T(plan_can_be_changed_and_called_off_and_groups_are_separate), T(plan_brings_aircraft_over_the_troops), T(plan_forged_ones_are_refused), T(plan_saved_half_way_goes_on_exactly_and_shows_only_to_its_owner), T(plan_many_groups_in_a_large_battle_fit_the_tick_budget),
     T(victory_when_headquarters_falls), T(ai_builds_expands_and_fights), T(ai_drives_a_lone_raider_out_of_its_city), T(ai_is_deterministic), T(ai_attacks_a_player_who_never_leaves_the_base), T(ai_hard_attack_comes_from_two_sides_at_once), T(ai_hard_wave_shot_up_on_the_way_turns_back), T(ai_hard_attacks_again_only_with_more), T(ai_goes_to_sea), T(ai_hard_builds_behind_its_headquarters), T(ai_hard_fleet_gathers_before_it_answers), T(ai_saved_naval_war_goes_on_exactly),
     T(balance_start_cities_pay_alike_whoever_holds_them), T(balance_both_sides_find_as_much_oil_near_home), T(balance_the_first_wave_leaves_the_enemy_base_alone), T(performance_240_units_fit_the_tick_budget),
     T(mission_file_errors_name_their_line), T(mission_forces_stand_where_they_should), T(mission_goals_open_in_turn_and_pay_once), T(mission_can_be_lost_in_every_way),

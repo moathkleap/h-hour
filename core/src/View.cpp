@@ -71,6 +71,8 @@ UnitView look(const World& w, const Unit& u, bool own) {
     v.gy = whole(u.order.goal.y, kCells);
     v.target = u.target;
     v.prey = u.order.target;
+    v.plan = u.plan;
+    v.duty = u.duty;
     v.cargo = static_cast<uint32_t>(u.cargo);
     v.stop = u.stop;
     v.fuel = whole(u.fuel, 100);
@@ -105,7 +107,12 @@ void purse(Archive& a, Player& p, Money& balance) {
     stats(a, p.stats);
     a.require(balance >= 0 && p.tech >= 1 && p.tech <= 2 && p.research <= 1);
 }
-enum : uint8_t { kOwn = 1, kOthers = 2, kExplored = 4, kOver = 8 };
+// A player's own plans, as far as they have to be shown.
+void plans(Archive& a, std::vector<Plan>& list) {
+    a.list(list, [&](Plan& p) { a(p.id); a(p.home); a(p.now); a(p.back); a(p.since); a(p.met); a.list(p.stages, [&](Stage& s) { stage(a, s); }); });
+    a.require(list.size() <= static_cast<size_t>(World::kUnitCap));
+}
+enum : uint8_t { kOwn = 1, kOthers = 2, kExplored = 4, kOver = 8, kPlans = 16 };
 }  // namespace
 
 void UnitView::group(Archive& a, int g) {
@@ -114,7 +121,7 @@ void UnitView::group(Archive& a, int g) {
     case 1: a(x); a(y); a(heading); break;
     case 2: a(turret); break;
     case 3: a(hp); a(flags); break;
-    case 4: a(order); a(gx); a(gy); a(target); a(prey); break;
+    case 4: a(order); a(gx); a(gy); a(target); a(prey); a(plan); a(duty); break;
     case 5: a(cargo); a(stop); a(well); break;
     case 6: a(flight); a(pad); a(leg); a(base); a(alt); a(speed); break;
     case 7: a(ammo); a(fuel); a(riders); break;
@@ -152,11 +159,16 @@ std::string ViewWriter::tick(const World& w) {
         PlayerStats s = w.player(p).stats;
         stats(others, s);
     }
-    uint8_t what = static_cast<uint8_t>((own.bytes() != own_ ? kOwn : 0) | (others.bytes() != others_ ? kOthers : 0) | (first_ ? kExplored : 0) | (w.over() ? kOver : 0));
+    std::vector<Plan> mine;
+    for (const Plan& p : w.plans()) if (p.owner == me_) mine.push_back(p);
+    Archive told;
+    plans(told, mine);
+    uint8_t what = static_cast<uint8_t>((told.bytes() != plans_ ? kPlans : 0) | (own.bytes() != own_ ? kOwn : 0) | (others.bytes() != others_ ? kOthers : 0) | (first_ ? kExplored : 0) | (w.over() ? kOver : 0));
     a(what);
     if (what & kOver) { PlayerId winner = w.winner(); a(winner); }
     if (what & kOwn) { own_ = own.bytes(); purse(a, me, balance); }
     if (what & kOthers) { others_ = others.bytes(); a(others_); }
+    if (what & kPlans) { plans_ = told.bytes(); a(plans_); }
     if (what & kExplored) {  // the lengths of dark and known stretches in turn
         std::vector<uint32_t> runs{0};
         bool lit = false;
@@ -315,6 +327,21 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         }
         a.require(o.finished());
     }
+    if (what & kPlans) {
+        std::string s;
+        a(s);
+        Archive o(s);
+        std::vector<Plan> list;
+        plans(o, list);
+        for (Plan& p : list) {
+            p.owner = me;
+            a.require(p.id != 0 && !p.stages.empty() && p.stages.size() <= static_cast<size_t>(World::kStagesMax) && p.now <= p.stages.size() && map.inside(p.back));
+            for (const Stage& g : p.stages) a.require(map.inside(g.pos));
+        }
+        a.require(o.finished());
+        if (!a.ok()) return false;
+        w.plans_ = std::move(list);
+    }
     if (what & kExplored) {
         std::vector<uint32_t> runs;
         a(runs);
@@ -339,7 +366,7 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
     size_t i = 0;
     while (difference(a, units_, i)) {
         const UnitView& v = units_[i];
-        a.require(v.type < UnitType::Count && v.order <= OrderType::Land && v.flight <= Flight::TaxiIn && v.leg < 4 && v.well >= -1 && v.well < static_cast<int>(map.wells.size()) && !isBuildingId(v.id));
+        a.require(v.type < UnitType::Count && v.order <= OrderType::Land && v.duty < Duty::Count && v.flight <= Flight::TaxiIn && v.leg < 4 && v.well >= -1 && v.well < static_cast<int>(map.wells.size()) && !isBuildingId(v.id));
         if (!a.ok() || !somebody(v.owner)) return false;
         const UnitDef& d = w.data_[v.type];
         const Vec2 pos{static_cast<float>(v.x) / kCells, static_cast<float>(v.y) / kCells}, goal{static_cast<float>(v.gx) / kCells, static_cast<float>(v.gy) / kCells};
@@ -366,6 +393,8 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         u.order.goal = u.order.slot = goal;
         u.order.target = v.prey;
         u.target = v.target;
+        u.plan = v.plan;
+        u.duty = v.duty;
         u.cargo = v.cargo;
         u.stop = v.stop;
         u.well = v.well;
@@ -444,7 +473,7 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         e.pos = spot(a, map);
         e.to = spot(a, map);
         a(e.size); a(e.warhead); a(e.high); a(e.low);
-        a.require(e.type <= EventType::Reinforced && e.warhead < Warhead::Count && (e.owner == kNeutral || e.owner < w.players_.size()));
+        a.require(e.type <= EventType::PlanDone && e.warhead < Warhead::Count && (e.owner == kNeutral || e.owner < w.players_.size()));
         const size_t most = e.type == EventType::SiteTaken ? w.sites_.size() : e.type == EventType::UnitDied || e.type == EventType::UnitBuilt || e.type == EventType::Embarked || e.type == EventType::Landed ? static_cast<size_t>(kUnitTypes)
             : e.type == EventType::BuildingDestroyed || e.type == EventType::BuildingPlaced || e.type == EventType::BuildingDone ? static_cast<size_t>(kBuildingTypes) : 256;
         a.require(e.what < most);

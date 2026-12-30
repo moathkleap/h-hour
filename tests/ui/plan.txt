@@ -1,0 +1,106 @@
+# A plan of several stages: drawn up, begun, changed under way, called off.
+wait 3
+press start
+wait 3
+press build:power
+at hq 6 0
+wait 1
+sim 14
+press build:barracks
+at hq 6 5
+wait 1
+sim 16
+press train:rifle
+press train:rifle
+wait 1
+sim 25
+# The plan: four stages of different kinds
+key f
+wait 2
+expect selected >= 4
+key p
+wait 2
+expect draft == 0
+shot OUT/plan2_empty.png
+at hq -8 9
+wait 1
+expect draft == 1
+press plan:attack
+at hq -12 3
+wait 1
+press plan:defend
+at hq -9 -6
+wait 1
+press plan:recon
+at hq 3 -8
+wait 1
+expect draft == 4
+press stage:3
+wait 1
+press stage:hold
+wait 1
+press plan:end
+wait 2
+shot OUT/plan3_draft.png
+wait 1
+expect plans == 0
+press plan:go
+wait 2
+expect draft == -1
+expect plans == 1
+expect stages == 4
+expect planned >= 4
+expect stage == 1
+wait 20
+shot OUT/plan4_under_way.png
+sim 12
+expect stage >= 2
+# One more stage while it runs, with Shift and the right button
+keydown shift
+at hq 8 8 right
+wait 1
+keyup shift
+wait 1
+expect stages == 5
+expect plans == 1
+# Changed on the board: the last stage goes
+press plan
+wait 2
+expect draft == 5
+key backspace
+wait 1
+expect draft == 4
+press plan:go
+wait 2
+expect stages == 4
+expect plans == 1
+key tab
+wait 8
+shot OUT/plan5_country.png
+key tab
+wait 4
+# Escape drops a draft, not the plan; Stop ends the plan
+key p
+wait 1
+key esc
+wait 1
+expect draft == -1
+expect paused == 0
+expect plans == 1
+sim 120
+expect plans == 0
+expect sound:goal >= 1
+keydown shift
+at hq -8 9 right
+wait 1
+at hq -8 -4 right
+wait 1
+keyup shift
+wait 1
+expect plans == 1
+expect stages == 2
+key s
+wait 1
+sim 2
+expect plans == 0
+quit

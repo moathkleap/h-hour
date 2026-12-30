@@ -17,6 +17,8 @@ struct UnitView {
     OrderType order{};
     uint16_t gx = 0, gy = 0;
     EntityId target = 0, prey = 0;
+    uint16_t plan = 0;
+    Duty duty{};
     uint32_t cargo = 0;
     EntityId stop = 0;
     int16_t well = -1;
@@ -48,7 +50,7 @@ class ViewWriter {
 public:
     explicit ViewWriter(PlayerId me) : me_(me) {}
     std::string tick(const World& w);  // to be called once after every World::tick(); the first call tells everything
-    void restart() { first_ = true; units_.clear(); own_.clear(); others_.clear(); sites_.clear(); }  // the player is back with an empty mirror
+    void restart() { first_ = true; units_.clear(); own_.clear(); others_.clear(); plans_.clear(); sites_.clear(); }  // the player is back with an empty mirror
 
 private:
     void events(const World& w, Archive& a) const;
@@ -56,7 +58,7 @@ private:
     bool first_ = true;
     std::vector<UnitView> units_;
     std::vector<BuildingView> buildings_;
-    std::string own_, others_;
+    std::string own_, others_, plans_;
     std::vector<std::string> sites_;
 };
 

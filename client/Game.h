@@ -79,6 +79,31 @@ private:
     void research();
     gc::Command to(gc::CommandType t) const;
 
+    // plans (GamePlan.cpp)
+    struct Draft {
+        std::vector<gc::EntityId> units;
+        std::vector<gc::Stage> stages;
+        bool home = false;
+        uint8_t from = 0;                       // stages before this one are over
+        gc::StageType tool = gc::StageType::Move;
+        int pick = -1;                          // the one whose conditions are shown
+    };
+    enum class Doing : uint8_t { Moving, Fighting, Waiting, Ready };
+    std::vector<gc::EntityId> planners() const;  // those of the selection that can be given a plan
+    const gc::Plan* sharedPlan() const;
+    void openPlan();
+    void addStage(gc::Vec2 at, gc::EntityId enemy);
+    void sendPlan();
+    void quickStage(gc::Vec2 at, gc::EntityId enemy, bool attack);
+    void drawPlanner();
+    void drawPlans();
+    void drawStages(const std::vector<gc::Stage>& stages, size_t now, bool home, gc::Vec2 back, gc::Vec2 from);
+    Rectangle planBox() const;
+    Doing doing(const gc::Unit& u) const;
+    static Color toneFor(Doing d);
+    std::string groupLine() const;               // how many of the selection move, fight, wait
+    std::string planLine(const gc::Plan& p) const;
+
     // drawing
     void drawMarks(float alpha);
     void drawOverlay(float alpha);
@@ -148,7 +173,9 @@ private:
     Vector2 screen(gc::Vec2 p, float lift = 0) const;
     Vector2 screen(const gc::Unit& u, float lift) const;             // where it is drawn, aircraft at their height
     std::vector<gc::EntityId> selectedUnits() const;
-    const gc::Building* selectedBuilding() const;
+    const gc::Building* selectedBuilding() const;                   // if it is a single one
+    std::vector<const gc::Building*> selectedBuildings() const;
+    void pickProducers();                                           // selects everything that can have a rally point
     const gc::Building* hq(gc::PlayerId p) const;
     int unitCount(gc::PlayerId p) const;
     std::vector<gc::EntityId> tankers() const;                      // those in the selection that carry oil
@@ -198,6 +225,7 @@ private:
     std::set<gc::EntityId> selected_;
     gc::EntityId inspected_ = 0, hovered_ = 0;
     std::array<std::vector<gc::EntityId>, 10> groups_;
+    std::optional<Draft> draft_;             // the plan being drawn up
     std::optional<gc::BuildingType> placing_;
     int placeX_ = 0, placeY_ = 0;
     gc::Result placeResult_ = gc::Result::Ok;

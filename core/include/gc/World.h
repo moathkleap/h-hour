@@ -28,6 +28,31 @@ struct Order {
     MoveClass road = MoveClass::Count;  // attack-move of a mixed group: whose way all of them take, so that it stays together (Count = its own)
 };
 
+// A plan: what a group does one after another. Each stage ends when everybody is there and, if so ordered, the place is
+// clear of the enemy and has been held for a while; an attack on a target ends with the target.
+enum class StageType : uint8_t { Move, Attack, Defend, Recon, Count };
+struct Stage {
+    StageType type = StageType::Move;
+    bool clear = false;    // not on to the next one before no enemy is left here
+    uint8_t hold = 0;      // stay for so many times ten seconds
+    Vec2 pos;
+    EntityId target = 0;   // Attack: this one, or whatever is hostile there
+    bool operator==(const Stage& o) const { return type == o.type && clear == o.clear && hold == o.hold && pos.x == o.pos.x && pos.y == o.pos.y && target == o.target; }
+};
+struct Plan {
+    uint16_t id = 0;
+    PlayerId owner = kNeutral;
+    bool home = false;     // afterwards back to the rally point; otherwise they hold the last place
+    uint8_t now = 0;       // the stage they are at; behind the last one: all done
+    std::vector<Stage> stages;
+    Vec2 back;             // where home is, once they are on their way there
+    uint32_t since = 0, there = 0, met = 0, quiet = 0;  // when the stage began, half of them and enough of them were there (0: not yet), the last enemy was seen
+    float hurt = 0, pace = 0;                           // health the target was last seen with; speed at which all of them keep up
+    MoveClass road = MoveClass::Count;
+};
+// What a unit is doing for its plan.
+enum class Duty : uint8_t { None, March, Wait, Fight, There, Count };
+
 // Someone on board a ship. Troops leave the battlefield when they board and come back when they land.
 struct Rider { UnitType type; float hp; };
 
@@ -57,6 +82,10 @@ struct Unit {
     std::vector<Rider> riders;
     uint32_t spotted = 0;          // submarine: one bit for each player whose sonar has it
     float surfaced = 0;            // submarine: seconds it stays in plain sight after firing
+    // Under a plan
+    uint16_t plan = 0;
+    Duty duty = Duty::None;
+    Vec2 hub, post;                // goal of the group and its own place in the current stage
     bool aloft() const { return alt > 0.3f; }
 };
 
@@ -132,21 +161,22 @@ struct Player {
     bool lowPower() const { return powerUsed > powerMade; }
 };
 
-enum class CommandType : uint8_t { Stop, Move, AttackMove, Attack, Retreat, Place, Produce, CancelProduction, SetRally, Sell, Repair, Research, Haul, Board, Land };
+enum class CommandType : uint8_t { Stop, Move, AttackMove, Attack, Retreat, Place, Produce, CancelProduction, SetRally, Sell, Repair, Research, Haul, Board, Land, SetPlan };
 
 struct Command {
     CommandType type = CommandType::Stop;
     std::vector<EntityId> units;
     Vec2 pos;
     EntityId target = 0;          // unit or building acted on
-    uint8_t what = 0;             // UnitType or BuildingType
-    int cx = 0, cy = 0;
+    uint8_t what = 0;             // UnitType or BuildingType; SetRally: 1 takes the point away; SetPlan: 1 back to the rally point afterwards
+    int cx = 0, cy = 0;           // SetPlan: cx is the stage to begin with
+    std::vector<Stage> stages;    // SetPlan
 };
 
 enum class Result : uint8_t { Ok, GameOver, NotYours, BadTarget, NotVisible, NoFunds, NeedsBuilding, NeedsTech, BadPlacement, TooFar, QueueFull, Busy, Unreachable, Invalid, NeedsWell, NeedsUnit, NeedsPad, WrongWeapon, NeedsCoast, NeedsShipyard, NoRoom, NotAllowed };
 const char* toString(Result r);
 
-enum class EventType : uint8_t { Shot, Impact, UnitDied, BuildingDestroyed, BuildingPlaced, BuildingDone, UnitBuilt, SiteTaken, ResearchDone, UnderAttack, PlayerDefeated, GameOver, Embarked, Landed, GoalSet, GoalDone, GoalFailed, Message, Reinforced };  // from GoalSet on, `what` is the number of the goal or cue
+enum class EventType : uint8_t { Shot, Impact, UnitDied, BuildingDestroyed, BuildingPlaced, BuildingDone, UnitBuilt, SiteTaken, ResearchDone, UnderAttack, PlayerDefeated, GameOver, Embarked, Landed, GoalSet, GoalDone, GoalFailed, Message, Reinforced, StageDone, StageLost, PlanDone };  // from GoalSet on, `what` is the number of the goal, cue or stage
 struct Event { EventType type; Vec2 pos, to; PlayerId owner = kNeutral; uint8_t what = 0; EntityId id = 0; float size = 0; Warhead warhead = Warhead::Bullet; float high = 0, low = 0; };  // high: above the ground; low: the same for `to`
 
 struct Setup {
@@ -195,6 +225,10 @@ public:
     const std::vector<Unit>& units() const { return units_; }
     const std::vector<Building>& buildings() const { return buildings_; }
     const std::vector<SiteState>& siteStates() const { return sites_; }
+    const std::vector<Plan>& plans() const { return plans_; }
+    const Plan* plan(uint16_t id) const;
+    Stage current(const Plan& p) const;          // what the group is at; after the last stage its way home or its guard
+    static bool gathers(const BuildingDef& d, BuildingType t) { return t == BuildingType::Barracks || t == BuildingType::Factory || d.coast || d.pads > 0; }  // can have a rally point
     const std::vector<Projectile>& projectiles() const { return projectiles_; }
     const std::vector<Event>& events() const { return events_; }  // those of the last tick
     const Unit* unit(EntityId id) const;
@@ -259,6 +293,7 @@ public:
     static constexpr float kHarbourRange = 6;       // a shipyard may stand this far outside a city of its owner on the coast
     static constexpr float kBoardRange = 3.2f, kBoardSeconds = 0.45f;  // how far the ramp reaches, and how long each one takes
     static constexpr float kSurfaceSeconds = 3;
+    static constexpr int kStagesMax = 10, kHoldMax = 60;  // of a plan; times ten seconds
 
 private:
     friend class ViewReader;
@@ -305,6 +340,13 @@ private:
     bool dock(Unit& u);
     void updateTransports();
     void updateSonar();
+    // Plans (Plan.cpp)
+    Result carryOut(PlayerId player, const Command& cmd);
+    Result setPlan(PlayerId owner, const Command& c, std::vector<EntityId> ids);
+    void beginStage(Plan& p);
+    void march(const Plan& p, Unit& u);
+    void updatePlans();
+    bool review(Plan& p);
     void updateProjectiles();
     void checkVictory();
     // The mission (Mission.cpp)
@@ -342,6 +384,8 @@ private:
     std::vector<Unit> units_;
     std::vector<Building> buildings_;
     std::vector<SiteState> sites_;
+    std::vector<Plan> plans_;
+    uint16_t planIds_ = 0;
     std::vector<Projectile> projectiles_;
     std::vector<Event> events_, pending_;
     int visionW_ = 0, visionH_ = 0;

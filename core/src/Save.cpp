@@ -35,6 +35,11 @@ std::string_view content(std::string_view bytes, uint32_t& version) {
 }
 }  // namespace
 
+void stage(Archive& a, Stage& s) {
+    a(s.type); a(s.clear); a(s.hold); a(s.pos); a(s.target);
+    a.require(s.type < StageType::Count && s.hold <= World::kHoldMax);
+}
+
 void Ledger::io(Archive& a) {
     a(balance_);
     a.require(balance_ >= 0);
@@ -101,6 +106,7 @@ void World::io(Archive& a) {
         a.require(!a.ok() || !u.alive || (data_[u.type].flies() == (u.flight != Flight::None) && u.pad <= data_[data_[u.type].producer].pads));
         a.list(u.riders, [&](Rider& r) { choice(a, r.type); a(r.hp); a.require(r.hp > 0 && (!a.ok() || data_[r.type].berth() > 0)); });
         a(u.spotted); a(u.surfaced);
+        if (a.version >= 8) { a(u.plan); choice(a, u.duty); place(u.hub); place(u.post); }
         a.require(!a.ok() || (room(u) >= 0 && u.surfaced >= 0 && u.surfaced <= kSurfaceSeconds && (u.order.type != OrderType::Board || data_[u.type].berth() > 0) && (u.order.type != OrderType::Land || data_[u.type].hold > 0)));
         a.require(u.cargo >= 0 && (!a.ok() || u.cargo <= data_[u.type].cargo) && (!a.ok() || u.order.type != OrderType::Haul || data_[u.type].cargo > 0));
     });
@@ -124,6 +130,19 @@ void World::io(Archive& a) {
         a.require(!b.alive || b.type != BuildingType::OilPump || map_.wellAt(b.cx, b.cy) >= 0);
         a.require(!b.alive || !d.coast || map_.seaAt(b.cx, b.cy, d.w, d.h) > 0);
     });
+    if (a.version >= 8) {
+        a(planIds_);
+        a.list(plans_, [&](Plan& p) {
+            a(p.id); owner(p.owner, false); a(p.home); a(p.now);
+            a.list(p.stages, [&](Stage& s) { stage(a, s); a.require(map_.inside(s.pos)); });
+            place(p.back);
+            for (uint32_t* t : {&p.since, &p.there, &p.met, &p.quiet}) { a(*t); a.require(*t <= tick_); }
+            a(p.hurt); a(p.pace); a(p.road);
+            a.require(p.id != 0 && !p.stages.empty() && p.stages.size() <= static_cast<size_t>(kStagesMax) && p.now <= p.stages.size() && p.pace >= 0 && p.pace < 50 && p.road <= MoveClass::Count);
+        });
+        for (size_t i = 1; a.ok() && i < plans_.size(); ++i) for (size_t k = 0; k < i; ++k) a.require(plans_[i].id != plans_[k].id);
+        if (a.ok()) for (const Unit& u : units_) if (u.alive && u.plan) { const Plan* p = plan(u.plan); a.require(p && p->owner == u.owner); }
+    }
     for (SiteState& s : sites_) { owner(s.owner, true); owner(s.capturer, true); a(s.progress); a(s.seat); }
     a.list(projectiles_, [&](Projectile& p) {
         place(p.from); place(p.to);
