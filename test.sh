@@ -6,11 +6,12 @@
 #   ./test.sh ui [name…]    interface scripts only, or only those named, such as: ./test.sh ui sea oil
 #
 # The game runs on a screen without a monitor and is drawn by the processor, so what the scripts say about the
-# drawing speed is left out here. SHOTS: where logs and pictures go. PARALLEL: how many at once. SIZE: of the window.
+# drawing speed is left out here, and scripts that do not name a graphics level use the light one (LEVEL).
+# SHOTS: where logs and pictures go. PARALLEL: how many at once. SIZE: of the window.
 # GAME: another program to test, for example "wine /somewhere/H-Hour.exe".
 set -uo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-export SHOTS="${SHOTS:-/tmp/gc-shots}" SIZE="${SIZE:-1280x720}" GAME="${GAME:-$root/bin/H-Hour}" LIMIT="${LIMIT:-900}" root
+export SHOTS="${SHOTS:-/tmp/gc-shots}" SIZE="${SIZE:-1280x720}" GAME="${GAME:-$root/bin/H-Hour}" LIMIT="${LIMIT:-900}" LEVEL="${LEVEL:-light}" root
 parallel="${PARALLEL:-$(nproc)}"
 what="${1:-all}"; shift || true
 mkdir -p "$SHOTS"
@@ -24,7 +25,7 @@ ui_test() {
     sed -e "s#OUT/#$SHOTS/#g" -e 's/^expect ms .*$//' "$root/tests/ui/$1.txt" >"$copy"
     more="$(sed -n 's/^# arguments: //p' "$root/tests/ui/$1.txt")"
     # shellcheck disable=SC2086
-    timeout "$LIMIT" $GAME --size "$SIZE" --script "$copy" $more >"$SHOTS/$1.log" 2>&1 </dev/null
+    timeout "$LIMIT" $GAME --size "$SIZE" --graphics "$LEVEL" --script "$copy" $more >"$SHOTS/$1.log" 2>&1 </dev/null
     code=$?
     ((code == 124)) && echo "TIMED OUT after $LIMIT s" >>"$SHOTS/$1.log"
     echo "$code $1 $((SECONDS - began)) s"

@@ -19,7 +19,14 @@ Copy-Item -Recurse "$root\data" "$game\data"
 
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 $zip = "$root\dist\H-Hour-windows.zip"
-Compress-Archive -Force -Path $game -DestinationPath $zip
+Remove-Item -Force $zip -ErrorAction SilentlyContinue
+# Compress-Archive of Windows PowerShell writes backslashes into the names, which only Windows understands.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$pack = [IO.Compression.ZipFile]::Open($zip, 'Create')
+foreach ($file in Get-ChildItem -Recurse -File $game | Sort-Object FullName) {
+    $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($pack, $file.FullName, $file.FullName.Substring($game.FullName.Length - $game.Name.Length).Replace('\', '/'), 'Optimal')
+}
+$pack.Dispose()
 Remove-Item -Recurse -Force -LiteralPath $stage
 "packed $zip"
 "SHA256 $((Get-FileHash $zip -Algorithm SHA256).Hash)"
