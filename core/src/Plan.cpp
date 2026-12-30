@@ -28,7 +28,7 @@ Stage World::current(const Plan& p) const {
 }
 
 Result World::setPlan(PlayerId owner, const Command& c, std::vector<EntityId> ids) {
-    std::erase_if(ids, [&](EntityId id) { return data_[unit(id)->type].cargo > 0; });  // oil is not a matter of war
+    std::erase_if(ids, [&](EntityId id) { return def(*unit(id)).cargo > 0; });  // oil is not a matter of war
     if (ids.empty()) return Result::NotYours;
     if (c.stages.empty() || c.stages.size() > static_cast<size_t>(kStagesMax)) return Result::Invalid;
 
@@ -55,7 +55,7 @@ Result World::setPlan(PlayerId owner, const Command& c, std::vector<EntityId> id
         if (s.type == StageType::Attack) s.clear = true;
         const bool way = std::any_of(ids.begin(), ids.end(), [&](EntityId id) {
             const Unit& u = *unit(id);
-            const MoveClass m = data_[u.type].move;
+            const MoveClass m = def(u).move;
             return u.flight != Flight::None || nav_.nearestPassable(m, s.pos, map_.region(m, map_.index(u.pos)), 40) >= 0;
         });
         if (!way) return Result::Unreachable;
@@ -104,21 +104,21 @@ void World::beginStage(Plan& p) {
     std::vector<EntityId> ids, rolling;
     Vec2 middle{};
     for (const Unit& u : units_) if (u.alive && u.plan == p.id) ids.push_back(u.id);
-    for (EntityId id : ids) if (unit(id)->flight == Flight::None && !data_[unit(id)->type].floats()) { rolling.push_back(id); middle = middle + unit(id)->pos; }
+    for (EntityId id : ids) if (unit(id)->flight == Flight::None && !def(*unit(id)).floats()) { rolling.push_back(id); middle = middle + unit(id)->pos; }
     if (homeward) {
         const Vec2 from = rolling.empty() ? unit(ids[0])->pos : unit(rolling[0])->pos;
         const Building* best = nullptr;
         const auto rank = [&](const Building& b) { return distance(b.hasRally ? b.rally : b.pos, from) + (b.hasRally ? 0 : 5000.0f) + (b.type == BuildingType::Hq ? 0 : b.hasRally ? 0 : 5000.0f); };
         for (const Building& b : buildings_)
-            if (b.alive && b.owner == p.owner && b.done() && !data_[b.type].coast && (b.hasRally || b.type == BuildingType::Hq || b.type == BuildingType::Repair) && (!best || rank(b) < rank(*best))) best = &b;
-        p.back = !best ? p.stages.back().pos : best->hasRally ? best->rally : best->pos + Vec2{0, static_cast<float>(data_[best->type].h) * 0.5f + 2.5f};
+            if (b.alive && b.owner == p.owner && b.done() && !def(b).coast && (b.hasRally || b.type == BuildingType::Hq || b.type == BuildingType::Repair) && (!best || rank(b) < rank(*best))) best = &b;
+        p.back = !best ? p.stages.back().pos : best->hasRally ? best->rally : best->pos + Vec2{0, static_cast<float>(def(*best).h) * 0.5f + 2.5f};
     }
     const Vec2 goal = current(p).pos;
     const std::vector<EntityId> all = ids;
     if (homeward)
         std::erase_if(ids, [&](EntityId id) {
             Unit& u = *mutableUnit(id);
-            const bool sails = data_[u.type].floats();
+            const bool sails = def(u).floats();
             if (!sails && u.flight == Flight::None) return false;
             if (sails) dock(u); else if (takePad(u)) u.order = {OrderType::Retreat, u.pos, u.pos, 0, 0};
             u.duty = Duty::March;
@@ -139,14 +139,14 @@ void World::beginStage(Plan& p) {
         for (EntityId id : rolling) places.push_back(unit(id)->order.slot);
         std::stable_sort(places.begin(), places.end(), [&](Vec2 a, Vec2 b) { return dot(a, ahead) > dot(b, ahead); });
         const auto rank = [&](EntityId id) {
-            const UnitDef& d = data_[unit(id)->type];
+            const UnitDef& d = def(*unit(id));
             return !d.weapon.armed() ? 5 : !data_.harmsGround(d.weapon) ? 4 : d.weapon.minRange > 0 ? 3 : d.armor == Armor::Heavy ? 0 : d.armor == Armor::Light ? 1 : 2;
         };
         std::stable_sort(rolling.begin(), rolling.end(), [&](EntityId a, EntityId b) { return rank(a) < rank(b); });
         std::vector<uint8_t> taken(places.size(), 0);
         for (EntityId id : rolling) {
             Unit& u = *mutableUnit(id);
-            const MoveClass m = data_[u.type].move;
+            const MoveClass m = def(u).move;
             for (size_t i = 0; i < places.size(); ++i)
                 if (!taken[i] && nav_.passable(m, places[i]) && map_.region(m, map_.index(places[i])) == map_.region(m, map_.index(u.pos)) && distance(places[i], u.order.goal) < 20) { taken[i] = 1; u.order.slot = places[i]; break; }
         }
@@ -197,8 +197,8 @@ bool World::review(Plan& p) {
         else if (here && !(armor == Armor::Jet || armor == Armor::Helicopter)) prey.push_back({id, at, strength, armor, false, 0});
     };
     if (!passes && !homeward) {
-        for (const Unit& e : units_) if (e.alive && !allied(e.owner, p.owner) && sees(p.owner, e)) consider(e.id, e.pos, data_[e.type].weapon, static_cast<float>(data_[e.type].cost) * e.hp / data_[e.type].hp, armorOf(e));
-        for (const Building& b : buildings_) if (b.alive && !allied(b.owner, p.owner) && sees(p.owner, b)) consider(b.id, b.pos, data_[b.type].weapon, static_cast<float>(std::max<Money>(data_[b.type].cost, 400 * kCredit)) * b.hp / data_[b.type].hp, Armor::Building);
+        for (const Unit& e : units_) if (e.alive && !allied(e.owner, p.owner) && sees(p.owner, e)) consider(e.id, e.pos, def(e).weapon, static_cast<float>(def(e).cost) * e.hp / def(e).hp, armorOf(e));
+        for (const Building& b : buildings_) if (b.alive && !allied(b.owner, p.owner) && sees(p.owner, b)) consider(b.id, b.pos, def(b).weapon, static_cast<float>(std::max<Money>(def(b).cost, 400 * kCredit)) * b.hp / def(b).hp, Armor::Building);
     }
     // The target of an attack: where it is now, as far as it can be seen.
     const Unit* tu = unit(s.target);
@@ -214,7 +214,7 @@ bool World::review(Plan& p) {
     if (s.type == StageType::Attack && sighted && tu && !last && distance(mark, s.pos) > 6) {  // it drives away: after it
         p.stages[p.now].pos = mark;
         for (Unit* u : troops) {
-            const MoveClass m = data_[u->type].move;
+            const MoveClass m = def(*u).move;
             const int cell = nav_.nearestPassable(m, rough(mark), map_.region(m, map_.index(u->pos)), 40);
             if (cell < 0) continue;
             u->hub = u->post = map_.centre(cell);
@@ -231,7 +231,7 @@ bool World::review(Plan& p) {
         const Foe* best = nullptr;
         for (const Foe& t : list) {
             if (t.armor == Armor::Jet || t.armor == Armor::Helicopter) continue;  // nobody on the ground runs after aircraft
-            if (!any && (!data_.harms(data_[u.type].weapon, t.armor) || (t.armor == Armor::Ship || t.armor == Armor::Submarine) != data_[u.type].floats())) continue;
+            if (!any && (!data_.harms(def(u).weapon, t.armor) || (t.armor == Armor::Ship || t.armor == Armor::Submarine) != def(u).floats())) continue;
             if (!best || distance(t.pos, u.pos) < distance(best->pos, u.pos)) best = &t;
         }
         return best;
@@ -241,7 +241,7 @@ bool World::review(Plan& p) {
     if (danger > 0)
         for (Unit* u : troops)
             if (const Foe* t = nearest(*u, threats, false)) {
-                const UnitDef& d = data_[u->type];
+                const UnitDef& d = def(*u);
                 float key = distance(u->pos, t->pos) - (u->duty == Duty::Fight ? 3.0f : 0.0f);  // whoever has begun carries on
                 if (d.weapon.minRange > 0) key += 8;
                 if (u->hp < d.hp * 0.35f && d.armor != Armor::Infantry) key += 20;  // the badly hit stay behind
@@ -265,7 +265,7 @@ bool World::review(Plan& p) {
     };
     for (const Answer& a : able) {
         if (force >= danger * kAnswer) break;
-        const UnitDef& d = data_[a.u->type];
+        const UnitDef& d = def(*a.u);
         force += static_cast<float>(d.cost) * a.u->hp / d.hp;
         sent.push_back(a.u);
         if (d.weapon.minRange > 0 && distance(a.u->pos, a.foe->pos) < d.weapon.range * 0.9f) halt(*a.u);  // guns stay where they are and fire over the others
@@ -279,7 +279,7 @@ bool World::review(Plan& p) {
     const bool gathers = tick_ - p.since < 60 * kSecond && marching > 1 && left > 14;
     for (Unit* u : troops) {
         if (std::find(sent.begin(), sent.end(), u) != sent.end()) continue;
-        const UnitDef& d = data_[u->type];
+        const UnitDef& d = def(*u);
         if (u->duty == Duty::March && u->order.type == OrderType::Idle) u->duty = Duty::There;
         const bool close = distance(u->pos, mark) < std::max(15.0f, d.weapon.range + 1);
         if (s.type == StageType::Attack && !last && close && sighted && data_.harms(d.weapon, plate)) {
@@ -309,7 +309,7 @@ bool World::review(Plan& p) {
     if (!passes && !homeward)
         for (Unit* u : wing) {
             if (u->flight == Flight::Parked ? !ready(*u) : u->order.type == OrderType::Retreat || u->ammo < 1) { u->duty = u->flight == Flight::Parked ? Duty::Wait : Duty::March; continue; }
-            const Weapon& w = data_[u->type].weapon;
+            const Weapon& w = def(*u).weapon;
             if (u->order.type == OrderType::Attack && (unit(u->order.target) || building(u->order.target))) { u->duty = Duty::Fight; continue; }
             Foe* best = nullptr;
             float score = 0;
@@ -355,7 +355,7 @@ bool World::review(Plan& p) {
     // ---- is this stage done?
     int count = 0, there = 0;
     if (!troops.empty()) {
-        for (const Unit* u : troops) { ++count; there += u->duty == Duty::There || (s.type == StageType::Attack && distance(u->pos, mark) < 12 + data_[u->type].weapon.range * 0.5f); }
+        for (const Unit* u : troops) { ++count; there += u->duty == Duty::There || (s.type == StageType::Attack && distance(u->pos, mark) < 12 + def(*u).weapon.range * 0.5f); }
     } else {
         for (const Unit* u : wing)
             if (homeward) { ++count; there += u->flight == Flight::Parked || !u->base; }

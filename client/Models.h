@@ -36,11 +36,20 @@ struct TownPlan {
 const std::vector<TownPlan>& townPlans();
 void palm(Builder& b), shrub(Builder& b), rock(Builder& b, int kind), siteFlag(Builder& b), oilWell(Builder& b), shell(Builder& b), missile(Builder& b), bomb(Builder& b), torpedo(Builder& b), crane(Builder& b), outriggers(Builder& b);
 
+void extension(Builder& b, gc::BuildingType t, int level);  // what a building has gained up to this level: Extensions.cpp
+void outfit(Builder& b, gc::UnitType t, int tier, bool head);  // what a unit of a higher level carries on top: Outfits.cpp
+void shipOutfit(Builder& b, gc::UnitType t, int tier);         // Ships.cpp
+inline constexpr int kTiers = 3;                               // looks above the first one: levels 3 and 4, 5 and 6, 7
+inline int tierOf(int level) { return (level - 1) / 2; }
+
 struct Models {
     struct Shape { Mesh fine{}, coarse{}; };  // coarse is drawn from far away
     struct Pair { Shape body, head; bool hasHead = false; float headX = 0, headY = 0, height = 0; std::vector<Vent> vents; Vector2 muzzle{}; };
     std::array<Pair, gc::kUnitTypes> units;
+    std::array<std::array<Pair, kTiers>, gc::kUnitTypes> better;  // the same units at higher levels
+    const Pair& unit(gc::UnitType t, int level) const { const size_t i = static_cast<size_t>(t); return tierOf(level) > 0 ? better[i][static_cast<size_t>(tierOf(level) - 1)] : units[i]; }
     std::array<Pair, gc::kBuildingTypes> buildings;
+    std::array<std::array<Shape, gc::kLevels + 1>, gc::kBuildingTypes> extensions;  // from level 2 on; drawn over the building
     std::vector<Shape> town;  // in the order of townPlans()
     std::array<Shape, 3> rocks;
     Shape flag, shrub, palm, well, shell, missile, bomb, torpedo, crane, outriggers, footing;

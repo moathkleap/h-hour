@@ -161,7 +161,7 @@ void Client::hear(Tell kind, const std::string& content) {
         views.push_back(content);
         break;
     }
-    case Tell::Refused: { gc::Result r{}; a(r); if (a.finished() && r <= gc::Result::CityDown && refusals.size() < kReports) refusals.push_back(r); break; }
+    case Tell::Refused: { gc::Result r{}; a(r); if (a.finished() && r <= gc::Result::TopLevel && refusals.size() < kReports) refusals.push_back(r); break; }
     case Tell::Pong: { uint32_t n = 0; a(n); if (n == pings_) ping_ = std::chrono::duration<float, std::milli>(Clock::now() - pinged_).count(); break; }
     case Tell::News: { Report r{}; a(r.what); a(r.player); if (a.finished() && r.what <= News::Left && r.player < kSeats && news.size() < kReports) news.push_back(r); break; }
     default: break;

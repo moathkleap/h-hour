@@ -612,7 +612,7 @@ void Renderer::addLoad(const World& w, const Unit& ship, Vector3 at, float headi
         const UnitDef& d = w.data()[r.type];
         const float room = length * static_cast<float>(d.berth()) / berths, size = d.berth() == 1 ? 0.45f : d.berth() == 2 ? 0.33f : 0.36f;
         const Vector3 p = Vector3Add(at, Vector3Add(Vector3Scale(f, x - room / 2), {0, 0.103f, 0}));
-        const Models::Pair& m = models_.units[static_cast<size_t>(r.type)];
+        const Models::Pair& m = models_.unit(r.type, r.level);
         add(m.body, ship.owner, basis(p, f, {0, 1, 0}, size), {}, kUnitDetail * 0.6f);
         if (m.hasHead) add(m.head, ship.owner, basis(Vector3Add(p, Vector3Add(Vector3Scale(f, m.headX * size), {0, m.headY * size, 0})), f, {0, 1, 0}, size), {}, kUnitDetail * 0.6f);
         x -= room;
@@ -657,11 +657,11 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
             at.y = unitHeight(u, alpha);
             if (!inView(at, 1.5f)) continue;
             if (!u.aloft()) busy.push_back(p);
-            const Models::Pair& model = models_.units[static_cast<size_t>(u.type)];
+            const Models::Pair& model = models_.unit(u.type, u.level);
             const bool whole = a.id == b.id, hover = w.data()[u.type].hovers();
             const auto now = [&](float Pose::*v) { return whole ? mix(a.*v, b.*v, alpha) : b.*v; };
             const float heading = whole ? mixAngle(a.heading, b.heading, alpha) : b.heading, spun = now(&Pose::travel), engine = now(&Pose::engine);
-            addAircraft(model, u.owner, at, heading, now(&Pose::pitch), now(&Pose::roll), hover || u.alt < 1.3f, hover ? spun * 23 : 0, {(1 - u.hp / w.data()[u.type].hp) * 0.8f, 1000, 0, spun}, kUnitDetail);
+            addAircraft(model, u.owner, at, heading, now(&Pose::pitch), now(&Pose::roll), hover || u.alt < 1.3f, hover ? spun * 23 : 0, {(1 - u.hp / w.def(u).hp) * 0.8f, 1000, 0, spun}, kUnitDetail);
             if (hover && engine > 0.3f) discs_.push_back({{at.x, at.y + model.headY, at.z}, Vector3Normalize({std::cos(heading) * -std::sin(now(&Pose::pitch)), 1, std::sin(heading) * -std::sin(now(&Pose::pitch))}), 0.55f, engine});
             continue;
         }
@@ -671,7 +671,7 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
             at.y = (same ? mix(a.y, b.y, alpha) : b.y) + 0.006f * swell * std::sin(time_ * 0.9f + n);
             if (!inView(at, 1.6f)) continue;
             const float roll = (same ? mix(a.roll, b.roll, alpha) : b.roll) + 0.022f * swell * std::sin(time_ * 1.15f + n * 1.7f), pitch = (same ? mix(a.pitch, b.pitch, alpha) : b.pitch) + 0.01f * swell * std::sin(time_ * 0.83f + n * 2.3f);
-            addAircraft(models_.units[static_cast<size_t>(u.type)], u.owner, at, heading, pitch, roll, true, (same ? mixAngle(a.turret, b.turret, alpha) : b.turret) - heading, {(1 - u.hp / w.data()[u.type].hp) * 0.8f, kShip, 0, 0}, kUnitDetail);
+            addAircraft(models_.unit(u.type, u.level), u.owner, at, heading, pitch, roll, true, (same ? mixAngle(a.turret, b.turret, alpha) : b.turret) - heading, {(1 - u.hp / w.def(u).hp) * 0.8f, kShip, 0, 0}, kUnitDetail);
             if (!u.riders.empty()) addLoad(w, u, at, heading);
             continue;
         }
@@ -680,10 +680,10 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         const bool foot = w.data()[u.type].armor == Armor::Infantry;
         const float travel = mix(a.id == b.id ? a.travel : b.travel, b.travel, alpha);
         if (foot && u.moving) at.y += 0.008f * std::fabs(std::cos(travel * 17));
-        const float hurt = 1 - u.hp / w.data()[u.type].hp;
+        const float hurt = 1 - u.hp / w.def(u).hp;
         const bool same = a.id == b.id;
         if (w.data()[u.type].pump) {  // the pump rises over the well, the jacks go down
-            const Models::Pair& model = models_.units[static_cast<size_t>(u.type)];
+            const Models::Pair& model = models_.unit(u.type, u.level);
             const float heading = same ? mixAngle(a.heading, b.heading, alpha) : b.heading, set = same ? mix(a.engine, b.engine, alpha) : b.engine, r = 0.45f;
             Vec2 q = p;
             if (set > 0 && u.well >= 0)  // drawn exactly over the wellhead; the rules let it stop a hand's breadth beside it
@@ -696,25 +696,25 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
             if (set > 0.05f) add(models_.outriggers, u.owner, basis(Vector3Add(spot, Vector3Scale(up, 0.12f * (1 - set))), f, up, 1), {}, kUnitDetail);
             continue;
         }
-        addPair(models_.units[static_cast<size_t>(u.type)], u.owner, at, same ? mixAngle(a.heading, b.heading, alpha) : b.heading,
+        addPair(models_.unit(u.type, u.level), u.owner, at, same ? mixAngle(a.heading, b.heading, alpha) : b.heading,
                 same ? mixAngle(a.turret, b.turret, alpha) : b.turret, !foot, {foot ? 0 : hurt * 0.8f, 1000, 0, foot && !u.moving ? 0 : travel}, kUnitDetail, foot ? 0 : same ? mix(a.pitch, b.pitch, alpha) : b.pitch, foot ? 0 : same ? mix(a.roll, b.roll, alpha) : b.roll);
     }
     for (const Wreck& k : wrecks_) {
         if (w.data()[k.type].floats()) {  // settles by the stern or the bow, rolls over and goes down
             const float t = std::min(1.0f, k.age / 13), side = static_cast<int>(k.pos.x * 7) % 2 ? 1.0f : -1.0f;
             const Vector3 at{k.pos.x, k.y - 0.03f * std::min(1.0f, k.age) - 0.95f * t * t * t, k.pos.y};
-            if (inView(at, 1.6f)) addAircraft(models_.units[static_cast<size_t>(k.type)], kNeutral, at, k.heading, side * 0.62f * t * std::sqrt(t), side * 0.75f * t, true, 0.7f, {1, kShip, 0, 0}, kUnitDetail);
+            if (inView(at, 1.6f)) addAircraft(models_.unit(k.type, k.level), kNeutral, at, k.heading, side * 0.62f * t * std::sqrt(t), side * 0.75f * t, true, 0.7f, {1, kShip, 0, 0}, kUnitDetail);
             continue;
         }
         if (k.falling || w.data()[k.type].flies()) {
             const Vector3 at{k.pos.x, (k.falling ? k.y : ground(k.pos) - 0.04f) - std::max(0.0f, k.age - 22) * 0.06f, k.pos.y};
-            if (inView(at, 1.5f)) addAircraft(models_.units[static_cast<size_t>(k.type)], kNeutral, at, k.heading, k.pitch, k.roll, w.data()[k.type].hovers(), 0.5f, {1, 1000, 0, 0}, kUnitDetail);
+            if (inView(at, 1.5f)) addAircraft(models_.unit(k.type, k.level), kNeutral, at, k.heading, k.pitch, k.roll, w.data()[k.type].hovers(), 0.5f, {1, 1000, 0, 0}, kUnitDetail);
             continue;
         }
         const Vector3 at{k.pos.x, ground(k.pos) - std::max(0.0f, k.age - 22) * 0.06f, k.pos.y};
-        if (inView(at, 1.5f)) addPair(models_.units[static_cast<size_t>(k.type)], kNeutral, at, k.heading, k.heading + 0.7f, true, {1, 1000, 0, 0}, kUnitDetail);
+        if (inView(at, 1.5f)) addPair(models_.unit(k.type, k.level), kNeutral, at, k.heading, k.heading + 0.7f, true, {1, 1000, 0, 0}, kUnitDetail);
     }
-    const auto building = [&](BuildingType t, PlayerId owner, Vec2 pos, float progress, float hurt, float turn, float phase) {
+    const auto building = [&](BuildingType t, int level, PlayerId owner, Vec2 pos, float progress, float hurt, float turn, float phase) {
         const BuildingDef& d = w.data()[t];
         const float hw = static_cast<float>(d.w) / 2 - 0.2f, hh = static_cast<float>(d.h) / 2 - 0.2f;
         if (!inView({pos.x, ground(pos), pos.y}, 3.5f)) return;
@@ -723,6 +723,8 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         const Vector3 at{pos.x, y, pos.y};
         if (low < 1e8f) foundation(pos, d.w, d.h, y, low);
         addPair(models_.buildings[static_cast<size_t>(t)], owner, at, yardTurn(t, w.data(), pos), turn, false, {hurt, progress >= 1 ? 1000 : 0.06f + progress * height(t), 0, phase}, kBuildingDetail);
+        const float yaw = yardTurn(t, w.data(), pos);
+        if (level > 1 && progress >= 1) add(models_.extensions[static_cast<size_t>(t)][static_cast<size_t>(level)], owner, basis(at, {std::cos(yaw), 0, std::sin(yaw)}, {0, 1, 0}, 1), {hurt, 1000, 0, phase}, kBuildingDetail);
         if (progress < 1) {
             const float a = 2.4f + std::sin(time_ * 0.35f + pos.x) * 1.1f, size = 0.55f + 0.16f * height(t);
             add(models_.crane, kNeutral, basis({pos.x + hw - 0.05f, y + 0.05f, pos.y - hh + 0.05f}, {std::cos(a), 0, std::sin(a)}, {0, 1, 0}, size), {}, kBuildingDetail);
@@ -732,21 +734,22 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         if (!b.alive || (!all && !w.sees(me, b))) continue;
         const bool powered = !w.player(b.owner).lowPower();
         const float turn = b.type == BuildingType::Radar ? (powered ? time_ * 0.8f : 0.6f) : b.turret;
-        building(b.type, b.owner, b.pos, b.progress, 1 - b.hp / w.data()[b.type].hp, turn, b.done() && b.owner < work_.size() ? work_[b.owner] + static_cast<float>(b.id % 11) : 0);
+        building(b.type, b.level, b.owner, b.pos, b.progress, 1 - b.hp / w.def(b).hp, turn, b.done() && b.owner < work_.size() ? work_[b.owner] + static_cast<float>(b.id % 11) : 0);
     }
     if (!all)
         for (const auto& [id, r] : remembered_) {
             const Building* b = w.building(id);
-            if (!b || !w.sees(me, *b)) building(r.type, r.owner, r.pos, r.progress, 0, 0, static_cast<float>(id % 11));
+            if (!b || !w.sees(me, *b)) building(r.type, r.level, r.owner, r.pos, r.progress, 0, 0, static_cast<float>(id % 11));
         }
 
     for (const Exhibit& x : exhibits) {
         const Vector3 at{x.pos.x, ground(x.pos), x.pos.y};
         if (x.town >= 0 && x.town < static_cast<int>(models_.town.size())) add(models_.town[static_cast<size_t>(x.town)], kNeutral, basis(at, {std::cos(x.yaw), 0, std::sin(x.yaw)}, {0, 1, 0}, 1), {});
         if (x.building >= 0) addPair(models_.buildings[static_cast<size_t>(x.building)], x.owner, at, x.yaw, x.yaw, false, {x.damage, x.done < 1 ? x.done * models_.buildings[static_cast<size_t>(x.building)].height : 1000, 0, time_});
-        if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].flies()) addAircraft(models_.units[static_cast<size_t>(x.unit)], x.owner, at, x.yaw, 0, 0, true, w.data().units[static_cast<size_t>(x.unit)].hovers() ? 0.6f : 0, {x.damage, 1000, 0, 0});
-        else if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].floats()) addAircraft(models_.units[static_cast<size_t>(x.unit)], x.owner, at, x.yaw, 0, 0, true, 0, {x.damage, kShip, 0, 0});
-        else if (x.unit >= 0) addPair(models_.units[static_cast<size_t>(x.unit)], x.owner, at, x.yaw, x.yaw, true, {x.damage, 1000, 0, 0});
+        if (x.building >= 0 && x.level > 1) add(models_.extensions[static_cast<size_t>(x.building)][static_cast<size_t>(x.level)], x.owner, basis(at, {std::cos(x.yaw), 0, std::sin(x.yaw)}, {0, 1, 0}, 1), {x.damage, 1000, 0, time_});
+        if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].flies()) addAircraft(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, 0, 0, true, w.data().units[static_cast<size_t>(x.unit)].hovers() ? 0.6f : 0, {x.damage, 1000, 0, 0});
+        else if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].floats()) addAircraft(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, 0, 0, true, 0, {x.damage, kShip, 0, 0});
+        else if (x.unit >= 0) addPair(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, x.yaw, true, {x.damage, 1000, 0, 0});
     }
     for (const Well& well : map_->wells) {  // wells nobody is known to use
         const Vec2 p = well.pos();
@@ -1076,6 +1079,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
         if (i >= after_.size()) continue;
         const Vec2 step = u.pos - before_[i].pos, ahead = direction(u.heading);
         after_[i] = {u.alive ? u.id : 0, u.pos, u.heading, u.turret, before_[i].travel + step.x * ahead.x + step.y * ahead.y};
+        after_[i].level = u.level;
         if (u.alive && w.data()[u.type].flies()) {
             const bool known = before_[i].id == u.id, hover = w.data()[u.type].hovers();
             const Pose& a = before_[i];
@@ -1157,6 +1161,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
                 if (e.type == EventType::UnitDied && e.id == before_[i].id && static_cast<UnitType>(e.what) >= UnitType::Recon && (all || w.vision(me, e.pos) == 2))
                 {
                     Wreck k{static_cast<UnitType>(e.what), e.pos, before_[i].heading, 0};
+                    k.level = before_[i].level;
                     if (w.data().units[e.what].floats()) k.y = before_[i].y;
                     if (e.high > 0.3f) {  // shot down: it keeps its way and falls
                         k.falling = true;
@@ -1179,7 +1184,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
     });
     const bool mirror = w.mirrored() != kNeutral;  // the server then remembers what this player has seen
     for (const Building& b : w.buildings())
-        if (b.alive && b.owner != me && (mirror || w.sees(me, b))) remembered_[b.id] = {b.type, b.owner, b.pos, b.progress};
+        if (b.alive && b.owner != me && (mirror || w.sees(me, b))) remembered_[b.id] = {b.type, b.owner, b.pos, b.progress, b.level};
     std::erase_if(remembered_, [&](const auto& r) { return !w.building(r.first) && (mirror || w.vision(me, r.second.pos) == 2); });
 
     for (const Event& e : w.events()) {
@@ -1302,7 +1307,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
                     puff({at.x + back.x - back.y * 2 * s + rnd(-0.07f, 0.07f), at.y + 0.06f, at.z + back.y + back.x * 2 * s + rnd(-0.07f, 0.07f)}, {back.x * 0.5f + rnd(0.02f, 0.14f), rnd(0.12f, 0.24f), back.y * 0.5f}, rnd(0.8f, 1.7f) * big, 0.15f * big, 0.52f * big,
                          {tone.r, tone.g, tone.b, static_cast<unsigned char>(50 + 34 * much)}, false);
         }
-        if (u.hp < w.data()[u.type].hp * 0.4f && rnd() < 0.6f) puff({at.x, at.y + (u.aloft() ? 0.2f : 0.4f), at.z}, {rnd(0.28f, 0.52f), 0.8f, rnd(-0.18f, 0.02f)}, 1.6f, 0.13f, 0.32f, smokeTone(rnd(74, 122), 105), false);
+        if (u.hp < w.def(u).hp * 0.4f && rnd() < 0.6f) puff({at.x, at.y + (u.aloft() ? 0.2f : 0.4f), at.z}, {rnd(0.28f, 0.52f), 0.8f, rnd(-0.18f, 0.02f)}, 1.6f, 0.13f, 0.32f, smokeTone(rnd(74, 122), 105), false);
     }
     for (const Wreck& k : wrecks_)
         if (!k.falling && k.age < (w.data()[k.type].floats() ? 8.5f : 22.0f) && noted({k.pos.x, ground(k.pos), k.pos.y}, 2)) {
@@ -1325,7 +1330,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
                 if (rnd() < 0.3f) puff({p.x + 0.08f, p.y + 0.3f, p.z}, {0.3f, 0.6f, 0.06f}, 2.2f, 0.12f, 0.35f, {60, 56, 54, 80}, false);
             }
         }
-        const float hp = b.hp / w.data()[b.type].hp;
+        const float hp = b.hp / w.def(b).hp;
         if (hp < 0.55f) {
             const Vector3 p = Vector3Add(at, {rnd(-0.6f, 0.6f), 0.7f, rnd(-0.6f, 0.6f)});
             puff(p, {rnd(0.3f, 0.55f), rnd(0.7f, 1.1f), rnd(-0.18f, 0.02f)}, 2.6f, 0.34f, 0.45f, smokeTone(rnd(56, 108), 140), false);

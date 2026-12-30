@@ -8,7 +8,7 @@ namespace gc {
 float AiPlayer::knownFleetStrength(const World& w, int sea, Vec2 near, float radius) const {
     float s = 0;
     for (const auto& [id, k] : enemyUnits_) {
-        const UnitDef& d = w.data().units[k.type];
+        const UnitDef& d = w.data().at(static_cast<UnitType>(k.type), k.level);
         if (d.floats() && d.weapon.armed() && distance(k.pos, near) < radius && w.map().region(MoveClass::Ship, w.map().index(k.pos)) == sea) s += static_cast<float>(d.cost) / kCredit;
     }
     return s;
@@ -30,7 +30,7 @@ float AiPlayer::seaPrize(const World& w, int sea) const {
 float AiPlayer::fleetBudget(const World& w, int sea) const {
     float army = 0;
     for (const Unit& u : w.units())
-        if (const UnitDef& d = w.data()[u.type]; u.alive && u.owner == self_ && d.walks() && d.weapon.armed()) army += static_cast<float>(d.cost) / kCredit;
+        if (const UnitDef& d = w.def(u); u.alive && u.owner == self_ && d.walks() && d.weapon.armed()) army += static_cast<float>(d.cost) / kCredit;
     return army * (difficulty_ == Difficulty::Hard ? 0.4f : 0.25f) + knownFleetStrength(w, sea, home_, 1e9f) * 0.8f;
 }
 
@@ -42,7 +42,7 @@ int AiPlayer::yardSite(const World& w) const {
     const auto& sites = w.map().sites;
     int best = -1, yards = 0, served = 0;
     for (const Building& b : w.buildings())
-        if (b.alive && b.owner == self_ && w.data()[b.type].coast) { ++yards; served = w.map().seaAt(b.cx, b.cy, w.data()[b.type].w, w.data()[b.type].h); }
+        if (b.alive && b.owner == self_ && w.def(b).coast) { ++yards; served = w.map().seaAt(b.cx, b.cy, w.def(b).w, w.def(b).h); }
     if (yards > 1 || (yards && seaPrize(w, served) >= 6)) return -1;
     int most = 0;
     float prize = 0;
@@ -66,12 +66,12 @@ void AiPlayer::navy(World& w) {
     int sea = 0;
     float most = -1;
     for (const Building& b : w.buildings()) {
-        if (!b.alive || b.owner != self_ || !b.done() || !w.data()[b.type].coast) continue;
-        const int s = w.map().seaAt(b.cx, b.cy, w.data()[b.type].w, w.data()[b.type].h);
+        if (!b.alive || b.owner != self_ || !b.done() || !w.def(b).coast) continue;
+        const int s = w.map().seaAt(b.cx, b.cy, w.def(b).w, w.def(b).h);
         if (const float prize = seaPrize(w, s); prize > most) { most = prize; yard = &b; sea = s; }
     }
     for (const Unit& u : w.units())  // ships whose yard is gone fight on
-        if (!sea && u.alive && u.owner == self_ && w.data()[u.type].floats()) sea = w.map().region(MoveClass::Ship, w.map().index(u.pos));
+        if (!sea && u.alive && u.owner == self_ && w.def(u).floats()) sea = w.map().region(MoveClass::Ship, w.map().index(u.pos));
     if (!sea) return;
     if (yard) trainFleet(w, *yard, sea);
     sail(w, sea);
@@ -90,7 +90,7 @@ void AiPlayer::trainFleet(World& w, const Building& yard, int sea) {
         troops += d.walks() && d.weapon.armed();
     };
     for (const Unit& u : w.units())
-        if (u.alive && u.owner == self_ && (!w.data()[u.type].floats() || w.map().region(MoveClass::Ship, w.map().index(u.pos)) == sea)) count(u.type);
+        if (u.alive && u.owner == self_ && (!w.def(u).floats() || w.map().region(MoveClass::Ship, w.map().index(u.pos)) == sea)) count(u.type);
     for (const QueueItem& q : yard.queue) count(q.type);
     for (const auto& [id, k] : enemyUnits_) { theirs += w.data().units[k.type].floats(); subs += w.data().units[k.type].dives(); }
     if (!yard.queue.empty()) return;
@@ -108,11 +108,11 @@ void AiPlayer::trainFleet(World& w, const Building& yard, int sea) {
         float best = 0;
         for (const auto& [t, value] : wish) {
             const float v = value * (0.85f + 0.3f * rng_.unit());
-            if (w.data()[t].tech <= me.tech && v > best) { best = v; pick = t; }
+            if (w.data()[t].tech <= std::min<int>(me.tech, yard.level) && v > best) { best = v; pick = t; }
         }
     }
     if (pick == UnitType::Count || static_cast<float>(me.upkeepPerSecond) > static_cast<float>(me.incomePerSecond) * tuning().upkeepShare) return;
-    const Money cost = w.data()[pick].cost;
+    const Money cost = w.data().at(pick, yard.level).cost;
     if (worth + static_cast<float>(cost) / kCredit > fleetBudget(w, sea)) return;
     if (warships < 1 + troops / 8) fleetSaving_ = cost;  // the army waits until this one is paid for
     if (me.ledger.balance() - cost < (fleetSaving_ ? 0 : saving_ / 2) || w.canProduce(self_, yard, pick) != Result::Ok) return;
@@ -147,10 +147,10 @@ void AiPlayer::sail(World& w, int sea) {
     bool docks = false, guns = false;
     float nearHome = 1e9f;
     for (const Building& b : w.buildings())
-        if (b.alive && b.owner == self_ && b.done() && w.data()[b.type].coast && w.map().seaAt(b.cx, b.cy, w.data()[b.type].w, w.data()[b.type].h) == sea) { harbour = w.harbour(b); docks = true; }
+        if (b.alive && b.owner == self_ && b.done() && w.def(b).coast && w.map().seaAt(b.cx, b.cy, w.def(b).w, w.def(b).h) == sea) { harbour = w.harbour(b); docks = true; }
     Vec2 centre{};
     for (const Unit& u : w.units()) {
-        const UnitDef& d = w.data()[u.type];
+        const UnitDef& d = w.def(u);
         if (!u.alive || u.owner != self_ || u.scripted || !d.floats() || !d.weapon.armed() || w.map().region(MoveClass::Ship, w.map().index(u.pos)) != sea) continue;
         if (docks && tuning().saveDamaged && u.hp < d.hp * 0.35f && !resting_.count(u.id)) { hurt.push_back(u.id); resting_.insert(u.id); }
         if (resting_.count(u.id)) continue;
@@ -226,7 +226,7 @@ int AiPlayer::landingSite(const World& w, int sea, Vec2 from) const {
 
 void AiPlayer::invade(World& w, int sea) {
     const auto dismiss = [&] { std::erase_if(roles_, [](const auto& r) { return r.second == Role::Marine; }); landSite_ = -1; };
-    const auto usable = [&](const Unit& u) { return u.alive && u.owner == self_ && !u.scripted && w.data()[u.type].hold > 0 && w.map().region(MoveClass::Ship, w.map().index(u.pos)) == sea; };
+    const auto usable = [&](const Unit& u) { return u.alive && u.owner == self_ && !u.scripted && w.def(u).hold > 0 && w.map().region(MoveClass::Ship, w.map().index(u.pos)) == sea; };
     const Unit* ship = w.unit(lander_);
     if (ship && !usable(*ship)) ship = nullptr;
     if (!ship) {

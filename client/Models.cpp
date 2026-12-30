@@ -10,21 +10,31 @@
 void Models::build(const std::function<void(float)>& told) {
     struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach; Builder b; };
     std::vector<Job> jobs;
-    jobs.reserve(256);
+    jobs.reserve(640);
     const auto want = [&](Shape& s, std::function<void(Builder&)> make, float reach, bool ground, float least = 0.11f) {
         jobs.push_back({make, &s.fine, 0, ground, reach, {}});
         jobs.push_back({make, &s.coarse, least, ground, reach, {}});
     };
-    const auto pair = [&](Pair& p, const ModelPlan& plan, float reach, float least) {
-        want(p.body, plan.body, reach, true, least);
-        if (plan.head) want(p.head, plan.head, reach, false, least);
+    const auto pair = [&](Pair& p, const ModelPlan& plan, float reach, float least, gc::UnitType type = {}, int tier = 0) {
+        const auto dressed = [type, tier](void (*make)(Builder&), bool head) -> std::function<void(Builder&)> {
+            if (!tier) return make;
+            return [=](Builder& b) { make(b); outfit(b, type, tier, head); };
+        };
+        want(p.body, dressed(plan.body, false), reach, true, least);
+        if (plan.head) want(p.head, dressed(plan.head, true), reach, false, least);
         p.hasHead = plan.head != nullptr;
         p.headX = plan.headX; p.headY = plan.headY; p.height = plan.height;
         p.vents = plan.vents;
         p.muzzle = plan.muzzle;
     };
-    for (size_t i = 0; i < units.size(); ++i) pair(units[i], vehiclePlans()[i], gc::GameData::ship(static_cast<gc::UnitType>(i)) ? 0.12f : 0.22f, i < 2 ? 0.03f : 0.06f);
+    for (size_t i = 0; i < units.size(); ++i) {
+        const gc::UnitType t = static_cast<gc::UnitType>(i);
+        const float reach = gc::GameData::ship(t) ? 0.12f : 0.22f, least = i < 2 ? 0.03f : 0.06f;
+        for (int tier = 0; tier <= kTiers; ++tier) pair(tier ? better[i][static_cast<size_t>(tier - 1)] : units[i], vehiclePlans()[i], reach, least, t, tier);
+    }
     for (size_t i = 0; i < buildings.size(); ++i) pair(buildings[i], structurePlans()[i], 0.5f, 0.11f);
+    for (size_t i = 0; i < buildings.size(); ++i)
+        for (int l = 2; l <= gc::kLevels; ++l) want(extensions[i][static_cast<size_t>(l)], [i, l](Builder& b) { extension(b, static_cast<gc::BuildingType>(i), l); }, 0.3f, true, 0.11f);
     town.resize(townPlans().size());
     for (size_t i = 0; i < town.size(); ++i) want(town[i], townPlans()[i].body, 0.3f, true, 0.09f);
     for (int i = 0; i < 3; ++i) want(rocks[static_cast<size_t>(i)], [i](Builder& b) { rock(b, i); }, 0.15f, true, 0.05f);

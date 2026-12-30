@@ -207,7 +207,7 @@ struct Reader {
             else return fail("base <city> or camp");
             for (; i + 1 < w.size() && error.empty(); i += 2) {
                 if (w[i] == "funds") s.funds = static_cast<Money>(whole(w[i + 1], 0)) * kCredit;
-                else if (w[i] == "tech") { s.tech = whole(w[i + 1]); if (s.tech > 2) fail("technology is 1 or 2"); }
+                else if (w[i] == "tech") { s.tech = whole(w[i + 1]); if (s.tech > kLevels) fail("the level is 1 to 7"); }
                 else fail("unknown word: " + w[i]);
             }
             if (i != w.size()) fail("a word is left over");
@@ -362,7 +362,7 @@ void World::deploy(const Force& f, float size) {
             const EntityId id = map_.inside(at) ? spawnUnit(f.owner, t.type, at) : 0;
             Unit* u = mutableUnit(id);
             if (!u) continue;
-            if (d.hold) for (const Troop& r : f.load) for (int n = 0; n < r.count; ++n) u->riders.push_back({r.type, data_[r.type].hp});
+            if (d.hold) for (const Troop& r : f.load) for (int n = 0; n < r.count; ++n) u->riders.push_back({r.type, data_[r.type].hp, static_cast<uint8_t>(data_[r.type].tech)});
             if (f.tag >= 0) mission_.tags[static_cast<size_t>(f.tag)].push_back(id);
             if (d.pump && !foe) u->order.type = OrderType::Haul;
             if (d.flies()) continue;  // the base they come from commands them
@@ -391,7 +391,7 @@ void World::beginMission() {
     const MissionDef& m = *def_;
     mission_.tags.resize(m.tags.size());
     for (size_t p = 0; p < 2; ++p) {
-        players_[p].tech = m.sides[p].tech;
+        players_[p].tech = players_[p].footing = m.sides[p].tech;
         for (int s : m.sides[p].holds) sites_[static_cast<size_t>(s)].owner = static_cast<PlayerId>(p);
     }
     for (const Building& b : buildings_) if (b.alive && b.owner == 1 && b.type == BuildingType::Hq) mission_.tags[0].push_back(b.id);

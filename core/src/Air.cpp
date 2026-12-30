@@ -11,19 +11,19 @@ float approach(float v, float goal, float step) { return v + std::clamp(goal - v
 }  // namespace
 
 int World::freePads(const Building& b) const {
-    int n = data_[b.type].pads;
+    int n = def(b).pads;
     for (const Unit& u : units_) n -= u.alive && u.base == b.id;
     return n - static_cast<int>(b.queue.size());
 }
 
 // A row below the taxiway, west to east.
 Vec2 World::padPos(const Building& b, int pad) const {
-    const int n = std::max(1, data_[b.type].pads);
+    const int n = std::max(1, def(b).pads);
     return b.pos + Vec2{(static_cast<float>(pad) - static_cast<float>(n - 1) * 0.5f) * 4.8f / static_cast<float>(n), kPadRow};
 }
 
 bool World::ready(const Unit& u) const {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     return u.fuel >= d.fuel * 0.6f && u.ammo >= std::ceil(static_cast<float>(d.ammo) * 0.5f);
 }
 
@@ -33,9 +33,9 @@ bool World::takePad(Unit& u) {
     u.base = 0;
     const Building* best = nullptr;
     for (const Building& b : buildings_)
-        if (b.alive && b.owner == u.owner && b.done() && data_[b.type].pads && freePads(b) > 0 && (!best || distance(b.pos, u.pos) < distance(best->pos, u.pos))) best = &b;
+        if (b.alive && b.owner == u.owner && b.done() && def(b).pads && freePads(b) > 0 && (!best || distance(b.pos, u.pos) < distance(best->pos, u.pos))) best = &b;
     if (!best) return false;
-    for (int i = 0; i < data_[best->type].pads; ++i) {
+    for (int i = 0; i < def(*best).pads; ++i) {
         const bool taken = std::any_of(units_.begin(), units_.end(), [&](const Unit& o) { return o.alive && o.base == best->id && o.pad == i; });
         if (taken) continue;
         u.base = best->id;
@@ -48,7 +48,7 @@ bool World::takePad(Unit& u) {
 void World::crash(Unit& u) {
     u.alive = false;
     ++players_[u.owner].stats.unitsLost;
-    emit({EventType::UnitDied, u.pos, {}, u.owner, static_cast<uint8_t>(u.type), u.id, data_[u.type].radius, Warhead::Bullet, u.alt});
+    emit({EventType::UnitDied, u.pos, {}, u.owner, static_cast<uint8_t>(u.type), u.id, def(u).radius, Warhead::Bullet, u.alt});
 }
 
 // Turns towards the point and moves on. Close to the edge of what may be flown over it slides along it.
@@ -69,7 +69,7 @@ void World::steer(Unit& u, Vec2 at, float topSpeed, float turnRate) {
 
 // Straight to the goal, or around protected cities when one lies in the way. Helicopters stop `hold` cells short.
 void World::flyTo(Unit& u, Vec2 goal, float hold) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     Vec2 at = goal;
     if (!nav_.lineClear(MoveClass::Air, u.pos, goal, 255)) {
         const int here = map_.index(u.pos);
@@ -98,7 +98,7 @@ void World::flyTo(Unit& u, Vec2 goal, float hold) {
 
 // Jets circle, helicopters hover.
 void World::loiter(Unit& u, Vec2 centre) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     if (d.hovers()) { flyTo(u, centre, 0); return; }
     const float ring = std::max(2.4f, d.speed / d.turnRate * 1.35f), away = distance(u.pos, centre);
     if (away > ring * 1.6f) { flyTo(u, centre, 0); return; }
@@ -107,7 +107,7 @@ void World::loiter(Unit& u, Vec2 centre) {
 }
 
 void World::attackRun(Unit& u, const Aim& a) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     const Weapon& w = d.weapon;
     const Vec2 to = a.pos - u.pos;
     const float left = length(to), off = std::fabs(wrapAngle(std::atan2(to.y, to.x) - u.heading));
@@ -134,7 +134,7 @@ void World::attackRun(Unit& u, const Aim& a) {
 }
 
 void World::flyMission(Unit& u) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     const Weapon& w = d.weapon;
     const float cruise = d.hovers() ? kHoverHeight : kJetHeight;
     u.alt = approach(u.alt, cruise, 1.8f * kDt);
@@ -237,7 +237,7 @@ bool World::taxi(Unit& u, Vec2 to) {
 }
 
 void World::updateAircraft(Unit& u) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     u.moving = false;
     u.cooldown = std::max(0.0f, u.cooldown - kDt * (u.supplied ? 1.0f : 0.7f));
     u.turret = u.heading;
@@ -264,7 +264,8 @@ void World::updateAircraft(Unit& u) {
         const Player& p = players_[u.owner];
         u.alt = u.speed = 0;
         u.target = 0;
-        const float part = kDt / kServiceSeconds * p.powerFactor() * (u.supplied ? 1.0f : 0.5f);
+        const Building* home = building(u.base);
+        const float part = kDt / kServiceSeconds * (home ? def(*home).work : 1) * p.powerFactor() * (u.supplied ? 1.0f : 0.5f);
         u.fuel = std::min(d.fuel, u.fuel + d.fuel * part);
         u.ammo = std::min(static_cast<float>(d.ammo), u.ammo + static_cast<float>(d.ammo) * part);
         const float turn = 2 * kDt;  // nose towards the taxiway

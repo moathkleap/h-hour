@@ -220,11 +220,11 @@ int main(int argc, char** argv) {
 
     const std::string dir = home + "data";
     const auto load = [&](const char* name, std::string& out) { bool ok = false; out = gc::readFile(dir + "/" + name, ok); return ok; };
-    std::string units, buildings, damage, cells, sites, oil, missions;
-    if (!load("rules/units.csv", units) || !load("rules/buildings.csv", buildings) || !load("rules/damage.csv", damage) || !load("map/saudi.gcmap", cells) || !load("map/sites.csv", sites) || !load("map/oil.csv", oil) || !load("missions/campaign.txt", missions))
+    std::string units, buildings, damage, levels, cells, sites, oil, missions;
+    if (!load("rules/units.csv", units) || !load("rules/buildings.csv", buildings) || !load("rules/damage.csv", damage) || !load("rules/levels.csv", levels) || !load("map/saudi.gcmap", cells) || !load("map/sites.csv", sites) || !load("map/oil.csv", oil) || !load("missions/campaign.txt", missions))
         return fatal("The data folder is missing or incomplete: " + dir);
     auto data = std::make_unique<gc::GameData>();
-    if (const std::string err = data->load(units, buildings, damage); !err.empty()) return fatal(err);
+    if (const std::string err = data->load(units, buildings, damage, levels); !err.empty()) return fatal(err);
     auto map = std::make_unique<gc::Map>();
     if (const std::string err = map->load(cells, sites, oil); !err.empty()) return fatal(err);
     gc::Campaign campaign;

@@ -2,7 +2,7 @@
 # Cities and oil fields are real places on the map. The enemy, the Crimson Force, is invented.
 #
 #   mission <id>                        starts a mission; the lines below belong to it
-#   me|foe base <city> funds <n> tech <1|2>     with a headquarters;  "camp" instead: troops only
+#   me|foe base <city> funds <n> tech <1-7>     with a headquarters;  "camp" instead: troops only
 #   commander easy|normal|hard          how well the enemy's headquarters plays at the middle level
 #   limit / par <seconds>               time allowed / time that earns the third star
 #   theatre <x y x y>                  corner to corner; outside it no city can be taken and nothing built
@@ -48,7 +48,7 @@ pin quwayiyah
 theatre 135 95 300 290
 brief حائل محاصرة ومخزون وقودها ينفد. ستة صهاريج محمّلة تنتظر في السليل. | Ha'il is cut off and running out of fuel. Six loaded tankers are waiting in As Sulayyil.
 brief رافقها شمالًا عبر الرياض وبريدة. القوة القرمزية نصبت كمائن على الطريق، فأرسل الاستطلاع والمدرعات أمامها. | Escort them north through Riyadh and Buraydah. The Crimson Force has laid ambushes on the road: send scouts and armour ahead.
-me camp funds 4000 tech 2
+me camp funds 4000 tech 3
 foe camp funds 40000
 limit 1200
 par 540
@@ -116,8 +116,8 @@ pin arar
 theatre 100 15 325 165
 brief من مطار أقامته في عرعر تضرب القوة القرمزية مدن الشمال. ثلاث بطاريات صواريخ تحميه. | From an airfield it built at Arar the Crimson Force strikes the cities of the north. Three missile batteries protect it.
 brief أسكت البطاريات أولًا، ثم دمّر القاعدة الجوية. الصواريخ والأبراج بلا كهرباء لا تعمل. | Silence the batteries first, then destroy the air base. Missiles and turrets do nothing without power.
-me base rafha funds 8000 tech 2
-foe camp funds 60000 tech 2
+me base rafha funds 8000 tech 3
+foe camp funds 60000 tech 3
 par 900
 holds me rafha hafar hail buraydah
 holds foe arar sakaka
@@ -154,8 +154,8 @@ pin jubail:10,-6
 theatre 255 75 350 185
 brief أسطول قرمزي يخرج من ميناء احتله في الخفجي ويقطع طرق النفط البحرية. | A Crimson fleet sails from a port it seized at Khafji and cuts the sea lanes of the oil trade.
 brief ابنِ أسطولك في الجبيل، واكسر الحصار، ثم دمّر الميناء. | Build your own fleet at Jubail, break the blockade, then destroy the port.
-me base jubail funds 7000 tech 2
-foe camp funds 60000 tech 2
+me base jubail funds 7000 tech 4
+foe camp funds 60000 tech 3
 par 1200
 holds me jubail dammam
 holds foe khafji
@@ -189,8 +189,8 @@ pin qunfudhah
 theatre 105 255 190 366
 brief القنفذة في يد القوة القرمزية، والطريق البري إليها مقطوع. الطريق الوحيد من البحر. | Al Qunfudhah is in Crimson hands and the road to it is cut. The only way in is from the sea.
 brief لديك أسطول واحد وثلاث سفن إنزال محمّلة. لا قاعدة ولا إمداد حتى تسقط المدينة. | You have one fleet and three loaded landing ships. There is no base and no supply until the city is yours.
-me camp funds 15000 tech 2
-foe camp funds 40000 tech 2
+me camp funds 15000 tech 3
+foe camp funds 40000 tech 3
 limit 1500
 par 660
 holds me jizan
@@ -254,8 +254,8 @@ pin tabuk
 theatre 0 5 335 205
 brief هنا بدأت الحرب وهنا تنتهي. المقر القرمزي الرئيسي في تبوك، ومعه أقوى قواتهم. | The war began here and ends here. The main Crimson headquarters is at Tabuk, with the best of their forces.
 brief إمداداتهم تصل عبر ضباء والوجه، فاقطع الساحل يضعف العدو. ومصفاتنا شرق الرياض تعيش على حقلي أبو جفان وخريص: احمها وزد آلاتها. | Their supplies come in through Duba and Al Wajh: cut the coast and they weaken. Our refinery east of Riyadh lives on the fields of Abu Jifan and Khurais: guard it and add extractors.
-me base hail funds 12000 tech 2
-foe base tabuk funds 5000 tech 2
+me base hail funds 12000 tech 4
+foe base tabuk funds 5000 tech 3
 commander normal
 par 2100
 holds me hail buraydah rafha hafar riyadh

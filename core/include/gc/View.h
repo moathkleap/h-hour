@@ -13,6 +13,7 @@ struct UnitView {
     UnitType type{};
     PlayerId owner = 0;
     uint16_t x = 0, y = 0, heading = 0, turret = 0, hp = 0;
+    uint8_t level = 1;
     uint8_t flags = 0;  // moving, supplied, surfaced, away, eastward, spotted
     OrderType order{};
     uint16_t gx = 0, gy = 0;
@@ -28,7 +29,7 @@ struct UnitView {
     uint16_t alt = 0, speed = 0;
     uint8_t ammo = 0;
     uint16_t fuel = 0;
-    std::vector<uint16_t> riders;  // type in the low six bits, health above
+    std::vector<uint16_t> riders;  // type in the low six bits, then three for the level, health above in parts of 127
     static constexpr int kGroups = 8;
     void group(Archive& a, int g);
 };
@@ -38,9 +39,10 @@ struct BuildingView {
     BuildingType type{};
     PlayerId owner = 0;
     uint16_t cx = 0, cy = 0, hp = 0, progress = 0, turret = 0;
+    uint8_t level = 1, upgrade = 0;  // 0: none under way, otherwise one more than its progress in parts of 250
     uint8_t flags = 0;  // repairing, has a rally point
     uint16_t rx = 0, ry = 0;
-    std::vector<uint16_t> queue;  // type in the low six bits, progress above
+    std::vector<uint16_t> queue;  // type in the low six bits, then three for the level, progress above in parts of 100
     uint32_t oil = 0;
     static constexpr int kGroups = 5;
     void group(Archive& a, int g);

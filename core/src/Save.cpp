@@ -13,6 +13,7 @@ uint64_t checksum(std::string_view s) {
     for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
     return h;
 }
+constexpr int kBefore = 4;  // the level at which every type of the versions before is open
 template <class E> void choice(Archive& a, E& e) { a(e); a.require(e < E::Count); }
 void weapon(Archive& a, Weapon& w) {
     for (float* f : {&w.range, &w.minRange, &w.damage, &w.reload, &w.splash, &w.projectileSpeed}) a(*f);
@@ -69,7 +70,10 @@ void World::io(Archive& a) {
     for (Player& p : players_) {
         p.ledger.io(a);
         a(p.tech);
-        a.require(p.tech >= 1 && p.tech <= 2);
+        if (a.version < 10 && p.tech == 2) p.tech = kBefore;  // there were two steps then, and the second one opened everything
+        a.require(p.tech >= 1 && p.tech <= kLevels);
+        if (a.version >= 10) { a(p.footing); a.require(p.footing >= 1 && p.footing <= kLevels); }
+        else p.footing = def_ ? p.tech : 1;
         a(p.research);
         a.require(p.research <= 1);
         a(p.defeated); a(p.unpaid); a(p.powerMade); a(p.powerUsed); a(p.incomePerSecond); a(p.upkeepPerSecond); a(p.oilPerSecond);
@@ -94,6 +98,8 @@ void World::io(Archive& a) {
         a(u.moving); a(u.supplied);
         place(u.pos);
         angle(u.heading); angle(u.turret);
+        if (a.version >= 10) { a(u.level); a(u.struck); a.require(u.level >= 1 && u.level <= kLevels && u.struck <= tick_); }
+        else if (a.ok()) u.level = static_cast<uint8_t>(data_[u.type].tech);
         a(u.hp); a(u.cooldown); a(u.target);
         a(u.order.type);
         a.require(u.order.type <= OrderType::Land);
@@ -104,11 +110,11 @@ void World::io(Archive& a) {
         a(u.flight); a(u.pad); a(u.leg); a(u.side); a(u.away); a(u.base); a(u.alt); a(u.speed); a(u.ammo); a(u.fuel);
         a.require(u.flight <= Flight::TaxiIn && u.leg < 3 && (u.side == 1 || u.side == -1) && u.alt >= 0 && u.alt < 50 && u.speed >= 0 && u.speed < 50 && u.ammo >= 0 && u.ammo < 1000 && u.fuel >= 0 && u.fuel < 1e5f);
         a.require(!a.ok() || !u.alive || (data_[u.type].flies() == (u.flight != Flight::None) && u.pad <= data_[data_[u.type].producer].pads));
-        a.list(u.riders, [&](Rider& r) { choice(a, r.type); a(r.hp); a.require(r.hp > 0 && (!a.ok() || data_[r.type].berth() > 0)); });
+        a.list(u.riders, [&](Rider& r) { choice(a, r.type); a(r.hp); if (a.version >= 10) { a(r.level); a.require(r.level >= 1 && r.level <= kLevels); } else if (a.ok()) r.level = static_cast<uint8_t>(data_[r.type].tech); a.require(r.hp > 0 && (!a.ok() || data_[r.type].berth() > 0)); });
         a(u.spotted); a(u.surfaced);
         if (a.version >= 8) { a(u.plan); choice(a, u.duty); place(u.hub); place(u.post); }
         a.require(!a.ok() || (room(u) >= 0 && u.surfaced >= 0 && u.surfaced <= kSurfaceSeconds && (u.order.type != OrderType::Board || data_[u.type].berth() > 0) && (u.order.type != OrderType::Land || data_[u.type].hold > 0)));
-        a.require(u.cargo >= 0 && (!a.ok() || u.cargo <= data_[u.type].cargo) && (!a.ok() || u.order.type != OrderType::Haul || data_[u.type].cargo > 0));
+        a.require(u.cargo >= 0 && (!a.ok() || u.cargo <= def(u).cargo) && (!a.ok() || u.order.type != OrderType::Haul || data_[u.type].cargo > 0));
     });
     slot = 0;
     a.list(buildings_, [&](Building& b) {
@@ -118,12 +124,20 @@ void World::io(Archive& a) {
         owner(b.owner, false);
         a(b.alive); a(b.repairing); a(b.hasRally); a(b.cx); a(b.cy);
         place(b.pos);
+        if (a.version >= 10) { a(b.level); a(b.upgrade); a.require(b.level >= 1 && b.level <= kLevels && b.upgrade <= 1 && (b.level < kLevels || !b.upgrading())); }
         a(b.hp); a(b.progress); angle(b.turret); a(b.cooldown); a(b.target);
         place(b.rally);
-        a.list(b.queue, [&](QueueItem& q) { choice(a, q.type); a(q.progress); });
+        a.list(b.queue, [&](QueueItem& q) { choice(a, q.type); a(q.progress); if (a.version >= 10) { a(q.level); a.require(q.level >= 1 && q.level <= kLevels); } else if (a.ok()) q.level = static_cast<uint8_t>(data_[q.type].tech); });
         a(b.oil);
         a.require(b.queue.size() <= static_cast<size_t>(kQueueMax) && b.oil >= 0);
         if (!a.ok()) return;
+        if (a.version < 10) {  // what made tanks and destroyers then still does
+            b.level = static_cast<uint8_t>(data_[b.type].level);
+            if (gathers(data_[b.type], b.type) && b.alive && players_[b.owner].tech > 1) {
+                b.level = static_cast<uint8_t>(players_[b.owner].tech);
+                b.hp *= def(b).hp / data_[b.type].hp;
+            }
+        }
         const BuildingDef& d = data_[b.type];
         a.require(b.cx >= 0 && b.cy >= 0 && b.cx + d.w <= map_.w && b.cy + d.h <= map_.h);
         a.require(distance(b.pos, Vec2{static_cast<float>(b.cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(b.cy) + static_cast<float>(d.h) * 0.5f}) < 0.01f);
@@ -175,7 +189,7 @@ void World::io(Archive& a) {
 }
 
 void AiPlayer::io(Archive& a) {
-    const auto known = [&](Known& k) { a(k.pos); a(k.type); a(k.seen); a.require(k.type < std::max(kUnitTypes, kBuildingTypes)); };
+    const auto known = [&](Known& k) { a(k.pos); a(k.type); a(k.seen); if (a.version >= 10) { a(k.level); a.require(k.level >= 1 && k.level <= kLevels); } a.require(k.type < std::max(kUnitTypes, kBuildingTypes)); };
     a(self_);
     a(difficulty_);
     a.require(difficulty_ <= Difficulty::Hard);

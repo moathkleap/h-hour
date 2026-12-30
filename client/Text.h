@@ -30,7 +30,7 @@ inline std::string result(gc::Result r) {
     case Result::NotVisible: return pick("الهدف خارج الرؤية", "The target is out of sight");
     case Result::NoFunds: return pick("الرصيد غير كافٍ", "Not enough credits");
     case Result::NeedsBuilding: return pick("يتطلب مبنى آخر أولًا", "Requires another building first");
-    case Result::NeedsTech: return pick("يتطلب التقنية المستوى 2", "Requires technology level 2");
+    case Result::NeedsTech: return pick("يتطلب مستوى أعلى", "Requires a higher level");
     case Result::BadPlacement: return pick("الموقع غير صالح للبناء", "You cannot build here");
     case Result::TooFar: return pick("بعيد جدًا عن قاعدتك", "Too far from your base");
     case Result::QueueFull: return pick("طابور الإنتاج ممتلئ", "The production queue is full");
@@ -51,6 +51,8 @@ inline std::string result(gc::Result r) {
     case Result::InCity: return pick("داخل الأحياء السكنية: ابنِ حول المدينة", "Among the houses: build around the city");
     case Result::KeepWell: return pick("المكان محجوز لبئر النفط", "Kept free for the oil well");
     case Result::CityDown: return pick("المدينة تحت النار: البناء حولها متوقف حتى تتعافى", "The city is under fire: no building around it until it recovers");
+    case Result::NeedsHq: return pick("طوّر مقر القيادة إلى مستواك الحالي أولًا", "Raise headquarters to your present level first");
+    case Result::TopLevel: return pick("هذا أعلى مستوى", "This is the highest level");
     case Result::Invalid: return pick("أمر غير صالح", "Invalid order");
     }
     return "";
@@ -88,7 +90,7 @@ inline std::string about(gc::BuildingType t) {
     case BuildingType::Factory: return pick("ينتج المركبات والدبابات والمدفعية", "Builds vehicles, tanks and artillery");
     case BuildingType::Logistics: return pick("دخل ثابت كل ثانية", "Steady income every second");
     case BuildingType::Radar: return pick("يكشف منطقة واسعة حوله", "Reveals a wide area");
-    case BuildingType::Research: return pick("يتيح تطوير التقنية للمستوى 2", "Allows technology level 2");
+    case BuildingType::Research: return pick("منه ترتقي إلى المستويات الأعلى حتى السابع", "Takes you to the higher levels, up to the seventh");
     case BuildingType::Repair: return pick("يصلح المركبات القريبة منه", "Repairs vehicles nearby");
     case BuildingType::Turret: return pick("مدفع دفاعي يحتاج إلى الكهرباء", "Defensive gun, needs power");
     case BuildingType::OilPump: return pick("توضع على بئر نفط قربها إحدى وحداتك", "Goes on a well with one of your units near");
@@ -104,6 +106,21 @@ inline std::string field(const gc::OilField& f) {
 }
 inline std::string force(gc::PlayerId p) {
     return p == 0 ? pick("قواتك", "Your forces") : p == 1 ? pick("القوة القرمزية", "Crimson Force") : pick("محايدة", "Neutral");
+}
+
+inline std::string level(int n) { return pick("المستوى ", "Level ") + std::to_string(n); }
+// What a level brings besides new types and better figures.
+inline std::string perk(int n) {
+    switch (n) {
+    case 1: return pick("البداية: القاعدة والمشاة والمركبات والنفط", "The beginning: base, infantry, vehicles and oil");
+    case 2: return pick("البناء أبعد عن القاعدة", "Building further from the base");
+    case gc::kMendLevel: return pick("القوات تصلح نفسها حين تبتعد عن القتال", "Units patch themselves up away from the fighting");
+    case gc::kLineLevel: return pick("خط إنتاج ثانٍ: وحدتان في وقت واحد", "A second line: two units at the same time");
+    case gc::kGuardLevel: return pick("حماية نشطة للآليات من الصواريخ، ودروع للمشاة ضد الرصاص", "Active protection against missiles, body armour against bullets");
+    case gc::kOpticsLevel: return pick("مدى أبعد ورؤية أبعد للقوات", "Units see and shoot further");
+    case gc::kWatchLevel: return pick("خط إنتاج ثالث، والمقر يرى كل المدن من الفضاء", "A third line, and headquarters see every city from space");
+    default: return "";
+    }
 }
 
 }  // namespace text

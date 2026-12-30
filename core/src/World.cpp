@@ -28,7 +28,7 @@ T& allocate(std::vector<T>& pool, bool building) {
 const char* toString(Result r) {
     constexpr const char* k[] = {"ok", "game over", "not yours", "bad target", "not visible", "no funds", "needs building",
                                  "needs technology", "bad placement", "too far", "queue full", "busy", "unreachable", "invalid", "needs an oil well", "needs a unit nearby", "needs a free parking place", "wrong weapon", "needs the coast", "needs a shipyard on this sea", "no room on board", "not part of this mission",
-                                 "taken by another building", "on a road", "too steep", "no way for vehicles", "inside the city", "kept free for the well", "the city is under fire"};
+                                 "taken by another building", "on a road", "too steep", "no way for vehicles", "inside the city", "kept free for the well", "the city is under fire", "headquarters have to reach that level first", "nothing above this level"};
     return k[static_cast<int>(r)];
 }
 
@@ -169,7 +169,7 @@ void World::shareTrade() {
         players_[p].trade += std::llround(std::clamp((near[p] / least - 1) / 0.6f, 0.0f, 1.0f) * static_cast<float>(kTradeAmidst / kCredit)) * kCredit;
 }
 
-EntityId World::spawnUnit(PlayerId owner, UnitType t, Vec2 pos) {
+EntityId World::spawnUnit(PlayerId owner, UnitType t, Vec2 pos, int level) {
     const int cell = nav_.nearestPassable(data_[t].move, pos, 0, 10);
     if (cell < 0 || units_.size() >= 0xFFF0) return 0;
     if (!nav_.passable(data_[t].move, pos)) pos = map_.centre(cell);
@@ -177,7 +177,8 @@ EntityId World::spawnUnit(PlayerId owner, UnitType t, Vec2 pos) {
     u.type = t;
     u.owner = owner;
     u.pos = pos;
-    u.hp = data_[t].hp;
+    u.level = static_cast<uint8_t>(std::clamp(level, data_[t].tech, kLevels));
+    u.hp = def(u).hp;
     u.heading = u.turret = kPi / 2;
     u.order.goal = u.order.slot = pos;
     if (data_[t].flies()) {
@@ -190,11 +191,14 @@ EntityId World::spawnUnit(PlayerId owner, UnitType t, Vec2 pos) {
     return u.id;
 }
 
-EntityId World::spawnBuilding(PlayerId owner, BuildingType t, int cx, int cy, bool finished) {
-    const BuildingDef& d = data_[t];
+EntityId World::spawnBuilding(PlayerId owner, BuildingType t, int cx, int cy, bool finished, int level) {
+    if (level <= 0) level = gathers(data_[t], t) ? players_[owner].footing : 1;
+    level = std::clamp(level, data_[t].level, kLevels);
+    const BuildingDef& d = data_.at(t, level);
     Building& b = allocate(buildings_, true);
     b.type = t;
     b.owner = owner;
+    b.level = static_cast<uint8_t>(level);
     b.cx = cx;
     b.cy = cy;
     b.pos = {static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f};
@@ -226,7 +230,7 @@ uint8_t World::vision(PlayerId p, Vec2 pos) const {
 
 bool World::sees(PlayerId p, const Building& b) const {
     if (allied(b.owner, p)) return true;
-    const BuildingDef& d = data_[b.type];
+    const BuildingDef& d = def(b);
     for (int y = b.cy; y < b.cy + d.h; ++y)
         for (int x = b.cx; x < b.cx + d.w; ++x)
             if (vision(p, {static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f}) == 2) return true;
@@ -246,7 +250,7 @@ int World::count(PlayerId p, BuildingType t, bool includeUnfinished) const {
 }
 
 float World::distanceTo(const Building& b, Vec2 p) const {
-    const BuildingDef& d = data_[b.type];
+    const BuildingDef& d = def(b);
     const float dx = std::max({static_cast<float>(b.cx) - p.x, 0.0f, p.x - static_cast<float>(b.cx + d.w)});
     const float dy = std::max({static_cast<float>(b.cy) - p.y, 0.0f, p.y - static_cast<float>(b.cy + d.h)});
     return length({dx, dy});
@@ -256,6 +260,7 @@ Result World::canPlace(PlayerId p, BuildingType t, int cx, int cy) const {
     if (p >= players_.size() || t >= BuildingType::Count || !data_[t].buildable) return Result::Invalid;
     if (!allowed(t)) return Result::NotAllowed;
     const BuildingDef& d = data_[t];
+    if (d.level > players_[p].tech) return Result::NeedsTech;
     if (d.hasRequirement && !has(p, d.requirement)) return Result::NeedsBuilding;
     if (t == BuildingType::OilPump && map_.wellAt(cx, cy) < 0) return Result::NeedsWell;
     const Money balance = players_[p].ledger.balance();
@@ -282,7 +287,7 @@ bool World::inReach(PlayerId p, Vec2 c, bool* down) const {
     for (const Building& b : buildings_)
         if (b.alive && b.owner == p && b.done() && distance(b.pos, c) <= buildRange(p, b.type)) return true;
     for (size_t s = 0; s < sites_.size(); ++s) {
-        if (sites_[s].owner != p || map_.sites[s].isProtected || distance(map_.sites[s].pos, c) > map_.sites[s].zone() + static_cast<float>(players_[p].tech - 1) * kRangePerTech) continue;
+        if (sites_[s].owner != p || map_.sites[s].isProtected || distance(map_.sites[s].pos, c) > map_.sites[s].zone() + reachOf(players_[p].tech)) continue;
         if (services(s)) return true;
         if (down) *down = true;
     }
@@ -403,13 +408,35 @@ Result World::ground(BuildingType t, int cx, int cy) const {
     return Result::Ok;
 }
 
+Result World::canUpgrade(PlayerId p, const Building& b) const {
+    if (b.owner != p) return Result::NotYours;
+    if (!b.done() || b.upgrading()) return Result::Busy;
+    if (b.level >= kLevels) return Result::TopLevel;
+    if (b.level >= players_[p].tech) return Result::NeedsTech;
+    int active = 0;
+    for (const Building& o : buildings_) active += o.alive && o.owner == p && o.upgrading();
+    if (active >= kMaxUpgrades) return Result::Busy;
+    return players_[p].ledger.balance() < data_.upgradeCost(b.type, b.level + 1) ? Result::NoFunds : Result::Ok;
+}
+
+Result World::canResearch(PlayerId p) const {
+    const Player& me = players_[p];
+    if (!mayResearch()) return Result::NotAllowed;
+    if (me.tech >= kLevels) return Result::TopLevel;
+    if (!has(p, BuildingType::Research)) return Result::NeedsBuilding;
+    if (me.research >= 0) return Result::Busy;
+    if (std::none_of(buildings_.begin(), buildings_.end(), [&](const Building& b) { return b.alive && b.owner == p && b.type == BuildingType::Hq && b.level >= me.tech; })) return Result::NeedsHq;
+    return me.ledger.balance() < data_.levels[static_cast<size_t>(me.tech + 1)].research ? Result::NoFunds : Result::Ok;
+}
+
 Result World::canProduce(PlayerId p, const Building& b, UnitType t) const {
     if (t >= UnitType::Count) return Result::Invalid;
-    const UnitDef& d = data_[t];
+    const UnitDef& d = data_.at(t, b.level);
     if (b.owner != p) return Result::NotYours;
     if (!allowed(t)) return Result::NotAllowed;
     if (d.producer != b.type || !b.done()) return Result::NeedsBuilding;
-    if (d.tech > players_[p].tech) return Result::NeedsTech;
+    if (d.tech > players_[p].tech || d.tech > b.level) return Result::NeedsTech;
+    if (b.upgrading()) return Result::Busy;
     if (static_cast<int>(b.queue.size()) >= kQueueMax) return Result::QueueFull;
     if (d.flies() && freePads(b) <= 0) return Result::NeedsPad;
     int n = headcount(p);
@@ -428,9 +455,9 @@ uint64_t World::hash() const {
     };
     mix(tick_);
     for (const Unit& u : units_)
-        if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
+        if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.level); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
     for (const Building& b : buildings_)
-        if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.progress); mix(b.oil); }
+        if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.level); mix(b.upgrade); mix(b.progress); mix(b.oil); }
     for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); }
     for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); mix(s.ready); }
     for (const Player& p : players_) { const Money m = p.ledger.balance(); mix(m); mix(p.tech); for (uint32_t t : p.peril) mix(t); }
@@ -510,12 +537,12 @@ Result World::carryOut(PlayerId p, const Command& c) {
             Result refusal = Result::NeedsPad;
             std::erase_if(ids, [&](EntityId id) {
                 Unit& u = *mutableUnit(id);
-                if (data_[u.type].floats()) {
+                if (def(u).floats()) {
                     if (dock(u)) landing = true;
                     else refusal = Result::NeedsShipyard;
                     return true;
                 }
-                if (!data_[u.type].flies()) return false;
+                if (!def(u).flies()) return false;
                 if (!takePad(u)) return true;
                 u.order = {OrderType::Retreat, u.pos, u.pos, 0, 0};
                 u.target = 0;
@@ -532,7 +559,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
                     (b.type == best->type && distance(b.pos, from) < distance(best->pos, from))) best = &b;
             }
             if (!best) return Result::BadTarget;
-            goal = best->pos + Vec2{0, static_cast<float>(data_[best->type].h) * 0.5f + 1.5f};
+            goal = best->pos + Vec2{0, static_cast<float>(def(*best).h) * 0.5f + 1.5f};
         } else if (!goodPos) {
             return Result::Invalid;
         }
@@ -540,7 +567,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
         bool any = false;
         for (EntityId id : ids) {
             const Unit& u = *unit(id);
-            const MoveClass m = data_[u.type].move;
+            const MoveClass m = def(u).move;
             any = any || nav_.nearestPassable(m, goal, map_.region(m, map_.index(u.pos)), 40) >= 0;
         }
         if (!any) return Result::Unreachable;
@@ -549,14 +576,14 @@ Result World::carryOut(PlayerId p, const Command& c) {
     }
     case CommandType::Attack: {
         auto ids = ownUnits();
-        std::erase_if(ids, [&](EntityId id) { return !data_[unit(id)->type].weapon.armed(); });
+        std::erase_if(ids, [&](EntityId id) { return !def(*unit(id)).weapon.armed(); });
         if (ids.empty()) return Result::NotYours;
         const Unit* tu = unit(c.target);
         const Building* tb = building(c.target);
         if ((!tu && !tb) || allied(tu ? tu->owner : tb->owner, p)) return Result::BadTarget;
         if (tu ? !sees(p, *tu) : !sees(p, *tb)) return Result::NotVisible;
         const Armor armor = tu ? armorOf(*tu) : Armor::Building;
-        std::erase_if(ids, [&](EntityId id) { return !data_.harms(data_[unit(id)->type].weapon, armor); });
+        std::erase_if(ids, [&](EntityId id) { return !data_.harms(def(*unit(id)).weapon, armor); });
         if (ids.empty()) return Result::WrongWeapon;
         orderGroup(p, ids, OrderType::Attack, tu ? tu->pos : tb->pos, c.target);
         return Result::Ok;
@@ -564,7 +591,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
     case CommandType::Haul: {
         // Back to work: to the given pumping station, refinery or (extractors) well, or wherever is best.
         auto ids = ownUnits();
-        std::erase_if(ids, [&](EntityId id) { return data_[unit(id)->type].cargo == 0; });
+        std::erase_if(ids, [&](EntityId id) { return def(*unit(id)).cargo == 0; });
         if (ids.empty()) return Result::NotYours;
         const Building* b = building(c.target);
         if (c.target && (!b || b->owner != p || (b->type != BuildingType::OilPump && b->type != BuildingType::Refinery))) return Result::BadTarget;
@@ -576,7 +603,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
             if (nav_.blocked(map_.index(map_.wells[static_cast<size_t>(well)].pos())) || !open(map_.wells[static_cast<size_t>(well)].pos())) return Result::BadTarget;
         }
         // A pumping station fills tankers, a bare well only an extractor.
-        if (well >= 0 || (b && b->type == BuildingType::OilPump)) std::erase_if(ids, [&](EntityId id) { return (data_[unit(id)->type].pump > 0) != (well >= 0); });
+        if (well >= 0 || (b && b->type == BuildingType::OilPump)) std::erase_if(ids, [&](EntityId id) { return (def(*unit(id)).pump > 0) != (well >= 0); });
         if (ids.empty()) return Result::BadTarget;
         if (well >= 0)  // whoever worked there makes room and finds another one
             for (Unit& u : units_) if (u.alive && u.owner == p && u.well == well) u.well = -1;
@@ -594,10 +621,10 @@ Result World::carryOut(PlayerId p, const Command& c) {
     }
     case CommandType::Board: {
         auto ids = ownUnits();
-        std::erase_if(ids, [&](EntityId id) { return data_[unit(id)->type].berth() == 0; });
+        std::erase_if(ids, [&](EntityId id) { return def(*unit(id)).berth() == 0; });
         if (ids.empty()) return Result::NotYours;
         const Unit* ship = unit(c.target);
-        if (!ship || ship->owner != p || data_[ship->type].hold == 0) return Result::BadTarget;
+        if (!ship || ship->owner != p || def(*ship).hold == 0) return Result::BadTarget;
         return board(std::move(ids), c.target);
     }
     case CommandType::Land: {
@@ -618,7 +645,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
             Building* b = mutableBuilding(id);
             if (!b) continue;
             if (b->owner != p) { why = Result::NotYours; continue; }
-            if (!gathers(data_[b->type], b->type)) continue;
+            if (!gathers(def(*b), b->type)) continue;
             b->hasRally = c.what != 1;
             if (b->hasRally) b->rally = c.pos;
             any = true;
@@ -645,22 +672,23 @@ Result World::carryOut(PlayerId p, const Command& c) {
         const UnitType t = static_cast<UnitType>(c.what);
         const Result r = canProduce(p, *b, t);
         if (r != Result::Ok) return r;
-        me.ledger.post(tick_, LedgerReason::Production, -data_[t].cost);
-        b->queue.push_back({t, 0});
+        me.ledger.post(tick_, LedgerReason::Production, -data_.at(t, b->level).cost);
+        b->queue.push_back({t, 0, std::max(b->level, static_cast<uint8_t>(data_[t].tech))});
         return Result::Ok;
     }
     case CommandType::CancelProduction:
         for (size_t i = b->queue.size(); i-- > 0;)
             if (static_cast<uint8_t>(b->queue[i].type) == c.what) {
-                me.ledger.post(tick_, LedgerReason::Refund, data_[b->queue[i].type].cost);
+                me.ledger.post(tick_, LedgerReason::Refund, data_.at(b->queue[i].type, b->queue[i].level).cost);
                 b->queue.erase(b->queue.begin() + static_cast<std::ptrdiff_t>(i));
                 return Result::Ok;
             }
         return Result::BadTarget;
     case CommandType::Sell: {
         if (b->type == BuildingType::Hq) return Result::BadTarget;
-        const BuildingDef& d = data_[b->type];
-        for (const QueueItem& q : b->queue) me.ledger.post(tick_, LedgerReason::Refund, data_[q.type].cost);
+        const BuildingDef& d = def(*b);
+        for (const QueueItem& q : b->queue) me.ledger.post(tick_, LedgerReason::Refund, data_.at(q.type, q.level).cost);
+        if (b->upgrading()) me.ledger.post(tick_, LedgerReason::Refund, data_.upgradeCost(b->type, b->level + 1));
         me.ledger.post(tick_, LedgerReason::Sale, static_cast<Money>(static_cast<double>(d.cost) * 0.5 * static_cast<double>(b->hp / d.hp)));
         release(*b);
         updatePower();
@@ -672,12 +700,23 @@ Result World::carryOut(PlayerId p, const Command& c) {
         return Result::Ok;
     case CommandType::Research:
         if (b->type != BuildingType::Research || !b->done()) return Result::NeedsBuilding;
-        if (me.tech >= 2) return Result::Invalid;
-        if (!mayResearch()) return Result::NotAllowed;
-        if (me.research >= 0) return Result::Busy;
-        if (!me.ledger.post(tick_, LedgerReason::Research, -kResearchCost)) return Result::NoFunds;
+        if (const Result r = canResearch(p); r != Result::Ok) return r;
+        me.ledger.post(tick_, LedgerReason::Research, -data_.levels[static_cast<size_t>(me.tech + 1)].research);
         me.research = 0;
         return Result::Ok;
+    case CommandType::Upgrade: {
+        const Money price = b->level < kLevels ? data_.upgradeCost(b->type, b->level + 1) : 0;
+        if (c.what == 1) {  // called off: the money comes back
+            if (!b->upgrading()) return Result::Invalid;
+            b->upgrade = -1;
+            me.ledger.post(tick_, LedgerReason::Refund, price);
+            return Result::Ok;
+        }
+        if (const Result r = canUpgrade(p, *b); r != Result::Ok) return r;
+        me.ledger.post(tick_, LedgerReason::Construction, -price);
+        b->upgrade = 0;
+        return Result::Ok;
+    }
     default: return Result::Invalid;
     }
 }
@@ -696,7 +735,7 @@ void World::orderGroup(PlayerId p, const std::vector<EntityId>& ids, OrderType t
     }
     // Aircraft and ships keep more distance from each other, and each kind forms up on its own.
     std::vector<EntityId> flying, rolling, sailing;
-    for (EntityId id : ids) (data_[unit(id)->type].flies() ? flying : data_[unit(id)->type].floats() ? sailing : rolling).push_back(id);
+    for (EntityId id : ids) (def(*unit(id)).flies() ? flying : def(*unit(id)).floats() ? sailing : rolling).push_back(id);
     if (flying.size() != ids.size() && rolling.size() != ids.size() && sailing.size() != ids.size()) {
         for (const auto* part : {&flying, &rolling, &sailing}) if (!part->empty()) orderGroup(p, *part, type, goal, target);
         return;
@@ -714,7 +753,7 @@ void World::orderGroup(PlayerId p, const std::vector<EntityId>& ids, OrderType t
     MoveClass road = MoveClass::Count;
     if (type == OrderType::AttackMove && flying.empty())
         for (EntityId id : ids) {
-            const UnitDef& d = data_[unit(id)->type];
+            const UnitDef& d = def(*unit(id));
             pace = pace > 0 ? std::min(pace, d.speed) : d.speed;
             if (d.move == MoveClass::Tracked || (d.move == MoveClass::Wheeled && road != MoveClass::Tracked)) road = d.move;
         }
@@ -722,7 +761,7 @@ void World::orderGroup(PlayerId p, const std::vector<EntityId>& ids, OrderType t
     std::stable_sort(order.begin(), order.end(), [&](EntityId a, EntityId b) { return distance(unit(a)->pos, goal) < distance(unit(b)->pos, goal); });
     for (EntityId id : order) {
         Unit& u = *mutableUnit(id);
-        const MoveClass m = data_[u.type].move;
+        const MoveClass m = def(u).move;
         const int region = map_.region(m, map_.index(u.pos));
         const int base = nav_.nearestPassable(m, goal, region, 40);
         if (base < 0) continue;
@@ -744,7 +783,7 @@ void World::orderGroup(PlayerId p, const std::vector<EntityId>& ids, OrderType t
 }
 
 void World::release(Building& b) {
-    const BuildingDef& d = data_[b.type];
+    const BuildingDef& d = def(b);
     nav_.block(b.cx, b.cy, d.w, d.h, false);
     b.alive = false;
     b.queue.clear();
@@ -778,7 +817,7 @@ void World::updatePower() {
     for (Player& p : players_) p.powerMade = p.powerUsed = 0;
     for (const Building& b : buildings_) {
         if (!b.alive || !b.done()) continue;
-        const int w = data_[b.type].power;
+        const int w = def(b).power;
         (w > 0 ? players_[b.owner].powerMade : players_[b.owner].powerUsed) += std::abs(w);
     }
 }
@@ -791,7 +830,7 @@ void World::updateEconomy() {
         double base = 0, share = 1;
         for (const Building& b : buildings_) {
             if (!b.alive || b.owner != id || !b.done()) continue;
-            const double income = static_cast<double>(data_[b.type].income);
+            const double income = static_cast<double>(def(b).income);
             if (b.type == BuildingType::Logistics) { base += income * share; share *= 0.75; }  // each extra centre adds less
             else base += income;
         }
@@ -801,8 +840,8 @@ void World::updateEconomy() {
         Money upkeep = 0;
         for (const Unit& u : units_)
             if (u.alive && u.owner == id) {
-                upkeep += data_[u.type].upkeep;
-                for (const Rider& r : u.riders) upkeep += data_[r.type].upkeep;
+                upkeep += def(u).upkeep;
+                for (const Rider& r : u.riders) upkeep += data_.at(r.type, r.level).upkeep;
             }
         const Money baseIncome = std::llround(base) + trade(id);
         const size_t second = static_cast<size_t>(tick_ / kTicksPerSecond);
@@ -813,8 +852,8 @@ void World::updateEconomy() {
         for (Building& b : buildings_) {
             const int well = b.alive && b.owner == id && b.done() && b.type == BuildingType::OilPump ? map_.wellAt(b.cx, b.cy) : -1;
             if (well < 0) continue;
-            const double rate = static_cast<double>(data_[b.type].pump) * static_cast<double>(map_.wells[static_cast<size_t>(well)].yield * p.powerFactor());
-            b.oil = std::min<Money>(data_[b.type].store, b.oil + std::llround(rate));
+            const double rate = static_cast<double>(def(b).pump) * static_cast<double>(map_.wells[static_cast<size_t>(well)].yield * p.powerFactor());
+            b.oil = std::min<Money>(def(b).store, b.oil + std::llround(rate));
         }
         p.incomePerSecond = baseIncome + site + p.oilPerSecond;
         p.upkeepPerSecond = upkeep;
@@ -824,7 +863,12 @@ void World::updateEconomy() {
         if (pay) p.ledger.post(tick_, LedgerReason::Upkeep, -pay);
         p.unpaid = pay < upkeep;
         for (Unit& u : units_)
-            if (u.alive && u.owner == id) u.supplied = !p.unpaid;
+            if (u.alive && u.owner == id) {
+                u.supplied = !p.unpaid;
+                if (u.level < kMendLevel || !u.supplied || tick_ < u.struck + kMendQuiet * kTicksPerSecond) continue;
+                const float full = def(u).hp * kMendTo;
+                if (u.hp < full) u.hp = std::min(full, u.hp + def(u).hp * kMendRate);
+            }
 
         const auto heal = [&](float& hp, float maxHp, float perSecond, Money fullCost) {
             if (hp >= maxHp) return;
@@ -834,20 +878,20 @@ void World::updateEconomy() {
         };
         for (Building& b : buildings_) {
             if (!b.alive || b.owner != id || !b.done()) continue;
-            const BuildingDef& d = data_[b.type];
+            const BuildingDef& d = def(b);
             if (b.repairing) {
                 heal(b.hp, d.hp, 0.015f, d.cost ? d.cost * 3 / 10 : 1000 * kCredit);
                 if (b.hp >= d.hp) b.repairing = false;
             }
             if (d.pads && !p.lowPower())
                 for (Unit& u : units_)
-                    if (u.alive && u.base == b.id && u.flight == Flight::Parked) heal(u.hp, data_[u.type].hp, 0.025f, data_[u.type].cost * 15 / 100);
+                    if (u.alive && u.base == b.id && u.flight == Flight::Parked) heal(u.hp, def(u).hp, 0.025f, def(u).cost * 15 / 100);
             const bool workshop = (b.type == BuildingType::Repair || d.coast) && !p.lowPower();
             if (!workshop && b.type != BuildingType::Hq) continue;
-            const float help = support(id, b.pos);
+            const float help = support(id, b.pos) * d.work;
             for (Unit& u : units_) {
                 if (!u.alive || u.owner != id || u.flight != Flight::None || distanceTo(b, u.pos) > 5) continue;
-                const UnitDef& ud = data_[u.type];
+                const UnitDef& ud = def(u);
                 const bool here = d.coast ? ud.floats() : b.type == BuildingType::Hq ? ud.armor == Armor::Infantry : ud.walks() && ud.armor != Armor::Infantry;
                 if (here) heal(u.hp, ud.hp, 0.05f * help, ud.cost * 15 / 100);
             }
@@ -862,7 +906,7 @@ void World::updateSites() {
         if (site.isProtected || !open(site.pos)) continue;
         SiteState& s = sites_[i];
         if (s.owner != kNeutral && std::any_of(units_.begin(), units_.end(), [&](const Unit& u) {  // armed enemies in the streets
-                return u.alive && data_[u.type].walks() && data_[u.type].weapon.armed() && !allied(u.owner, s.owner) && (def_ || !players_[u.owner].defeated) && distance(u.pos, site.pos) < site.radius();
+                return u.alive && def(u).walks() && def(u).weapon.armed() && !allied(u.owner, s.owner) && (def_ || !players_[u.owner].defeated) && distance(u.pos, site.pos) < site.radius();
             })) {
             s.ready = std::max(kLeastReady, s.ready - 0.015f * 5 * kDt);
             s.harmed = tick_;
@@ -870,7 +914,7 @@ void World::updateSites() {
         PlayerId present = kNeutral;
         bool contested = false;
         for (const Unit& u : units_) {
-            if (!u.alive || !data_[u.type].walks() || distance(u.pos, site.pos) > kCaptureRadius || (!def_ && players_[u.owner].defeated)) continue;  // only troops on the ground hold a city
+            if (!u.alive || !def(u).walks() || distance(u.pos, site.pos) > kCaptureRadius || (!def_ && players_[u.owner].defeated)) continue;  // only troops on the ground hold a city
             if (present == kNeutral) present = u.owner;
             else if (!allied(present, u.owner)) contested = true;
         }
@@ -900,17 +944,19 @@ void World::updateBuildings() {
     for (size_t i = 0; i < players_.size(); ++i) {
         Player& p = players_[i];
         if (p.research < 0 || !has(static_cast<PlayerId>(i), BuildingType::Research)) continue;
-        p.research += kDt / kResearchSeconds * p.powerFactor();
+        float lab = 1;
+        for (const Building& b : buildings_) if (b.alive && b.owner == i && b.type == BuildingType::Research && b.done()) lab = std::max(lab, def(b).work);
+        p.research += kDt / data_.levels[static_cast<size_t>(p.tech + 1)].researchTime * lab * p.powerFactor();
         if (p.research >= 1) {
             p.research = -1;
             ++p.tech;
-            emit({EventType::ResearchDone, {}, {}, static_cast<PlayerId>(i)});
+            emit({EventType::ResearchDone, {}, {}, static_cast<PlayerId>(i), static_cast<uint8_t>(p.tech)});
         }
     }
     for (size_t i = 0; i < buildings_.size(); ++i) {
         Building& b = buildings_[i];
         if (!b.alive || players_[b.owner].defeated) continue;
-        const BuildingDef& d = data_[b.type];
+        const BuildingDef& d = def(b);
         Player& p = players_[b.owner];
         if (!b.done()) {
             const float step = kDt / buildTime(b.type, b.cx, b.cy);
@@ -923,20 +969,33 @@ void World::updateBuildings() {
                 if (b.type == BuildingType::Refinery)  // comes with a machine that draws oil and a tanker for the pumping stations
                     for (const UnitType t : {UnitType::Extractor, UnitType::Tanker})
                         if (allowed(t))
-                            if (Unit* u = mutableUnit(spawnUnit(b.owner, t, b.pos + Vec2{t == UnitType::Tanker ? 1.2f : -0.6f, static_cast<float>(d.h) * 0.5f + 0.8f}))) u->order.type = OrderType::Haul;
+                            if (Unit* u = mutableUnit(spawnUnit(b.owner, t, b.pos + Vec2{t == UnitType::Tanker ? 1.2f : -0.6f, static_cast<float>(d.h) * 0.5f + 0.8f}, b.level))) u->order.type = OrderType::Haul;
             }
             continue;
         }
-        if (!b.queue.empty()) {
-            QueueItem& q = b.queue.front();
-            const UnitDef& ud = data_[q.type];
-            q.progress += kDt / ud.buildTime * p.powerFactor() * support(b.owner, b.pos);
-            if (q.progress >= 1) {
+        if (b.upgrading()) {
+            b.upgrade += kDt / data_.upgradeTime(b.type, b.level + 1) * p.powerFactor();
+            if (b.upgrade >= 1) {
+                const float part = b.hp / d.hp;
+                ++b.level;
+                b.upgrade = -1;
+                b.hp = def(b).hp * part;
+                emit({EventType::Upgraded, b.pos, {}, b.owner, static_cast<uint8_t>(b.type), b.id, static_cast<float>(b.level)});
+                continue;  // `d` is that of the old level
+            }
+        }
+        for (size_t line = 0; !b.upgrading() && line < static_cast<size_t>(d.lines) && line < b.queue.size();) {
+            QueueItem& q = b.queue[line];
+            const UnitDef& ud = data_.at(q.type, q.level);
+            q.progress += kDt / ud.buildTime * d.speed * p.powerFactor() * support(b.owner, b.pos);
+            if (q.progress < 1) { ++line; continue; }
+            {
                 const UnitType t = q.type;
-                b.queue.erase(b.queue.begin());
+                const int level = q.level;
+                b.queue.erase(b.queue.begin() + static_cast<std::ptrdiff_t>(line));
                 const float bow = map_.seaward(b.cx, b.cy, d.w, d.h);
                 const Vec2 door = d.coast ? harbour(b) : b.pos + Vec2{0, static_cast<float>(d.h) * 0.5f + 0.8f};
-                const EntityId id = spawnUnit(b.owner, t, door);
+                const EntityId id = spawnUnit(b.owner, t, door, level);
                 if (Unit* u = mutableUnit(id); u && ud.floats()) u->heading = u->turret = bow;
                 if (Unit* u = mutableUnit(id); u && ud.flies()) {  // rolls out of the hangar onto its parking place
                     u->flight = Flight::Parked;
@@ -987,7 +1046,7 @@ void World::rebuildBuckets() {
 }
 
 void World::updateUnit(Unit& u) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     const Weapon& w = d.weapon;
     u.moving = false;
     u.cooldown = std::max(0.0f, u.cooldown - kDt * (u.supplied ? 1.0f : 0.7f));
@@ -1075,7 +1134,7 @@ EntityId World::pickPump(const Unit& u) const {
         // Oil that other tankers are already on their way to does not count.
         float oil = static_cast<float>(b.oil) / kCredit;
         for (const Unit& o : units_)
-            if (o.alive && o.id != u.id && o.stop == b.id && o.order.type == OrderType::Haul) oil -= static_cast<float>(data_[o.type].cargo - o.cargo) / kCredit;
+            if (o.alive && o.id != u.id && o.stop == b.id && o.order.type == OrderType::Haul) oil -= static_cast<float>(def(o).cargo - o.cargo) / kCredit;
         const float score = std::min(oil, 400.0f) - 6 * distance(b.pos, u.pos);
         if (score > bestScore) { bestScore = score; best = b.id; }
     }
@@ -1091,7 +1150,7 @@ EntityId World::pickRefinery(const Unit& u) const {
 
 bool World::reach(Unit& u, const Building& b) {
     if (distanceTo(b, u.pos) <= kDockRange) return true;
-    const Vec2 door = b.pos + Vec2{0, static_cast<float>(data_[b.type].h) * 0.5f + 0.7f};
+    const Vec2 door = b.pos + Vec2{0, static_cast<float>(def(b).h) * 0.5f + 0.7f};
     // Blocked by others at the gate, or no way through: look again after a moment.
     if (follow(u, door, door) && distanceTo(b, u.pos) > kDockRange + 1.5f && u.stall > 3) headFor(u, 0);
     return false;
@@ -1101,17 +1160,18 @@ bool World::deliver(Unit& u, const Building& refinery) {
     if (!reach(u, refinery)) return false;
     Player& p = players_[u.owner];
     const Money sell = std::min(static_cast<Money>(static_cast<float>(kLoadRate / kTicksPerSecond) * p.powerFactor()), u.cargo);
-    if (sell > 0 && p.ledger.post(tick_, LedgerReason::Oil, sell)) {
+    const Money price = static_cast<Money>(static_cast<float>(sell) * def(refinery).work);  // a better refinery gets more out of it
+    if (sell > 0 && p.ledger.post(tick_, LedgerReason::Oil, price)) {
         u.cargo -= sell;
-        p.stats.oilSold += sell;
-        p.oilSold[(tick_ / kTicksPerSecond + 1) % p.oilSold.size()] += sell;
+        p.stats.oilSold += price;
+        p.oilSold[(tick_ / kTicksPerSecond + 1) % p.oilSold.size()] += price;
     }
     return u.cargo == 0;
 }
 
 // A tanker: from the pumping stations to the refinery and back.
 void World::haul(Unit& u) {
-    const Money full = data_[u.type].cargo;
+    const Money full = def(u).cargo;
     Building* b = mutableBuilding(u.stop);
     if (!b || !b->done()) {
         headFor(u, u.cargo * 10 >= full * 6 ? pickRefinery(u) : pickPump(u));
@@ -1146,7 +1206,7 @@ bool World::workable(const Unit& u, int well) const {
 // The well that earns the most per second, driving included. Wells where the owner sees armed enemies are left alone,
 // and for some minutes those near which a machine was lost.
 int World::pickWell(const Unit& u) const {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     const Building* home = building(pickRefinery(u));
     const int region = map_.region(d.move, map_.index(u.pos));
     int best = -1;
@@ -1159,9 +1219,9 @@ int World::pickWell(const Unit& u) const {
         if (time >= least || map_.region(d.move, map_.index(w.pos())) != region || !workable(u, static_cast<int>(i))) continue;
         bool safe = true;
         for (const Unit& o : units_)
-            if (o.alive && !allied(o.owner, u.owner) && data_.harms(data_[o.type].weapon, d.armor) && distance(o.pos, w.pos()) < 10 && sees(u.owner, o)) { safe = false; break; }
+            if (o.alive && !allied(o.owner, u.owner) && data_.harms(def(o).weapon, d.armor) && distance(o.pos, w.pos()) < 10 && sees(u.owner, o)) { safe = false; break; }
         for (const Building& o : buildings_)
-            if (o.alive && !allied(o.owner, u.owner) && data_[o.type].weapon.armed() && data_.harms(data_[o.type].weapon, d.armor) && distance(o.pos, w.pos()) < data_[o.type].weapon.range + 2 && sees(u.owner, o)) { safe = false; break; }
+            if (o.alive && !allied(o.owner, u.owner) && def(o).weapon.armed() && data_.harms(def(o).weapon, d.armor) && distance(o.pos, w.pos()) < def(o).weapon.range + 2 && sees(u.owner, o)) { safe = false; break; }
         if (safe) { least = time; best = static_cast<int>(i); }
     }
     return best;
@@ -1173,7 +1233,7 @@ Vec2 sideOf(Vec2 off) { return std::fabs(off.x) > std::fabs(off.y) ? Vec2{off.x 
 }  // namespace
 
 bool World::pumping(const Unit& u) const {
-    if (!data_[u.type].pump || u.order.type != OrderType::Haul || u.stop || u.well < 0 || u.moving) return false;
+    if (!def(u).pump || u.order.type != OrderType::Haul || u.stop || u.well < 0 || u.moving) return false;
     const Vec2 off = u.pos - map_.wells[static_cast<size_t>(u.well)].pos();
     const Vec2 out = sideOf(off);
     return length(off) < kDockRange && std::fabs(wrapAngle(std::atan2(out.y, out.x) - u.heading)) < 0.05f;
@@ -1181,7 +1241,7 @@ bool World::pumping(const Unit& u) const {
 
 // An extractor: drives to a free well, turns its mast to it, fills its own tank and takes the oil to the refinery.
 void World::extract(Unit& u) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     const bool check = (tick_ + slotOf(u.id)) % kTicksPerSecond == 0;
     if (u.stop) {
         const Building* b = building(u.stop);
@@ -1219,7 +1279,7 @@ void World::extract(Unit& u) {
 }
 
 bool World::follow(Unit& u, Vec2 goal, Vec2 slot) {
-    MoveClass m = data_[u.type].move;
+    MoveClass m = def(u).move;
     const float left = distance(u.pos, slot);
     if (left < 0.2f) return true;
     if (left < u.closest - 0.05f) { u.closest = left; u.stall = 0; }
@@ -1258,7 +1318,7 @@ bool World::follow(Unit& u, Vec2 goal, Vec2 slot) {
 }
 
 void World::drive(Unit& u, Vec2 waypoint, float stopWithin) {
-    const UnitDef& d = data_[u.type];
+    const UnitDef& d = def(u);
     const Vec2 to = waypoint - u.pos;
     const float left = length(to);
     if (left < 1e-3f) return;
@@ -1290,7 +1350,7 @@ void World::separate() {
         Unit& a = units_[i];
         if (!a.alive || (a.flight != Flight::None && a.flight != Flight::Air)) continue;
         if (a.flight == Flight::None && nav_.blocked(map_.index(a.pos))) {  // something was built where it stood: it rolls out
-            const MoveClass move = data_[a.type].move;
+            const MoveClass move = def(a).move;
             if (const int out = nav_.nearestPassable(move, a.pos, map_.region(move, map_.index(a.pos)), 8); out >= 0) {
                 const Vec2 to = map_.centre(out) - a.pos;
                 a.pos = a.pos + to * std::min(1.0f, 3 * kDt / std::max(1e-3f, length(to)));
@@ -1298,22 +1358,22 @@ void World::separate() {
                 continue;
             }
         }
-        const float ra = data_[a.type].radius;
+        const float ra = def(a).radius;
         const int bx = static_cast<int>(a.pos.x) / kBucket, by = static_cast<int>(a.pos.y) / kBucket;
         for (int y = std::max(0, by - 1); y <= std::min(bucketsH_ - 1, by + 1); ++y)
             for (int x = std::max(0, bx - 1); x <= std::min(bucketsW_ - 1, bx + 1); ++x)
                 for (int j = bucketHead_[static_cast<size_t>(y * bucketsW_ + x)]; j >= 0; j = bucketNext_[static_cast<size_t>(j)]) {
                     if (j <= static_cast<int>(i)) continue;
                     Unit& b = units_[static_cast<size_t>(j)];
-                    if (a.flight != b.flight || data_[a.type].dives() != data_[b.type].dives()) continue;  // aircraft pass over what is on the ground, submarines under it
-                    const float gap = ra + data_[b.type].radius;
+                    if (a.flight != b.flight || def(a).dives() != def(b).dives()) continue;  // aircraft pass over what is on the ground, submarines under it
+                    const float gap = ra + def(b).radius;
                     Vec2 d = b.pos - a.pos;
                     float len = length(d);
                     if (len >= gap) continue;
                     if (len < 1e-3f) { d = direction(static_cast<float>(i) * 2.4f); len = 1; }
                     const Vec2 push = d * ((gap - std::min(len, gap)) * 0.3f / len);
-                    if (nav_.passable(data_[a.type].move, a.pos - push)) a.pos = a.pos - push;
-                    if (nav_.passable(data_[b.type].move, b.pos + push)) b.pos = b.pos + push;
+                    if (nav_.passable(def(a).move, a.pos - push)) a.pos = a.pos - push;
+                    if (nav_.passable(def(b).move, b.pos + push)) b.pos = b.pos + push;
                 }
     }
 }
@@ -1367,10 +1427,10 @@ EntityId World::acquire(PlayerId owner, Vec2 pos, const Weapon& w, float extra, 
         for (int x = std::max(0, bx - r); x <= std::min(bucketsW_ - 1, bx + r); ++x)
             for (int j = bucketHead_[static_cast<size_t>(y * bucketsW_ + x)]; j >= 0; j = bucketNext_[static_cast<size_t>(j)]) {
                 const Unit& u = units_[static_cast<size_t>(j)];
-                if (u.alive && !allied(u.owner, owner)) consider(u.id, 1.6f - 0.6f * u.hp / data_[u.type].hp);
+                if (u.alive && !allied(u.owner, owner)) consider(u.id, 1.6f - 0.6f * u.hp / def(u).hp);
             }
     for (const Building& b : buildings_)
-        if (b.alive && !allied(b.owner, owner)) consider(b.id, data_[b.type].weapon.armed() ? 1.0f : 0.25f);
+        if (b.alive && !allied(b.owner, owner)) consider(b.id, def(b).weapon.armed() ? 1.0f : 0.25f);
     return best;
 }
 
@@ -1413,13 +1473,13 @@ void World::updateProjectiles() {
                 sites_[s].harmed = std::max(1u, tick_);
             }
         // Direct hit first, then splash on everything hostile around it.
-        if (!p.arc && tu) damageUnit(*mutableUnit(p.target), effect(armorOf(*tu)), p.owner, p.from);
+        if (!p.arc && tu) damageUnit(*mutableUnit(p.target), effect(armorOf(*tu)), p.owner, p.from, p.weapon.warhead);
         if (!p.arc && building(p.target)) damageBuilding(*mutableBuilding(p.target), effect(Armor::Building), p.owner);
         if (p.weapon.splash > 0) {
             for (Unit& u : units_) {
                 if (!u.alive || allied(u.owner, p.owner) || (!p.arc && u.id == p.target)) continue;
                 const float d = distance(u.pos, p.to) / p.weapon.splash;
-                if (d < 1) damageUnit(u, effect(armorOf(u)) * (1 - 0.6f * d) * (p.arc ? 1.0f : 0.5f), p.owner, p.from);
+                if (d < 1) damageUnit(u, effect(armorOf(u)) * (1 - 0.6f * d) * (p.arc ? 1.0f : 0.5f), p.owner, p.from, p.weapon.warhead);
             }
             if (p.arc)
                 for (Building& b : buildings_)
@@ -1429,9 +1489,17 @@ void World::updateProjectiles() {
     projectiles_.resize(keep);
 }
 
-void World::damageUnit(Unit& u, float amount, PlayerId by, Vec2 from) {
+bool World::guarded(const Unit& u, Warhead w) const {
+    if (u.level < kGuardLevel) return false;
+    if (data_[u.type].armor == Armor::Infantry) return w == Warhead::Bullet || w == Warhead::Autocannon;
+    return w == Warhead::Missile || w == Warhead::AntiAir || w == Warhead::SeaMissile || w == Warhead::Torpedo;
+}
+
+void World::damageUnit(Unit& u, float amount, PlayerId by, Vec2 from, Warhead w) {
     if (amount <= 0) return;
-    const UnitDef& d = data_[u.type];
+    if (guarded(u, w)) amount *= kGuard;
+    u.struck = tick_;
+    const UnitDef& d = def(u);
     const float above = map_.surface(from) - map_.surface(u.pos);
     if (!d.flies()) amount *= 1 + std::clamp(above * 0.15f, -0.1f, 0.2f);
     if (!d.walks()) {
@@ -1465,7 +1533,7 @@ void World::damageBuilding(Building& b, float amount, PlayerId by) {
     if (b.hp > 0) return;
     ++players_[b.owner].stats.buildingsLost;
     ++players_[by].stats.buildingsRazed;
-    emit({EventType::BuildingDestroyed, b.pos, {}, b.owner, static_cast<uint8_t>(b.type), b.id, static_cast<float>(data_[b.type].w)});
+    emit({EventType::BuildingDestroyed, b.pos, {}, b.owner, static_cast<uint8_t>(b.type), b.id, static_cast<float>(def(b).w)});
     release(b);
 }
 
@@ -1477,12 +1545,15 @@ void World::updateVision() {
             if (v == 2) v = 1;
     const auto ours = [&](PlayerId p) { return mirror_ == kNeutral || allied(p, mirror_); };
     for (const Unit& u : units_)
-        if (u.alive && ours(u.owner)) look(u.owner, u.pos, u.flight == Flight::None || u.aloft() ? data_[u.type].sight : 4, std::max(eyeOf(data_[u.type]), u.alt));
+        if (u.alive && ours(u.owner)) look(u.owner, u.pos, u.flight == Flight::None || u.aloft() ? def(u).sight : 4, std::max(eyeOf(def(u)), u.alt));
     for (const Building& b : buildings_) {
         if (!b.alive || !ours(b.owner)) continue;
         const bool blind = b.type == BuildingType::Radar && players_[b.owner].lowPower();
-        look(b.owner, b.pos, b.done() && !blind ? data_[b.type].sight : 5, kBuildingEye);
+        look(b.owner, b.pos, b.done() && !blind ? def(b).sight : 5, kBuildingEye);
     }
+    for (const Building& b : buildings_)  // from space
+        if (b.alive && b.type == BuildingType::Hq && b.level >= kWatchLevel && ours(b.owner))
+            for (const Site& s : map_.sites) look(b.owner, s.pos, kWatch, 60);
     // What one sees, the whole team sees.
     for (size_t p = 0; p < players_.size(); ++p) {
         size_t first = 0;

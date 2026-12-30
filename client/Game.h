@@ -81,6 +81,9 @@ private:
     void train(gc::UnitType t);
     void untrain(gc::UnitType t);
     void research();
+    void upgrade(const gc::Building& b, bool off);
+    const gc::Building* producer(gc::UnitType t, gc::Result* why = nullptr) const;  // where the next one of this type is made
+    int mostLevel(gc::BuildingType t) const;     // of one's own finished buildings of a type; 0: there is none
     gc::Command to(gc::CommandType t) const;
 
     // plans (GamePlan.cpp)
@@ -125,6 +128,12 @@ private:
     void about(gc::BuildingType t);  // fills the lines of information
     void about(gc::UnitType t);
     void aboutTech();
+    std::vector<std::string> gains(const gc::Building& b) const;  // what its next level brings
+    void drawUpgrade(const gc::Building& b, Rectangle above);     // the card over the button
+    void drawLevels();                                           // the window with all seven
+    Rectangle levelsBox() const;
+    bool levels_ = false;
+    gc::EntityId upgradeArmed_ = 0;         // touch: the first tap explains, the second one orders
 
     // phones and tablets (GameTouch.cpp)
     static constexpr float kColumn = 86;    // width of the buttons at the edge

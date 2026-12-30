@@ -1,6 +1,7 @@
 #include "gc/Data.h"
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 
 namespace gc {
 namespace {
@@ -95,7 +96,43 @@ int Csv::column(std::string_view name) const {
     return -1;
 }
 
-std::string GameData::load(std::string_view unitsCsv, std::string_view buildingsCsv, std::string_view damageCsv) {
+void GameData::grow() {
+    for (int i = 0; i < kUnitTypes; ++i)
+        for (int l = 1; l <= kLevels; ++l) {
+            UnitDef d = units[static_cast<size_t>(i)];
+            const LevelDef &from = levels[static_cast<size_t>(d.tech)], &to = levels[static_cast<size_t>(std::max(l, d.tech))];
+            const auto money = [](Money m, float f, Money unit) { return static_cast<Money>(std::llround(static_cast<double>(m) * static_cast<double>(f) / static_cast<double>(unit))) * unit; };
+            d.cost = money(d.cost, to.unitCost / from.unitCost, 5 * kCredit);
+            d.upkeep = money(d.upkeep, to.unitUpkeep / from.unitUpkeep, 1);
+            d.hp *= to.unitHp / from.unitHp;
+            d.weapon.damage *= to.unitDamage / from.unitDamage;
+            d.cargo = money(d.cargo, to.unitCost / from.unitCost, 10 * kCredit);  // the larger tank is what a better tanker is paid for
+            d.pump = money(d.pump, to.unitDamage / from.unitDamage, 1);
+            if (l >= kOpticsLevel) { d.weapon.range *= 1.12f; d.sight *= 1.15f; }
+            unitAt_[static_cast<size_t>(i)][static_cast<size_t>(l)] = d;
+        }
+    for (int i = 0; i < kBuildingTypes; ++i)
+        for (int l = 1; l <= kLevels; ++l) {
+            BuildingDef d = buildings[static_cast<size_t>(i)];
+            const int at = std::max(l, d.level), n = at - d.level;
+            const float more = static_cast<float>(n);
+            const auto grown = [&](Money m) { return static_cast<Money>(std::llround(static_cast<double>(m) * static_cast<double>(d.work))); };
+            d.work = 1 + d.growth * more;
+            d.speed = levels[static_cast<size_t>(at)].speed / levels[static_cast<size_t>(d.level)].speed;
+            d.lines = 1 + (at >= kLineLevel) + (at >= kLevels);
+            d.hp *= levels[static_cast<size_t>(at)].buildingHp / levels[static_cast<size_t>(d.level)].buildingHp;
+            for (int k = d.level + 1; k <= at; ++k) d.cost += upgradeCost(static_cast<BuildingType>(i), k);  // all that was put into it
+            d.power = static_cast<int>(std::lround(static_cast<float>(d.power) * (d.power > 0 ? d.work : 1 + 0.15f * more)));
+            d.income = grown(d.income); d.pump = grown(d.pump); d.store = grown(d.store);
+            d.sight *= i == static_cast<int>(BuildingType::Radar) ? d.work : 1 + 0.03f * more;
+            d.sonar *= d.work;
+            d.weapon.damage *= d.work;
+            d.weapon.range *= 1 + 0.035f * more;
+            buildingAt_[static_cast<size_t>(i)][static_cast<size_t>(l)] = d;
+        }
+}
+
+std::string GameData::load(std::string_view unitsCsv, std::string_view buildingsCsv, std::string_view damageCsv, std::string_view levelsCsv) {
     std::string error;
     unsigned seenUnits = 0, seenBuildings = 0, seenWarheads = 0;
 
@@ -108,6 +145,7 @@ std::string GameData::load(std::string_view unitsCsv, std::string_view buildings
         UnitDef& d = units[i];
         d.id = r.text("id"); d.nameEn = r.text("name_en"); d.nameAr = r.text("name_ar");
         d.tech = static_cast<int>(r.num("tech"));
+        if (d.tech < 1 || d.tech > kLevels) { r.fail("tech", "out of range"); d.tech = 1; }
         d.cost = r.money("cost"); d.upkeep = r.money("upkeep"); d.cargo = r.money("cargo"); d.pump = r.money("pump");
         d.buildTime = r.num("build_time"); d.hp = r.num("hp");
         d.speed = r.num("speed"); d.turnRate = r.num("turn_rate"); d.radius = r.num("radius");
@@ -136,6 +174,9 @@ std::string GameData::load(std::string_view unitsCsv, std::string_view buildings
         d.id = r.text("id"); d.nameEn = r.text("name_en"); d.nameAr = r.text("name_ar");
         d.w = static_cast<int>(r.num("w")); d.h = static_cast<int>(r.num("h"));
         d.buildable = r.num("buildable") != 0;
+        d.level = static_cast<int>(r.num("level")); d.growth = r.num("growth"); d.upgrade = r.money("upgrade");
+        if (d.level < 1 || d.level > kLevels) { r.fail("level", "out of range"); d.level = 1; }
+        if (d.growth < 0 || d.growth > 2 || d.upgrade <= 0) r.fail("growth", "growth is 0 to 2, and upgrade a price");
         d.cost = r.money("cost"); d.income = r.money("income");
         d.pump = r.money("pump"); d.store = r.money("store");
         d.buildTime = r.num("build_time"); d.hp = r.num("hp");
@@ -158,6 +199,24 @@ std::string GameData::load(std::string_view unitsCsv, std::string_view buildings
         seenWarheads |= 1u << i;
         for (int a = 0; a < static_cast<int>(Armor::Count); ++a) damage[i][a] = r.num(kArmorNames[a]);
     }
+    const Csv g(levelsCsv);
+    unsigned seenLevels = 0;
+    for (const auto& cells : g.rows) {
+        const Row r{g, cells, error};
+        const float n = r.num("level");
+        if (!(n >= 1 && n <= kLevels)) { r.fail("level", "out of range"); break; }
+        seenLevels |= 1u << static_cast<int>(n);
+        LevelDef& d = levels[static_cast<size_t>(n)];
+        d.research = r.money("research_cost"); d.researchTime = r.num("research_time");
+        d.upgrade = r.num("upgrade_cost"); d.upgradeTime = r.num("upgrade_time");
+        d.unitCost = r.num("unit_cost"); d.unitUpkeep = r.num("unit_upkeep"); d.unitHp = r.num("unit_hp"); d.unitDamage = r.num("unit_damage");
+        d.buildingHp = r.num("building_hp"); d.speed = r.num("speed");
+        for (float f : {d.unitCost, d.unitUpkeep, d.unitHp, d.unitDamage, d.buildingHp, d.speed}) if (!(f >= 1 && f <= 10)) r.fail("unit_cost", "factors are 1 to 10");
+        if (n > 1 && (d.research <= 0 || d.researchTime <= 0 || d.upgrade <= 0 || d.upgradeTime <= 0)) r.fail("research_cost", "every level after the first has its price and takes its time");
+    }
+    if (error.empty() && seenLevels != (1u << (kLevels + 1)) - 2) error = "levels.csv: a level is missing";
+    for (const UnitDef& d : units)
+        if (error.empty() && buildings[static_cast<size_t>(d.producer)].level > d.tech) error = "units.csv: " + d.id + " begins below the level of its producer";
     for (const UnitDef& d : units)
         if (error.empty() && d.flies() && buildings[static_cast<int>(d.producer)].pads == 0) error = "units.csv: " + d.id + " is an aircraft, but its producer has no parking places";
     for (const UnitDef& d : units)
@@ -165,6 +224,7 @@ std::string GameData::load(std::string_view unitsCsv, std::string_view buildings
     if (error.empty() && seenUnits != (1u << kUnitTypes) - 1) error = "units.csv: a unit is missing";
     if (error.empty() && seenBuildings != (1u << kBuildingTypes) - 1) error = "buildings.csv: a building is missing";
     if (error.empty() && seenWarheads != (1u << static_cast<int>(Warhead::Count)) - 1) error = "damage.csv: a warhead is missing";
+    if (error.empty()) grow();
     return error;
 }
 

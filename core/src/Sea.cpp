@@ -11,13 +11,13 @@ int World::headcount(PlayerId p) const {
 }
 
 int World::room(const Unit& ship) const {
-    int left = data_[ship.type].hold;
+    int left = def(ship).hold;
     for (const Rider& r : ship.riders) left -= data_[r.type].berth();
     return left;
 }
 
 Vec2 World::harbour(const Building& yard) const {
-    const BuildingDef& d = data_[yard.type];
+    const BuildingDef& d = def(yard);
     const Vec2 out = yard.pos + direction(map_.seaward(yard.cx, yard.cy, d.w, d.h)) * (static_cast<float>(d.w) * 0.5f + 1.2f);
     const int cell = nav_.nearestPassable(MoveClass::Ship, out, map_.seaAt(yard.cx, yard.cy, d.w, d.h), 8);
     return cell < 0 ? yard.pos : map_.centre(cell);
@@ -28,7 +28,7 @@ bool World::dock(Unit& u) {
     const int sea = map_.region(MoveClass::Ship, map_.index(u.pos));
     const Building* best = nullptr;
     for (const Building& b : buildings_)
-        if (b.alive && b.owner == u.owner && b.done() && data_[b.type].coast && map_.seaAt(b.cx, b.cy, data_[b.type].w, data_[b.type].h) == sea &&
+        if (b.alive && b.owner == u.owner && b.done() && def(b).coast && map_.seaAt(b.cx, b.cy, def(b).w, def(b).h) == sea &&
             (!best || distance(b.pos, u.pos) < distance(best->pos, u.pos))) best = &b;
     if (best) orderGroup(u.owner, {u.id}, OrderType::Retreat, harbour(*best), 0);
     return best != nullptr;
@@ -65,10 +65,10 @@ Result World::board(std::vector<EntityId> ids, EntityId shipId) {
     int left = room(ship);
     bool awaited = false;
     for (const Unit& u : units_)
-        if (u.alive && u.order.type == OrderType::Board && u.order.target == shipId && std::find(ids.begin(), ids.end(), u.id) == ids.end()) { left -= data_[u.type].berth(); awaited = true; }
+        if (u.alive && u.order.type == OrderType::Board && u.order.target == shipId && std::find(ids.begin(), ids.end(), u.id) == ids.end()) { left -= def(u).berth(); awaited = true; }
     std::stable_sort(ids.begin(), ids.end(), [&](EntityId a, EntityId b) { return distance(unit(a)->pos, ship.pos) < distance(unit(b)->pos, ship.pos); });
     std::erase_if(ids, [&](EntityId id) {
-        const int need = data_[unit(id)->type].berth();
+        const int need = def(*unit(id)).berth();
         if (need > left) return true;
         left -= need;
         return false;
@@ -79,7 +79,7 @@ Result World::board(std::vector<EntityId> ids, EntityId shipId) {
     Vec2 middle{};
     for (EntityId id : ids) {
         const Unit& u = *unit(id);
-        if (data_[u.type].move == MoveClass::Wheeled || m == MoveClass::Foot) m = data_[u.type].move;
+        if (def(u).move == MoveClass::Wheeled || m == MoveClass::Foot) m = def(u).move;
         middle = middle + u.pos * (1 / static_cast<float>(ids.size()));
     }
     const int start = nav_.nearestPassable(m, middle, 0, 6), land = start < 0 ? 0 : map_.region(m, start);
@@ -97,7 +97,7 @@ Result World::board(std::vector<EntityId> ids, EntityId shipId) {
     bool any = false;
     for (EntityId id : ids) {
         Unit& u = *mutableUnit(id);
-        const MoveClass mine = data_[u.type].move;
+        const MoveClass mine = def(u).move;
         const int door = nav_.nearestPassable(mine, at, map_.region(mine, map_.index(u.pos)), 3);
         if (door < 0) continue;
         u.order = {OrderType::Board, map_.centre(door), map_.centre(door), shipId, 0};
@@ -136,8 +136,8 @@ void World::updateTransports() {
         if (units_[i].order.type == OrderType::Board) {
             Unit& u = units_[i];
             Unit* ship = mutableUnit(u.order.target);
-            if (!ship || ship->moving || ship->cooldown > 0 || distance(u.pos, ship->pos) > kBoardRange || room(*ship) < data_[u.type].berth()) continue;
-            ship->riders.push_back({u.type, u.hp});
+            if (!ship || ship->moving || ship->cooldown > 0 || distance(u.pos, ship->pos) > kBoardRange || room(*ship) < def(u).berth()) continue;
+            ship->riders.push_back({u.type, u.hp, u.level});
             ship->cooldown = kBoardSeconds;
             emit({EventType::Embarked, u.pos, ship->pos, u.owner, static_cast<uint8_t>(u.type), ship->id});
             u.alive = false;
@@ -152,7 +152,7 @@ void World::updateTransports() {
             const MoveClass m = data_[r.type].move;
             const int goal = nav_.nearestPassable(m, shore, 0, 6), region = goal < 0 ? 0 : map_.region(m, goal);
             const int cell = nav_.nearestPassable(m, from, region, 3);
-            const EntityId id = cell < 0 ? 0 : spawnUnit(owner, r.type, map_.centre(cell));
+            const EntityId id = cell < 0 ? 0 : spawnUnit(owner, r.type, map_.centre(cell), r.level);
             if (!id) { units_[i].order.type = OrderType::Idle; continue; }  // pushed away from the shore: they stay on board
             units_[i].riders.pop_back();
             units_[i].cooldown = kBoardSeconds;
@@ -166,12 +166,12 @@ void World::updateTransports() {
 void World::updateSonar() {
     const auto tell = [&](Unit& s, PlayerId finder) { for (size_t p = 0; p < players_.size(); ++p) if (allied(finder, static_cast<PlayerId>(p))) s.spotted |= 1u << p; };
     for (Unit& s : units_) {
-        if (!s.alive || !data_[s.type].dives()) continue;
+        if (!s.alive || !def(s).dives()) continue;
         s.spotted = 0;
         for (const Unit& u : units_)
-            if (u.alive && !allied(u.owner, s.owner) && data_[u.type].sonar > 0 && (!data_[u.type].flies() || u.aloft()) && distance(u.pos, s.pos) <= data_[u.type].sonar) tell(s, u.owner);
+            if (u.alive && !allied(u.owner, s.owner) && def(u).sonar > 0 && (!def(u).flies() || u.aloft()) && distance(u.pos, s.pos) <= def(u).sonar) tell(s, u.owner);
         for (const Building& b : buildings_)
-            if (b.alive && !allied(b.owner, s.owner) && b.done() && data_[b.type].sonar > 0 && !players_[b.owner].lowPower() && distanceTo(b, s.pos) <= data_[b.type].sonar) tell(s, b.owner);
+            if (b.alive && !allied(b.owner, s.owner) && b.done() && def(b).sonar > 0 && !players_[b.owner].lowPower() && distanceTo(b, s.pos) <= def(b).sonar) tell(s, b.owner);
     }
 }
 

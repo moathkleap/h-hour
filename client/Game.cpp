@@ -66,7 +66,7 @@ void Game::enter(bool restored) {
     cityNews_.clear();
     landX_ = -1;
     fallen_ = {{}, kNeutral};
-    attackMove_ = landing_ = rallying_ = boxing_ = dragging_ = panning_ = paused_ = reveal_ = sellArmed_ = country_ = soldOil_ = false;
+    attackMove_ = landing_ = rallying_ = boxing_ = dragging_ = panning_ = paused_ = reveal_ = sellArmed_ = country_ = soldOil_ = levels_ = false;
     speed_ = 1;
     clock_ = 0;
     lastAlarm_ = -100;
@@ -117,6 +117,8 @@ std::string Game::clientState(const std::string* from) {
         a(m.type); a(m.owner); a(m.pos); a(m.progress);
         a.require(m.type < BuildingType::Count && m.owner < world_->playerCount() && map_.inside(m.pos));
     });
+    if (!from || !a.finished())  // files from before the levels end here
+        for (auto& [id, m] : known) { a(m.level); a.require(m.level >= 1 && m.level <= kLevels); }
     if (!from) return a.bytes();
     if (!a.finished()) return "";
     difficulty_ = d;
@@ -202,7 +204,7 @@ void Game::hear(const Event& e) {
     case EventType::UnitDied: if (seen || mine) audio_.at(data_.units[e.what].armor == Armor::Infantry ? Cue::Ricochet : e.high > 1 ? Cue::Hit : Cue::Blast, e.pos); break;  // an aircraft bursts again on the ground
     case EventType::BuildingDestroyed: if (seen || mine) audio_.at(Cue::Collapse, e.pos, 1.2f); break;
     case EventType::BuildingPlaced: if (mine) audio_.play(Cue::Place, 0.8f); break;
-    case EventType::BuildingDone: if (mine) audio_.play(Cue::Built); break;
+    case EventType::BuildingDone: case EventType::Upgraded: if (mine) audio_.play(Cue::Built); break;
     case EventType::UnitBuilt: if (mine) audio_.play(data_.units[e.what].floats() ? Cue::Horn : Cue::Ready); break;
     case EventType::Landed: if (seen || mine) audio_.at(Cue::Splash, e.to, 0.35f); break;
     case EventType::ResearchDone: if (mine) audio_.play(Cue::Research); break;
@@ -234,7 +236,7 @@ void Game::greet() {
         if (!u) continue;
         const UnitDef& d = data_[u->type];
         ++n;
-        strong += d.tech > 1;
+        strong += u->level > 1;
         ++kinds[d.cargo ? Cue::Rig : d.floats() ? Cue::Ship : d.hovers() ? Cue::Rotary : d.flies() ? Cue::Turbine : d.move == MoveClass::Foot ? Cue::Foot : u->type == UnitType::Artillery ? Cue::Guns : u->type == UnitType::AntiAir ? Cue::Lock : Cue::Armour];
     }
     if (kinds.empty()) return;
@@ -244,7 +246,7 @@ void Game::greet() {
     const float volume = 0.85f * std::pow(0.82f, static_cast<float>(fatigue_));
     audio_.play(synth::Cue::Select, 0.35f);
     audio_.play(most, volume, 0.5f, 0.97f + 0.02f * static_cast<float>(fatigue_ % 4));
-    if (strong * 2 > n) audio_.play(Cue::Elite, volume * 0.8f);  // most of them need the second level of technology
+    if (strong * 2 > n) audio_.play(Cue::Elite, volume * 0.8f);  // most of them are better than the first level
 }
 
 void Game::confirm(synth::Cue order) {
@@ -364,14 +366,14 @@ std::string Game::activity(const Unit& u) const {
         const Building* stop = world_->building(u.stop);
         if (stop && stop->type == BuildingType::Refinery) return u.moving ? pick("ينقل النفط إلى المصفاة", "Taking the oil to the refinery") : pick("يبيع النفط في المصفاة", "Selling oil at the refinery");
         if (!data_[u.type].pump) return stop ? pick("ينقل النفط من المحطات", "Hauling oil from the stations") : pick("ينتظر محطة سحب على بئر", "Waits for a pumping station");
-        if (u.cargo >= data_[u.type].cargo) return pick("الخزان ممتلئ: ابنِ مصفاة", "The tank is full: build a refinery");
+        if (u.cargo >= world_->def(u).cargo) return pick("الخزان ممتلئ: ابنِ مصفاة", "The tank is full: build a refinery");
         if (u.well < 0) return pick("لا توجد بئر حرة آمنة", "No free and safe well");
         return (world_->pumping(u) ? pick("تسحب النفط: ", "Pumping: ") : pick("تتجه إلى ", "On its way to ")) + text::field(map_.fields[static_cast<size_t>(map_.wells[static_cast<size_t>(u.well)].field)]);
     }
     if (u.flight == Flight::None) {
         const char* ar[] = {"في الانتظار", "يتحرك", "هجوم متقدم", "يهاجم الهدف", "ينسحب", "", "يتجه إلى سفينة الإنزال", "تنزل القوات على الساحل"};
         const char* en[] = {"Idle", "Moving", "Attack-moving", "Attacking", "Retreating", "", "Going on board", "Landing the troops"};
-        if (data_[u.type].floats() && u.order.type == OrderType::Idle && u.hp < data_[u.type].hp)
+        if (data_[u.type].floats() && u.order.type == OrderType::Idle && u.hp < world_->def(u).hp)
             for (const Building& b : world_->buildings())
                 if (b.alive && b.owner == u.owner && b.done() && data_[b.type].coast && world_->distanceTo(b, u.pos) < 5) return pick("تُصلح في الميناء", "Under repair in the harbour");
         return u.target && u.order.type == OrderType::Idle ? pick("يشتبك", "Engaging") : pick(ar[o], en[o]);
@@ -483,7 +485,8 @@ void Game::tick() {
         case EventType::StageDone: if (mine) { const Plan* p = world_->plan(static_cast<uint16_t>(e.id)); if (p && e.what + 1u < p->stages.size()) say(pick("الخطة: اكتملت المرحلة ", "Plan: stage ") + std::to_string(e.what + 1) + pick(" من ", " of ") + std::to_string(p->stages.size()) + pick("", " is done"), theme::green); } break;
         case EventType::StageLost: if (mine) say(pick("الخطة: تعذر الوصول إلى الهدف، والمجموعة تتابع المرحلة التالية", "Plan: the target got away, the group goes on to the next stage"), theme::amber); break;
         case EventType::PlanDone: if (mine) say(pick("اكتملت الخطة", "The plan is complete"), theme::gold); break;
-        case EventType::ResearchDone: if (mine) say(pick("اكتمل البحث: الدبابات والمدفعية وطائرات القصف والمدمرات والغواصات متاحة", "Research complete: tanks, artillery, strike aircraft, destroyers and submarines are available"), theme::blue); break;
+        case EventType::ResearchDone: if (mine) say(pick("وصلت إلى المستوى ", "You have reached level ") + std::to_string(e.what) + pick(". طوّر مبانيك لتستفيد منه", ". Upgrade your buildings to use it"), theme::blue); break;
+        case EventType::Upgraded: if (mine) say(pick("اكتمل التطوير: ", "Upgrade complete: ") + nameOf(data_.buildings[e.what]) + "، " + text::level(static_cast<int>(e.size)), theme::green); break;
         case EventType::UnitDied:
             if (data_.units[e.what].floats()) {
                 if (mine) say(pick("غرقت لك: ", "Ship lost: ") + nameOf(data_.units[e.what]), theme::red);
@@ -598,16 +601,9 @@ void Game::build(BuildingType t) {
 }
 
 void Game::train(UnitType t) {
-    const Building* best = nullptr;
     Result why = Result::NeedsBuilding;
-    if (const Building* s = selectedBuilding(); s && world_->canProduce(me_, *s, t) == Result::Ok) best = s;
-    if (!best)
-        for (const Building& b : world_->buildings()) {
-            if (!b.alive || b.owner != me_ || b.type != data_[t].producer || !b.done()) continue;
-            const Result r = world_->canProduce(me_, b, t);
-            if (r != Result::Ok) { why = r; continue; }
-            if (!best || b.queue.size() < best->queue.size()) best = &b;
-        }
+    const Building* best = producer(t, &why);
+    if (best && why != Result::Ok) best = nullptr;
     if (!best) {
         if (why == Result::NeedsBuilding) say(pick("يتطلب أولًا: ", "First you need: ") + nameOf(data_[data_[t].producer]), theme::red);
         else fail(why);
@@ -634,20 +630,6 @@ void Game::untrain(UnitType t) {
     send(c);
 }
 
-void Game::research() {
-    for (const Building& b : world_->buildings())
-        if (b.alive && b.owner == me_ && b.type == BuildingType::Research && b.done()) {
-            Command c;
-            c.type = CommandType::Research;
-            c.target = b.id;
-            const Result r = world_->execute(me_, c);
-            if (r == Result::Ok) say(pick("بدأ تطوير التقنية", "Technology research started"), theme::blue);
-            fail(r);
-            return;
-        }
-    say(pick("يتطلب أولًا: ", "First you need: ") + nameOf(data_[BuildingType::Research]), theme::red);
-}
-
 // ---------------------------------------------------------------- input
 
 Rectangle Game::panelBox() const {
@@ -660,6 +642,7 @@ bool Game::overInterface() const {
     if (paused_ || world_->over()) return true;
     if (in_.touch && std::any_of(touchBoxes_.begin(), touchBoxes_.end(), [&](const Rectangle& r) { return ui_.over(r); })) return true;
     const float w = ui_.w();
+    if (levels_ && ui_.over(levelsBox())) return true;
     if (glide_ || shot_ || (!reports_.empty() && ui_.over(reportBox_)) || (mission() && ui_.over(goalsBox_)) || (line_ && ui_.over(playersBox_))) return true;
     if (ui_.over({w - side(), 0, side(), ui_.h()}) || ui_.over({0, 0, w - side(), kTop})) return true;
     if (draft_) return ui_.over(planBox());
@@ -977,7 +960,9 @@ void Game::hotkeys() {
         if (in_.keyPressed(KEY_SPACE) && lastAlarm_ > 0) goTo(alarm_);
         return;
     }
+    if (in_.keyPressed(KEY_L)) levels_ = !levels_;
     if (in_.keyPressed(KEY_ESCAPE)) {
+        if (levels_) { levels_ = false; return; }
         if (placing_ || attackMove_ || landing_ || rallying_ || boxing_) { placing_.reset(); attackMove_ = landing_ = rallying_ = boxing_ = false; }
         else paused_ = true;
         return;
@@ -1085,6 +1070,7 @@ Game::Exit Game::frame(float dt, float realDt) {
     if (draft_ && !paused_ && !world_->over()) drawPlanner();
     else if (!in_.touch || !placing_) drawSelection();
     drawMessages(dt);
+    if (levels_ && !paused_ && !world_->over()) drawLevels();
     if (!paused_ && !world_->over()) drawReports();
     for (Pulse& p : pulses_) p.age += dt;
     std::erase_if(pulses_, [](const Pulse& p) { return p.age > 0.7f; });
@@ -1103,7 +1089,7 @@ void Game::drawMarks(float alpha) {
             if (const Building* b = world_->building(id)) {
                 render_.ring(b->pos, static_cast<float>(data_[b->type].w) * 0.72f, {120, 240, 150, 230}, 0.07f);
                 if (b->hasRally) render_.ring(b->rally, 0.4f, theme::blue, 0.1f);
-                if (data_[b->type].weapon.armed()) render_.ring(b->pos, data_[b->type].weapon.range + static_cast<float>(data_[b->type].w) / 2, {255, 196, 70, 120});
+                if (data_[b->type].weapon.armed()) render_.ring(b->pos, world_->def(*b).weapon.range + static_cast<float>(data_[b->type].w) / 2, {255, 196, 70, 120});
             }
         }
         for (EntityId id : {inspected_, hovered_ && !selected_.count(hovered_) ? hovered_ : 0u}) {
@@ -1197,8 +1183,8 @@ void Game::drawOverlay(float alpha) {
         };
         for (const Unit& u : world_->units()) {
             if (!u.alive || (!reveal_ && !world_->sees(me_, u))) continue;
-            const float part = u.hp / data_[u.type].hp;
-            const UnitDef& d = data_[u.type];
+            const float part = u.hp / world_->def(u).hp;
+            const UnitDef& d = world_->def(u);
             const bool marked = selected_.count(u.id) || u.id == hovered_ || u.id == inspected_;
             if (marked && u.aloft()) {  // the ring lies on the ground: a line leads up to the aircraft
                 const Vector2 foot = screen(render_.unitPos(u, alpha)), top = screen(u, 0);
@@ -1224,17 +1210,20 @@ void Game::drawOverlay(float alpha) {
             DrawRectangleRec({p.x - w / 2, p.y, w * part, h}, health(part));
             badge(p.x - w / 2, p.y, h, u.owner);
             if (u.owner == me_ && selected_.count(u.id)) { DrawCircleV({p.x, p.y - 7 * s}, 4.6f * s, {0, 0, 0, 210}); DrawCircleV({p.x, p.y - 7 * s}, 3.2f * s, toneFor(doing(u))); }  // moves, fights, waits
-            if (u.owner == me_ && !u.supplied) ui_.labelPx("!", p.x + w / 2 + 7 * s, p.y + 2 * s, 15, theme::amber, true);
+            if (u.level > 1) ui_.labelPx(std::to_string(u.level), p.x + w / 2 + 7 * s, p.y + 2 * s, 13, theme::gold, true);
+            if (u.owner == me_ && !u.supplied) ui_.labelPx("!", p.x + w / 2 + (u.level > 1 ? 16 : 7) * s, p.y + 2 * s, 15, theme::amber, true);
         }
         for (const Building& b : world_->buildings()) {
             if (!b.alive || (!reveal_ && !world_->sees(me_, b))) continue;
-            const float part = b.done() ? b.hp / data_[b.type].hp : b.progress;
-            if (b.done() && part >= 0.999f && !selected_.count(b.id) && b.id != hovered_ && !b.repairing) continue;
+            const float part = b.done() ? b.hp / world_->def(b).hp : b.progress;
+            if (b.done() && part >= 0.999f && !selected_.count(b.id) && b.id != hovered_ && !b.repairing && !b.upgrading()) continue;
             const Vector2 p = screen(b.pos, b.type == BuildingType::Hq ? 2.6f : 1.7f);
             const float w = 64 * s, h = 7 * s;
             DrawRectangleRec({p.x - w / 2 - 1, p.y - 1, w + 2, h + 2}, {0, 0, 0, 190});
             DrawRectangleRec({p.x - w / 2, p.y, w * part, h}, b.done() ? health(part) : theme::blue);
             badge(p.x - w / 2, p.y, h, b.owner);
+            if (b.level > 1) ui_.labelPx(std::to_string(b.level), p.x + w / 2 + 9 * s, p.y + 3 * s, 15, theme::gold, true);
+            if (b.upgrading()) { DrawRectangleRec({p.x - w / 2 - 1, p.y + h, w + 2, 6 * s}, {0, 0, 0, 190}); DrawRectangleRec({p.x - w / 2, p.y + h + 1, w * b.upgrade, 4 * s}, theme::blue); }
             if (b.repairing && std::fmod(time_, 0.8) < 0.5) ui_.labelPx("+", p.x, p.y - 12 * s, 22, theme::green, true);
         }
     }
@@ -1348,7 +1337,14 @@ void Game::drawTopBar() {
         x += ui_.label(std::to_string(siteCount(1)), x, 8, 21, ColorBrightness(Renderer::teamColor(1), 0.3f), Ui::Start, true);
     }
     x += 26;
-    item(pick("التقنية", "Tech"), std::to_string(me.tech), theme::text);
+    {
+        const float from = x;
+        item(pick("المستوى", "Level"), std::to_string(me.tech) + "/" + std::to_string(kLevels), theme::blue);
+        const Rectangle r{from - 8, 5, x - from - 8, 33};
+        if (ui_.hot("levels", r)) DrawRectangleLinesEx(ui_.px(r), std::max(1.0f, ui_.scale()), theme::gold);
+        if (me.research >= 0) ui_.bar({r.x + 6, r.y + 29, r.width - 12, 3}, me.research, theme::blue);
+        if (ui_.clicked(r) && !paused_ && !world_->over()) { levels_ = !levels_; audio_.play(synth::Cue::Click); }
+    }
     item(pick("الوقت", "Time"), text::clock(world_->seconds()), theme::text);
 
     float right = w - 8;
@@ -1464,10 +1460,10 @@ int Game::tile(const std::string& name, Rectangle r, const Texture2D& icon, cons
 int Game::buildTile(BuildingType type, Rectangle r) {
     const BuildingDef& d = data_[type];
     const Player& me = world_->player(me_);
-    const bool open = !d.hasRequirement || world_->has(me_, d.requirement);
+    const bool high = me.tech >= d.level, open = high && (!d.hasRequirement || world_->has(me_, d.requirement));
     float progress = -1;
     for (const Building& b : world_->buildings()) if (b.alive && b.owner == me_ && b.type == type && !b.done()) progress = std::max(progress, b.progress);
-    const int hit = tile("build:" + d.id, r, render_.icon(type), text::money(d.cost), open && me.ledger.balance() >= d.cost, progress, world_->count(me_, type, false));
+    const int hit = tile("build:" + d.id, r, render_.icon(type), high ? text::money(d.cost) : text::level(d.level), open && me.ledger.balance() >= d.cost, progress, world_->count(me_, type, false));
     if (placing_ == type) DrawRectangleLinesEx(ui_.px(r), 2 * ui_.scale(), theme::blue);
     return hit;
 }
@@ -1481,59 +1477,38 @@ void Game::about(BuildingType type) {
     infoMore_ = figures(d.weapon, 0);
     if (d.sonar > 0) infoMore_ = pick("سونار يكشف الغواصات حتى ", "Sonar finds submarines within ") + text::fixed(d.sonar, 0);
     if (d.pump) infoLine_ += pick("  ·  يضخ +", "  ·  Pumps +") + text::money(d.pump);
-    infoNeed_ = open ? "" : pick("يتطلب: ", "Requires: ") + nameOf(data_[d.requirement]);
+    infoNeed_ = world_->player(me_).tech < d.level ? pick("يتطلب: ", "Requires: ") + text::level(d.level) : open ? "" : pick("يتطلب: ", "Requires: ") + nameOf(data_[d.requirement]);
 }
 
 int Game::trainTile(UnitType type, Rectangle r) {
-    const UnitDef& d = data_[type];
+    const Building* from = producer(type);
+    const UnitDef& d = data_.at(type, from ? from->level : 1);
     const Player& me = world_->player(me_);
-    const bool open = world_->has(me_, d.producer) && me.tech >= d.tech;
+    const bool high = me.tech >= d.tech && (!from || from->level >= d.tech), open = from && high;
     float progress = -1;
     int queued = 0;
     for (const Building& b : world_->buildings()) {
         if (!b.alive || b.owner != me_) continue;
         for (size_t q = 0; q < b.queue.size(); ++q)
-            if (b.queue[q].type == type) { ++queued; if (q == 0) progress = std::max(progress, b.queue[q].progress); }
+            if (b.queue[q].type == type) { ++queued; if (static_cast<int>(q) < world_->def(b).lines) progress = std::max(progress, b.queue[q].progress); }
     }
-    return tile("train:" + d.id, r, render_.icon(type), text::money(d.cost), open && me.ledger.balance() >= d.cost, progress, queued);
+    return tile("train:" + d.id, r, render_.icon(type), high ? text::money(d.cost) : text::level(d.tech), open && me.ledger.balance() >= d.cost, progress, queued);
 }
 
 void Game::about(UnitType type) {
-    const UnitDef& d = data_[type];
+    const Building* from = producer(type);
+    const int level = std::max(data_[type].tech, from ? from->level : 1);
+    const UnitDef& d = data_.at(type, level);
     const Player& me = world_->player(me_);
-    infoTitle_ = nameOf(d);
-    infoLine_ = text::money(d.cost) + " MC  ·  " + text::seconds(d.buildTime) + pick("  ·  نفقة ", "  ·  Upkeep ") + text::fixed(static_cast<float>(d.upkeep) / kCredit, 1);
+    infoTitle_ = nameOf(d) + "  ·  " + text::level(level);
+    infoLine_ = text::money(d.cost) + " MC  ·  " + text::seconds(d.buildTime / (from ? world_->def(*from).speed : 1)) + pick("  ·  نفقة ", "  ·  Upkeep ") + text::fixed(static_cast<float>(d.upkeep) / kCredit, 1);
     infoText_ = text::about(type);
     infoMore_ = figures(d.weapon, d.speed);
     if (d.flies()) infoFlight_ = pick("ذخيرة الطلعة ", "Shots per sortie ") + std::to_string(d.ammo) + pick("  ·  وقود ", "  ·  Fuel ") + text::seconds(d.fuel);
     if (d.pump) infoFlight_ = pick("تسحب +", "Draws +") + text::money(d.pump) + pick(" في الثانية  ·  الخزان ", " a second  ·  Tank ") + text::money(d.cargo) + " MC";
     if (d.floats()) infoFlight_ = d.hold ? pick("تحمل ", "Carries ") + std::to_string(d.hold) + pick(": مشاة 1، خفيفة 2، ثقيلة 3", ": infantry 1, light 2, heavy 3") : pick("سونار يكشف الغواصات حتى ", "Sonar finds submarines within ") + text::fixed(d.sonar, 0);
-    infoNeed_ = !world_->has(me_, d.producer) ? pick("يتطلب: ", "Requires: ") + nameOf(data_[d.producer]) : me.tech < d.tech ? text::result(Result::NeedsTech) : "";
-}
-
-// Technology is bought once, at the research centre.
-void Game::techTile(Rectangle r) {
-    const Player& me = world_->player(me_);
-    const float tw = r.width, th = r.height;
-    const bool open = me.tech < 2 && world_->has(me_, BuildingType::Research), hover = ui_.hot("research", r);
-    const Rectangle p = ui_.px(r);
-    DrawRectangleGradientV(static_cast<int>(p.x), static_cast<int>(p.y), static_cast<int>(p.width), static_cast<int>(p.height), hover ? Color{48, 82, 112, 255} : Color{30, 54, 78, 255}, {14, 24, 36, 255});
-    ui_.label(pick("التقنية", "Tech"), r.x + tw / 2, r.y + 3, 14, me.tech >= 2 || open ? theme::blue : theme::dim, Ui::Centre, true);
-    ui_.label(me.tech >= 2 ? pick("مكتملة", "Done") : "2", r.x + tw / 2, r.y + 18, me.tech >= 2 ? 13.0f : 17.0f, me.tech >= 2 ? theme::green : theme::text, Ui::Centre, true);
-    if (me.research >= 0) ui_.bar({r.x + 5, r.y + th - 22, tw - 10, 4}, me.research, theme::blue);
-    DrawRectangleRec(ui_.px({r.x, r.y + th - 17, tw, 17}), {6, 8, 11, 215});
-    ui_.label(me.tech >= 2 ? pick("المستوى 2", "Level 2") : text::money(World::kResearchCost), r.x + tw / 2, r.y + th - 18, 13, open ? theme::gold : theme::dim, Ui::Centre, true);
-    DrawRectangleLinesEx(p, std::max(1.0f, std::round(ui_.scale())), hover && open ? theme::gold : Color{70, 96, 120, 255});
-    if (hover && in_.pressed(Input::Left) && !paused_ && !world_->over() && me.tech < 2) research();
-    if (hover) aboutTech();
-}
-
-void Game::aboutTech() {
-    infoTitle_ = pick("تطوير التقنية: المستوى 2", "Technology level 2");
-    infoLine_ = text::money(World::kResearchCost) + " MC  ·  " + text::seconds(World::kResearchSeconds);
-    infoText_ = pick("يتيح الدبابات والمدفعية وطائرات القصف", "Unlocks tanks, artillery, strike aircraft,");
-    infoMore_ = pick("والمدمرات والغواصات", "destroyers and submarines");
-    infoNeed_ = world_->player(me_).tech >= 2 || world_->has(me_, BuildingType::Research) ? "" : pick("يتطلب: ", "Requires: ") + nameOf(data_[BuildingType::Research]);
+    infoNeed_ = !world_->has(me_, d.producer) ? pick("يتطلب: ", "Requires: ") + nameOf(data_[d.producer]) : me.tech < d.tech ? pick("يتطلب: ", "Requires: ") + text::level(d.tech)
+                  : from && from->level < d.tech ? pick("طوّر أولًا: ", "Upgrade first: ") + nameOf(data_[d.producer]) + pick(" إلى المستوى ", " to level ") + std::to_string(d.tech) : "";
 }
 
 void Game::drawSidebar() {
@@ -1558,7 +1533,7 @@ void Game::drawSidebar() {
         if (buildTile(type, r) == 1) build(type);
         if (ui_.over(r)) about(type);
     }
-    if (base && world_->mayResearch()) {  // Technology sits with the buildings: it is bought once, at the research centre.
+    if (base && world_->mayResearch()) {  // the next level sits with the buildings
         techTile(at(i, 269));
     }
 
@@ -1617,10 +1592,10 @@ void Game::drawSelection() {
     ui_.panel(r);
     const float x = r.x + 14, y = r.y + 10, end = r.x + r.width - 12, tall = in_.touch ? 48.0f : 31.0f, low = y + (in_.touch ? 52.0f : 35.0f);
     const auto key = [&](const std::string& caption, const char* letter) { return in_.touch ? caption : caption + "  " + letter; };
-    const auto one = [&](const Texture2D& icon, const std::string& name, PlayerId owner, float hp, float max) {
+    const auto one = [&](const Texture2D& icon, const std::string& name, PlayerId owner, int level, float hp, float max) {
         ui_.image(icon, {x - 4, y + 4, 124, 93});
         ui_.label(name, x + 128, y - 2, 21, theme::gold, Ui::Start, true);
-        ui_.label(owner == me_ ? text::force(0) : who(owner), end - (owner == me_ ? 200 : 0), y + 2, 15, owner == me_ ? theme::dim : world_->allied(owner, me_) ? theme::blue : theme::red, Ui::End);
+        ui_.label((owner == me_ ? "" : who(owner) + "  ·  ") + text::level(level), end - (owner == me_ ? 200 : 0), y + 2, 15, owner == me_ ? theme::blue : world_->allied(owner, me_) ? theme::blue : theme::red, Ui::End);
         ui_.bar({x + 128, y + 30, 220, 9}, hp / max, health(hp / max));
         ui_.label(text::fixed(std::ceil(hp), 0) + "/" + text::fixed(max, 0), x + 358, y + 24, 14, theme::text);
     };
@@ -1628,11 +1603,11 @@ void Game::drawSelection() {
     if (!army.empty()) {
         std::array<int, kUnitTypes> n{};
         float hp = 0, max = 0;
-        for (EntityId id : army) { const Unit& u = *world_->unit(id); ++n[static_cast<size_t>(u.type)]; hp += u.hp; max += data_[u.type].hp; }
+        for (EntityId id : army) { const Unit& u = *world_->unit(id); ++n[static_cast<size_t>(u.type)]; hp += u.hp; max += world_->def(u).hp; }
         if (army.size() == 1) {
             const Unit& u = *world_->unit(army[0]);
-            const UnitDef& d = data_[u.type];
-            one(render_.icon(u.type), nameOf(d), me_, u.hp, d.hp);
+            const UnitDef& d = world_->def(u);
+            one(render_.icon(u.type), nameOf(d), me_, u.level, u.hp, d.hp);
             if (d.cargo) ui_.label(activity(u), x + 128, y + 46, 14, theme::text);
             else {
                 ui_.label(figures(d.weapon, d.speed), x + 128, y + 46, 14, theme::text);
@@ -1655,7 +1630,7 @@ void Game::drawSelection() {
                 for (const Rider& k : u.riders) {
                     ui_.box({bx, y + 66, 26, 32}, {30, 37, 45, 255}, {80, 90, 102, 255});
                     ui_.image(render_.icon(k.type), {bx, y + 68, 26, 19.5f});
-                    ui_.bar({bx + 2, y + 92, 22, 3}, k.hp / data_[k.type].hp, health(k.hp / data_[k.type].hp));
+                    ui_.bar({bx + 2, y + 92, 22, 3}, k.hp / data_.at(k.type, k.level).hp, health(k.hp / data_.at(k.type, k.level).hp));
                     bx += 28;
                 }
             } else if (!u.supplied) ui_.label(pick("بلا إمداد: الرصيد لا يغطي النفقات", "Out of supply: credits do not cover upkeep"), x + 220, y + 68, 14, theme::amber);
@@ -1721,10 +1696,14 @@ void Game::drawSelection() {
         return;
     }
     if (own) {
-        const BuildingDef& d = data_[own->type];
-        one(render_.icon(own->type), nameOf(d), me_, own->hp, d.hp);
+        const BuildingDef& d = world_->def(*own);
+        one(render_.icon(own->type), nameOf(d), me_, own->level, own->hp, d.hp);
         if (!own->done()) ui_.label(pick("قيد البناء ", "Under construction ") + text::fixed(own->progress * 100, 0) + "%", x + 128, y + 48, 15, theme::blue);
-        else if (d.pump) {
+        else if (own->upgrading()) {
+            ui_.label(pick("تطوير إلى المستوى ", "Upgrading to level ") + std::to_string(own->level + 1) + "  ·  " + text::fixed(own->upgrade * 100, 0) + "%", x + 128, y + 46, 15, theme::blue, Ui::Start, true);
+            ui_.bar({x + 128, y + 70, 220, 7}, own->upgrade, theme::blue);
+            ui_.label(World::gathers(d, own->type) || own->type == BuildingType::Refinery ? pick("الإنتاج ينتظر حتى يكتمل", "Production waits until it is done") : pick("يعمل كالمعتاد أثناء التطوير", "It works as usual meanwhile"), x + 128, y + 80, 13, theme::dim);
+        } else if (d.pump) {
             const int at = map_.wellAt(own->cx, own->cy);
             const Well* w = at < 0 ? nullptr : &map_.wells[static_cast<size_t>(at)];
             ui_.label(pick("النفط في الخزان ", "Oil in the tank ") + text::money(own->oil) + "/" + text::money(d.store) + " MC", x + 128, y + 46, 14, kOil);
@@ -1733,7 +1712,7 @@ void Game::drawSelection() {
             ui_.label((w ? text::field(map_.fields[static_cast<size_t>(w->field)]) + "  ·  " : "") + pick("يضخ +", "Pumps +") + text::fixed(rate) + pick(" في الثانية", " per second"), x + 128, y + 79, 14, theme::dim);
         } else if (own->type == BuildingType::Refinery && own->queue.empty()) {
             int fleet = 0, rigs = 0;
-            for (const Unit& u : world_->units()) if (u.alive && u.owner == me_ && data_[u.type].cargo) ++(data_[u.type].pump ? rigs : fleet);
+            for (const Unit& u : world_->units()) if (u.alive && u.owner == me_ && world_->def(u).cargo) ++(data_[u.type].pump ? rigs : fleet);
             ui_.label(pick("آلات السحب: ", "Extractors: ") + std::to_string(rigs) + pick("  ·  الصهاريج: ", "  ·  Tankers: ") + std::to_string(fleet) + pick("  ·  المضخات: ", "  ·  Pumps: ") + std::to_string(world_->count(me_, BuildingType::OilPump, false)), x + 128, y + 46, 15, theme::text);
             ui_.label(pick("باعت حتى الآن ", "Sold so far ") + text::money(world_->player(me_).stats.oilSold) + " MC", x + 128, y + 68, 14, kOil);
         } else if (d.pads) {  // one box for each parking place; a click selects the aircraft
@@ -1749,13 +1728,13 @@ void Game::drawSelection() {
             EntityId chosen = 0;
             for (const Unit& u : world_->units()) {
                 if (!u.alive || u.base != own->id) continue;
-                const UnitDef& k = data_[u.type];
+                const UnitDef& k = world_->def(u);
                 const std::string id = "pad:" + std::to_string(u.pad);
                 const bool hover = ui_.hot(id, {bx, y + 46, 52, 46}), here = u.flight == Flight::Parked;
                 box(&render_.icon(u.type), here ? std::min(u.fuel / k.fuel, u.ammo / static_cast<float>(k.ammo)) : -1, here, hover ? theme::gold : Color{80, 90, 102, 255});
                 if (hover && in_.pressed(Input::Left) && !paused_) chosen = u.id;
             }
-            for (size_t q = 0; q < own->queue.size(); ++q) box(&render_.icon(own->queue[q].type), own->queue[q].progress, false, q ? Color{80, 90, 102, 255} : theme::blue);
+            for (size_t q = 0; q < own->queue.size(); ++q) box(&render_.icon(own->queue[q].type), own->queue[q].progress, false, static_cast<int>(q) >= d.lines ? Color{80, 90, 102, 255} : theme::blue);
             const int left = world_->freePads(*own);
             for (int i = 0; i < left; ++i) box(nullptr, -1, false, {52, 58, 66, 255});
             ui_.label(pick("خالية ", "Free ") + std::to_string(std::max(0, left)), bx + 6, y + 48, 14, left > 0 ? theme::text : theme::amber);
@@ -1765,9 +1744,10 @@ void Game::drawSelection() {
             if (own->queue.empty()) ui_.label(in_.touch ? pick("جاهز للإنتاج", "Ready") : d.coast ? pick("جاهز. نقطة التجمع على البحر", "Ready. Its rally point lies at sea") : pick("جاهز للإنتاج", "Ready"), x + 128, y + 48, 14, theme::dim);
             for (size_t q = 0; q < own->queue.size(); ++q) {
                 const Rectangle c{x + 128 + 56 * static_cast<float>(q), y + 46, 52, 46};
-                ui_.box(c, {30, 37, 45, 255}, q ? Color{80, 90, 102, 255} : theme::blue);
+                const bool works = static_cast<int>(q) < d.lines;
+                ui_.box(c, {30, 37, 45, 255}, works ? theme::blue : Color{80, 90, 102, 255});
                 ui_.image(render_.icon(own->queue[q].type), {c.x, c.y, 52, 39});
-                if (!q) ui_.bar({c.x + 3, c.y + 38, 46, 5}, own->queue[q].progress, theme::blue);
+                if (works) ui_.bar({c.x + 3, c.y + 38, 46, 5}, own->queue[q].progress, theme::blue);
             }
         } else ui_.label(d.weapon.armed() ? figures(d.weapon, 0) : text::about(own->type), x + 128, y + 48, 14, theme::text);
         const bool hurt = own->done() && own->hp < d.hp, gathers = own->done() && World::gathers(d, own->type), rally = in_.touch && gathers;
@@ -1776,13 +1756,24 @@ void Game::drawSelection() {
             if (own->hasRally && ui_.button("norally", pick("إلغاء التجمع", "No rally"), {end - 92, y + 70, 92, tall}, 14)) { Command c; c.type = CommandType::SetRally; c.target = own->id; c.what = 1; send(c); }
             ui_.label(pick("زر يمين على الأرض: نقطة التجمع  ·  Shift ونقرة: مبنى آخر معه", "Right click the ground: rally point  ·  Shift and click: one more building"), end, y + 107, 13, theme::dim, Ui::End);
         }
-        if (rally && ui_.button("rally", hurt ? pick("التجمع", "Rally") : pick("نقطة التجمع", "Rally point"), {end - (hurt ? 92 : 186), y, hurt ? 92.0f : 186.0f, tall}, 16, rallying_)) rallying_ = !rallying_;
-        if (hurt && ui_.button("repair", own->repairing ? (rally ? pick("إيقاف", "Stop") : pick("إيقاف الإصلاح", "Stop repairs")) : pick("إصلاح", "Repair"), {end - 186, y, rally ? 90.0f : 186.0f, tall}, 16, own->repairing)) {
+        const bool sells = own->type != BuildingType::Hq, rises = own->done() && own->level < kLevels;
+        if (rally && ui_.button("rally", rises ? pick("التجمع", "Rally") : pick("نقطة التجمع", "Rally point"), {end - (rises ? 92 : 186), y, rises ? 92.0f : 186.0f, tall}, 16, rallying_)) rallying_ = !rallying_;
+        if (rises) {
+            const Rectangle at{end - 186, y, rally ? 90.0f : 186.0f, tall};
+            const std::string to = std::to_string(own->level + 1), price = text::money(data_.upgradeCost(own->type, own->level + 1));
+            const bool hit = ui_.button("upgrade", own->upgrading() ? (rally ? pick("إلغاء", "Cancel") : pick("إلغاء التطوير", "Cancel upgrade")) : rally ? pick("تطوير ", "Upgrade ") + to : pick("تطوير ", "Upgrade ") + to + "  ·  " + price, at, 16, own->upgrading() || upgradeArmed_ == own->id);
+            if (upgradeArmed_ != own->id) upgradeArmed_ = 0;
+            const bool first = hit && in_.touch && !own->upgrading() && !upgradeArmed_;
+            if (hit && !first) { upgrade(*own, own->upgrading()); upgradeArmed_ = 0; }
+            if (first) upgradeArmed_ = own->id;
+            if (!own->upgrading() && (in_.touch ? upgradeArmed_ == own->id : ui_.over(at))) drawUpgrade(*own, r);
+        } else if (own->done()) ui_.label(pick("أعلى مستوى", "Highest level"), end - (rally ? 93 : 93), y + 6 + (rally ? -40.0f : 0.0f), 16, theme::gold, Ui::Centre, true);
+        if (hurt && ui_.button("repair", own->repairing ? (sells ? pick("إيقاف", "Stop") : pick("إيقاف الإصلاح", "Stop repairs")) : pick("إصلاح", "Repair"), {end - 186, low, sells ? 90.0f : 186.0f, tall}, 16, own->repairing)) {
             Command c; c.type = CommandType::Repair; c.target = own->id; send(c);
         }
-        if (own->type != BuildingType::Hq) {
+        if (sells) {
             const std::string worth = text::money(static_cast<Money>(static_cast<float>(d.cost) * 0.5f * own->hp / d.hp));
-            if (ui_.button("sell", sellArmed_ ? pick("تأكيد البيع", "Confirm sale") : pick("بيع  +", "Sell  +") + worth, {end - 186, low, 186, tall}, 16, sellArmed_)) {
+            if (ui_.button("sell", sellArmed_ ? pick("تأكيد البيع", "Confirm sale") : pick("بيع  +", "Sell  +") + worth, {end - (hurt ? 92 : 186), low, hurt ? 92.0f : 186.0f, tall}, hurt ? 14.0f : 16.0f, sellArmed_)) {
                 if (sellArmed_) { Command c; c.type = CommandType::Sell; c.target = own->id; send(c); sellArmed_ = false; selected_.clear(); }
                 else sellArmed_ = true;
             }
@@ -1790,12 +1781,12 @@ void Game::drawSelection() {
         return;
     }
     if (spyUnit) {
-        const UnitDef& d = data_[spyUnit->type];
-        one(render_.icon(spyUnit->type), nameOf(d), spyUnit->owner, spyUnit->hp, d.hp);
+        const UnitDef& d = world_->def(*spyUnit);
+        one(render_.icon(spyUnit->type), nameOf(d), spyUnit->owner, spyUnit->level, spyUnit->hp, d.hp);
         ui_.label(figures(d.weapon, d.speed), x + 128, y + 48, 14, theme::text);
     } else {
-        const BuildingDef& d = data_[spyBuilding->type];
-        one(render_.icon(spyBuilding->type), nameOf(d), spyBuilding->owner, spyBuilding->hp, d.hp);
+        const BuildingDef& d = world_->def(*spyBuilding);
+        one(render_.icon(spyBuilding->type), nameOf(d), spyBuilding->owner, spyBuilding->level, spyBuilding->hp, d.hp);
         ui_.label(text::about(spyBuilding->type), x + 128, y + 48, 14, theme::text);
     }
 }
@@ -1928,6 +1919,9 @@ double Game::metric(const std::string& n) const {
     if (n == "selected") return static_cast<double>(selected_.size());
     if (n == "sites") return siteCount(me_);
     if (n == "tech") return me.tech;
+    if (n == "level") { if (const Building* b = selectedBuilding()) return b->level; const auto ids = selectedUnits(); return ids.empty() ? 0 : world_->unit(ids[0])->level; }  // of what is selected
+    if (n == "upgrading") { int c = 0; for (const Building& b : world_->buildings()) c += b.alive && b.owner == me_ && b.upgrading(); return c; }
+    if (n == "levels") return levels_;  // the window is open
     if (n == "city") return city_;            // the window of a city is open: its number
     if (n == "ready") return city_ >= 0 ? static_cast<double>(world_->siteStates()[static_cast<size_t>(city_)].ready) : -1;
     if (n.rfind("ready:", 0) == 0) { const Site* s = map_.site(n.substr(6)); return s ? static_cast<double>(world_->siteStates()[static_cast<size_t>(s - map_.sites.data())].ready) : -1; }
@@ -2002,6 +1996,7 @@ void Game::command(const std::string& verb, const std::vector<std::string>& a) {
     else if (verb == "film") { shot_ = Shot{static_cast<News>(num(0, 2)), {rig_.target.x, rig_.target.z}, "", "", static_cast<float>(num(1, 0))}; shotEye_ = shotRig(); }  // film <kind> [direction]: for pictures only, what the camera looks at
     else if (verb == "watchnews") { for (int i = 0; i < num(0, 60) * kTicksPerSecond && !world_->over() && static_cast<double>(metric(a.size() > 1 ? a[1] : "reports")) < num(2, 1); ++i) { render_.settle(); tick(); } }  // watchnews <seconds> [metric least]: runs until it is so
     else if (verb == "homecity" && !a.empty() && map_.site(a[0])) homeCity_ = a[0];  // where the next battle begins
+    else if (verb == "level" && !line_) world_->grant(me_, static_cast<int>(num(0, 2)));  // level <1-7>: scripts about later weapons begin there
     else if (verb == "graphics") render_.wanted = !a.empty() && a[0] != "light";
     else if (verb == "share") render_.share = std::clamp(static_cast<float>(num(0, 1)), 0.2f, 1.0f);  // how finely the world is drawn
     else if (verb == "sim") simulate(static_cast<float>(num(0, 1)));
@@ -2029,12 +2024,12 @@ void Game::command(const std::string& verb, const std::vector<std::string>& a) {
                 break;
             }
     } else if (verb == "orbit") { rig_.yaw = static_cast<float>(num(0, 0)); rig_.tilt = static_cast<float>(num(1, 0)); }
-    else if (verb == "exhibit" && a.size() >= 4) {  // exhibit building|unit|town <number> <dx> <dy> [yaw owner damage done]
+    else if (verb == "exhibit" && a.size() >= 4) {  // exhibit building|unit|town <number> <dx> <dy> [yaw owner damage done level]
         Renderer::Exhibit x;
         (a[0] == "building" ? x.building : a[0] == "unit" ? x.unit : x.town) = static_cast<int>(num(1, 0));
         if (x.building >= kBuildingTypes || x.unit >= kUnitTypes) return;
         x.pos = Vec2{rig_.target.x, rig_.target.z} + Vec2{static_cast<float>(num(2, 0)), static_cast<float>(num(3, 0))};
-        x.yaw = static_cast<float>(num(4, 0)); x.owner = static_cast<PlayerId>(num(5, 0)); x.damage = static_cast<float>(num(6, 0)); x.done = static_cast<float>(num(7, 1));
+        x.yaw = static_cast<float>(num(4, 0)); x.owner = static_cast<PlayerId>(num(5, 0)); x.damage = static_cast<float>(num(6, 0)); x.done = static_cast<float>(num(7, 1)); x.level = std::clamp(static_cast<int>(num(8, 1)), 1, kLevels);
         render_.exhibits.push_back(x);
     } else if (verb == "clear") render_.exhibits.clear();
     else if (verb == "cue") audio_.play(static_cast<synth::Cue>(num(0, 0)), 1, static_cast<float>(num(1, 0.5)));  // cue <number> <pan>

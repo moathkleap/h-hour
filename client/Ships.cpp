@@ -290,6 +290,52 @@ void landingShip(Builder& b) {
 
 }  // namespace
 
+// More aerials, sensors and close defence from step to step
+void shipOutfit(Builder& b, gc::UnitType t, int tier) {
+    using gc::UnitType;
+    const Paint blue{96, 196, 255, Painted, 64};
+    const auto close = [&](float x, float y, float z, float k) {  // gun against missiles under its white dome
+        b.tube({x, y, z}, {x, y + 0.02f * k, z}, 0.026f * k, 0.022f * k, kHazeDark, 12);
+        b.ball({x, y + 0.046f * k, z}, 0.019f * k, kRaft, 12);
+        b.tube({x, y + 0.03f * k, z}, {x + 0.085f * k, y + 0.036f * k, z}, 0.007f * k, 0.005f * k, kGun, 8);
+    };
+    const auto cells = [&](float x, float y, float z, float w) { b.box({x, y, z}, {w, 0.05f, 0.05f}, kHazeDark, 0.005f); for (float k : {-0.33f, 0.0f, 0.33f}) b.box({x + k * w, y + 0.049f, z}, {w * 0.24f, 0.006f, 0.036f}, kSteelDark, 0); };
+    const auto strip = [&](float x, float y, float half, float len) { for (float s : {-1.0f, 1.0f}) b.box({x, y, s * half}, {len, 0.009f, 0.006f}, blue, 0); };
+    switch (t) {
+    case UnitType::PatrolBoat:
+        radome(b, 0.06f, 0.216f, -0.03f, 0.02f);
+        for (float s : {-1.0f, 1.0f}) b.box({-0.19f, 0.158f, s * 0.05f}, {0.07f, 0.03f, 0.03f}, kHazeDark, 0.004f);
+        if (tier >= 2) { cells(-0.36f, 0.09f, 0, 0.1f); b.tube({-0.12f, 0.216f, -0.05f}, {-0.16f, 0.42f, -0.05f}, 0.004f, 0.002f, kBlack, 6); }
+        if (tier >= 3) { strip(-0.04f, 0.14f, 0.086f, 0.34f); b.ball({-0.07f, 0.335f, 0}, 0.012f, blue, 8); }
+        return;
+    case UnitType::Frigate:
+        radome(b, 0.06f, 0.292f, -0.07f, 0.024f);
+        for (float s : {-1.0f, 1.0f}) close(-0.3f, 0.236f, s * 0.09f, 0.8f);
+        if (tier >= 2) { cells(0.52f, 0.152f, 0, 0.09f); for (float s : {-1.0f, 1.0f}) b.box({0.232f, 0.24f, s * 0.112f}, {0.05f, 0.044f, 0.014f}, kHazeDark, 0.004f); radome(b, -0.4f, 0.236f, 0, 0.03f); }
+        if (tier >= 3) { strip(0.13f, 0.2f, 0.131f, 0.28f); strip(-0.41f, 0.212f, 0.127f, 0.26f); b.ball({0.1f, 0.505f, 0}, 0.014f, blue, 8); }
+        return;
+    case UnitType::Destroyer:
+        for (float s : {-1.0f, 1.0f}) close(0.3f, 0.26f, s * 0.11f, 0.9f);
+        radome(b, 0.03f, 0.335f, 0.1f, 0.026f);
+        if (tier >= 2) { cells(-0.66f, 0.235f, 0.07f, 0.12f); cells(-0.66f, 0.235f, -0.07f, 0.12f); radome(b, 0.03f, 0.335f, -0.1f, 0.03f); close(-0.35f, 0.17f, 0, 1.0f); }
+        if (tier >= 3) { strip(0.13f, 0.235f, 0.154f, 0.36f); strip(-0.71f, 0.212f, 0.115f, 0.15f); b.ball({0.08f, 0.65f, 0}, 0.017f, blue, 8); }
+        return;
+    case UnitType::Submarine:
+        for (float s : {-1.0f, 1.0f}) b.box({-0.1f, 0.0f, s * 0.1f}, {0.5f, 0.034f, 0.012f}, kHullBlackPale, 0.005f);  // listening arrays along the hull
+        b.tube({0.18f, 0.25f, -0.01f}, {0.18f, 0.36f, -0.01f}, 0.006f, 0.005f, kSteelDark, 8);
+        if (tier >= 2) { b.body({{-0.2f, 0.104f, 0.004f, 0.004f}, {-0.24f, 0.108f, 0.036f, 0.026f, 2.4f}, {-0.5f, 0.1f, 0.036f, 0.026f, 2.4f}, {-0.56f, 0.09f, 0.01f, 0.008f}}, kHullBlackPale, 14); }
+        if (tier >= 3) { strip(0.2f, 0.17f, 0.031f, 0.12f); b.ball({0.18f, 0.366f, -0.01f}, 0.011f, blue, 8); }
+        return;
+    case UnitType::LandingShip:
+        for (float s : {-1.0f, 1.0f}) close(-0.5f, 0.2f, s * 0.175f, 0.9f);
+        radome(b, -0.6f, 0.35f, 0.07f, 0.024f);
+        if (tier >= 2) { for (float s : {-1.0f, 1.0f}) { cells(-0.75f, 0.285f, s * 0.12f, 0.1f); close(0.66f, 0.205f, s * 0.215f, 0.7f); } }
+        if (tier >= 3) { strip(0.13f, 0.18f, 0.2345f, 1.1f); b.ball({-0.69f, 0.49f, 0}, 0.014f, blue, 8); }
+        return;
+    default: return;
+    }
+}
+
 const std::vector<ModelPlan>& shipPlans() {
     static const std::vector<ModelPlan> plans = {
         {patrolBoat, patrolHead, 0.27f, 0.112f, 0.35f, {{{-0.3f, 0.14f, 0}, Vent::Smoke}}, {0.16f, 0.16f}},

@@ -48,8 +48,8 @@ int main(int argc, char** argv) {
     if (files.empty()) { std::printf("The game's data folder was not found. Name it with --data.\n"); return 1; }
     gc::GameData rules;
     gc::Map map;
-    std::string error = rules.load(files[0], files[1], files[2]);
-    if (error.empty()) error = map.load(files[3], files[4], files[5]);
+    std::string error = rules.load(files[0], files[1], files[2], files[3]);
+    if (error.empty()) error = map.load(files[4], files[5], files[6]);
     if (!error.empty()) { std::printf("%s\n", error.c_str()); return 1; }
 
     net::Server server(rules, map, net::dataHash(files), o);

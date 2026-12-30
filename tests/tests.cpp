@@ -34,7 +34,7 @@ int gFailures = 0;
 GameData gData;
 Map gMap;
 Campaign gCampaign;
-std::string gUnits, gBuildings, gDamage, gMapBytes, gSites, gOil, gMissions, gRoot;
+std::string gUnits, gBuildings, gDamage, gLevels, gMapBytes, gSites, gOil, gMissions, gRoot;
 
 bool loadAll(const std::string& root) {
     bool a, b, c, d, e, f, g;
@@ -42,12 +42,14 @@ bool loadAll(const std::string& root) {
     gUnits = readFile(root + "/data/rules/units.csv", a);
     gBuildings = readFile(root + "/data/rules/buildings.csv", b);
     gDamage = readFile(root + "/data/rules/damage.csv", c);
+    bool h;
+    gLevels = readFile(root + "/data/rules/levels.csv", h);
     gMapBytes = readFile(root + "/data/map/saudi.gcmap", d);
     gSites = readFile(root + "/data/map/sites.csv", e);
     gOil = readFile(root + "/data/map/oil.csv", f);
     gMissions = readFile(root + "/data/missions/campaign.txt", g);
-    if (!(a && b && c && d && e && f && g)) return false;
-    std::string err = gData.load(gUnits, gBuildings, gDamage);
+    if (!(h && a && b && c && d && e && f && g)) return false;
+    std::string err = gData.load(gUnits, gBuildings, gDamage, gLevels);
     if (err.empty()) err = gMap.load(gMapBytes, gSites, gOil);
     if (err.empty()) err = gCampaign.load(gMissions, gData, gMap);
     if (!err.empty()) std::printf("load: %s\n", err.c_str());
@@ -108,14 +110,14 @@ void sendStartingUnitsAway(World& w, PlayerId p) {
 
 void data_rules_reject_bad_input() {
     GameData d;
-    CHECK(d.load(gUnits, gBuildings, gDamage).empty());
+    CHECK(d.load(gUnits, gBuildings, gDamage, gLevels).empty());
     std::string broken = gUnits;
     broken.replace(broken.find("mbt,"), 4, "xyz,");
-    CHECK(!GameData{}.load(broken, gBuildings, gDamage).empty());
+    CHECK(!GameData{}.load(broken, gBuildings, gDamage, gLevels).empty());
     broken = gUnits;
     broken.replace(broken.find(",1200,"), 6, ",abc,");
-    CHECK(GameData{}.load(broken, gBuildings, gDamage) == "mbt.cost: not a number");
-    CHECK(!GameData{}.load(gUnits, "", gDamage).empty());
+    CHECK(GameData{}.load(broken, gBuildings, gDamage, gLevels) == "mbt.cost: not a number");
+    CHECK(!GameData{}.load(gUnits, "", gDamage, gLevels).empty());
 }
 
 void map_matches_the_real_country() {
@@ -300,7 +302,12 @@ void base_technology_unlocks_tanks() {
     CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::Busy);
     run(w, 46);
     CHECK(w.player(0).tech == 2);
-    CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::Invalid);
+    CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::NeedsHq);  // the third level needs headquarters of the second
+    CHECK(w.execute(0, tank) == Result::NeedsTech);                         // and the factory has to be raised first
+    CHECK(w.execute(0, on(CommandType::Upgrade, factory)) == Result::Ok);
+    CHECK(w.execute(0, on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv))) == Result::Busy);
+    run(w, gData.upgradeTime(BuildingType::Factory, 2) + 1);
+    CHECK(w.building(factory)->level == 2 && !w.building(factory)->upgrading());
     CHECK(w.execute(0, tank) == Result::Ok);
     run(w, 23);
     int tanks = 0;
@@ -555,6 +562,7 @@ void rally_point_is_shared_by_many_buildings_and_aircraft_fly_there() {
     Setup s = duel();
     s.startingFunds = 50000 * kCredit;
     World w(gData, gMap, s);
+    w.grant(0, 2);
     const EntityId barracks = give(w, 0, BuildingType::Barracks), factory = give(w, 0, BuildingType::Factory), base = give(w, 0, BuildingType::AirBase), power = give(w, 0, BuildingType::Power);
     give(w, 0, BuildingType::Power);
     sendStartingUnitsAway(w, 0);
@@ -716,6 +724,7 @@ void plan_brings_aircraft_over_the_troops() {
     Setup s = duel();
     s.startingFunds = 50000 * kCredit;
     World w(gData, gMap, s);
+    w.grant(0, 2);
     const EntityId base = give(w, 0, BuildingType::AirBase);
     give(w, 0, BuildingType::Power);
     std::vector<EntityId> planes;
@@ -872,7 +881,7 @@ void victory_when_headquarters_falls() {
 }
 
 struct MatchResult { bool over; PlayerId winner; float minutes; double worstMs, meanMs; int peak; };
-struct Sample { long long income[2] = {}, oil[2] = {}; int sites[2] = {}, kills[2] = {}, plant[2][4] = {}; };  // plant: refineries, stations, extractors, tankers; state of both sides at one moment
+struct Sample { long long income[2] = {}, oil[2] = {}; int sites[2] = {}, kills[2] = {}, plant[2][4] = {}, tech[2] = {}, raised[2] = {}; };  // plant: refineries, stations, extractors, tankers; raised: levels its buildings have gained; state of both sides at one moment
 MatchResult play(uint64_t seed, Difficulty a, Difficulty b, float minutes, bool verbose, const std::vector<std::string>& cities = {}, std::vector<Sample>* every5 = nullptr) {
     Setup setup = duel(seed);
     if (cities.size() == 2) setup.startSites = cities;
@@ -918,6 +927,8 @@ MatchResult play(uint64_t seed, Difficulty a, Difficulty b, float minutes, bool 
                 s.oil[p] = static_cast<long long>(w.player(p).oilPerSecond / kCredit);
                 s.kills[p] = w.player(p).stats.unitsKilled;
                 for (const SiteState& state : w.siteStates()) s.sites[p] += state.owner == p;
+                s.tech[p] = w.player(p).tech;
+                for (const Building& b : w.buildings()) if (b.alive && b.owner == p) s.raised[p] += b.level - gData[b.type].level;
                 s.plant[p][0] = w.count(p, BuildingType::Refinery, false);
                 s.plant[p][1] = w.count(p, BuildingType::OilPump, false);
                 for (const Unit& u : w.units()) if (u.alive && u.owner == p) { s.plant[p][2] += u.type == UnitType::Extractor; s.plant[p][3] += u.type == UnitType::Tanker; }
@@ -1379,7 +1390,7 @@ void extractors_stay_away_from_a_well_where_one_was_lost() {
 }
 
 void battles_saved_by_older_versions_still_open() {
-    for (const char* name : {"battle5", "battle6", "battle7", "battle8"}) {  // written by the versions before the extractor, before attacks from two sides, before plans and before the state of the cities
+    for (const char* name : {"battle5", "battle6", "battle7", "battle8", "battle9"}) {  // written by the versions before the extractor, before attacks from two sides, before plans, before the state of the cities and before the levels
         bool ok = false;
         const std::string old = readFile(gRoot + "/tests/data/" + name + ".gcsave", ok);
         CHECK(ok);
@@ -1387,7 +1398,8 @@ void battles_saved_by_older_versions_still_open() {
         AiPlayer p(1, Difficulty::Easy, 1);
         std::string client;
         CHECK(loadBattle(old, w, p, client));
-        CHECK(std::all_of(w.siteStates().begin(), w.siteStates().end(), [](const SiteState& s) { return s.ready == 1; }));
+        if (std::string(name) != "battle9") CHECK(std::all_of(w.siteStates().begin(), w.siteStates().end(), [](const SiteState& s) { return s.ready == 1; }));
+        for (const Building& b : w.buildings()) if (b.alive) CHECK(b.level >= gData[b.type].level && !b.upgrading() && b.hp <= w.def(b).hp + 0.01f);
         CHECK(w.seconds() > 300 && w.count(0, BuildingType::Refinery, false) >= 1);
         const Money sold = w.player(0).stats.oilSold;
         for (int i = 0; i < 60 * kTicksPerSecond; ++i) { p.tick(w); w.tick(); }
@@ -1473,6 +1485,8 @@ void air_base_builds_and_parks_aircraft() {
     World w(gData, gMap, [] { Setup s = duel(); s.startingFunds = 30000 * kCredit; return s; }());
     give(w, 0, BuildingType::Power); give(w, 0, BuildingType::Power); give(w, 0, BuildingType::Power);
     Result why{};
+    CHECK(!placeNear(w, 0, BuildingType::AirBase, &why) && why == Result::NeedsTech);
+    w.grant(0, 2);
     CHECK(!placeNear(w, 0, BuildingType::AirBase, &why) && why == Result::NeedsBuilding);  // no radar, no air base
     give(w, 0, BuildingType::Radar);
     CHECK(placeNear(w, 0, BuildingType::AirBase));
@@ -1921,6 +1935,7 @@ void ship_yard_stands_on_the_shore_of_every_coastal_city() {
         World w(gData, gMap, coast("riyadh", "tabuk"));
         w.spawnUnit(0, UnitType::Rifle, at(city));
         run(w, 10);  // the city is taken
+        w.grant(0, 2);
         CHECK(!placeYard(w, 0, city));  // no factory yet
         give(w, 0, BuildingType::Power);
         give(w, 0, BuildingType::Factory);
@@ -1936,6 +1951,7 @@ void ship_yard_stands_on_the_shore_of_every_coastal_city() {
         CHECK(y->done());
     }
     World w(gData, gMap, coast("jeddah"));
+    w.grant(0, 2);
     give(w, 0, BuildingType::Factory);
     CHECK(w.canPlace(0, BuildingType::Shipyard, 90, 243) == Result::NeedsCoast);  // open sea
     const Building* hq = find(w, 0, BuildingType::Hq);
@@ -1949,6 +1965,7 @@ void ship_yard_stands_on_the_shore_of_every_coastal_city() {
 
 void ship_yard_builds_repairs_and_calls_ships_home() {
     World w(gData, gMap, coast("jeddah"));
+    w.grant(0, 2);
     give(w, 0, BuildingType::Power); give(w, 0, BuildingType::Power); give(w, 0, BuildingType::Factory);
     const EntityId early = w.spawnUnit(0, UnitType::Frigate, kOffJeddah);
     CHECK(w.execute(0, unitsTo(CommandType::Retreat, {early}, {})) == Result::NeedsShipyard);
@@ -1974,11 +1991,14 @@ void ship_yard_builds_repairs_and_calls_ships_home() {
     // Hurt by an enemy, it is called home and repaired there for money.
     const EntityId foe = w.spawnUnit(1, UnitType::Destroyer, kOffJeddah + Vec2{-12, 0});
     run(w, 14);
-    const float hurt = w.unit(early) ? w.unit(early)->hp : 0;
-    CHECK(hurt > 0 && hurt < gData[UnitType::Frigate].hp);
-    CHECK(w.execute(0, unitsTo(CommandType::Retreat, {early}, {})) == Result::Ok);
+    EntityId lame = 0;  // whichever ship it chose
+    for (const Unit& u : w.units()) if (u.alive && u.owner == 0 && gData[u.type].floats() && u.hp < w.def(u).hp) lame = u.id;
+    CHECK(lame);
+    if (!lame) return;
+    const float hurt = w.unit(lame)->hp;
+    CHECK(w.execute(0, unitsTo(CommandType::Retreat, {lame}, {})) == Result::Ok);
     run(w, 40);
-    CHECK(w.unit(early) && w.distanceTo(*w.building(yard), w.unit(early)->pos) < 5 && w.unit(early)->hp > hurt);
+    CHECK(w.unit(lame) && w.distanceTo(*w.building(yard), w.unit(lame)->pos) < 5 && w.unit(lame)->hp > hurt);
     CHECK(-w.player(0).ledger.total(LedgerReason::Repair) > 0);
     (void)foe;
 }
@@ -2194,6 +2214,7 @@ void ai_hard_builds_behind_its_headquarters() {
 
 void ai_hard_fleet_gathers_before_it_answers() {
     World w(gData, gMap, coast("riyadh", "jeddah"));
+    w.grant(1, 2);
     give(w, 1, BuildingType::Power); give(w, 1, BuildingType::Factory);
     CHECK(placeYard(w, 1, "jeddah"));
     run(w, gData[BuildingType::Shipyard].buildTime + 2);
@@ -2893,6 +2914,214 @@ void map_room_to_build_is_kept() {
 
 // ------------------------------------------------------------------------------------ cities and land for building
 
+// ---------------------------------------------------------------------------------------- levels
+
+void levels_cost_more_and_give_more() {
+    Money research = 0;
+    for (int l = 2; l <= kLevels; ++l) { CHECK(gData.levels[static_cast<size_t>(l)].research > research); research = gData.levels[static_cast<size_t>(l)].research; }
+    for (int i = 0; i < kUnitTypes; ++i) {
+        const UnitType t = static_cast<UnitType>(i);
+        const int first = gData[t].tech;
+        CHECK(gData.at(t, 1).cost == gData[t].cost && gData.at(t, first).hp == gData[t].hp);  // the plain figures are those of its first level
+        for (int l = first + 1; l <= kLevels; ++l) {
+            const UnitDef &a = gData.at(t, l - 1), &b = gData.at(t, l);
+            CHECK(b.cost > a.cost && b.upkeep > a.upkeep && b.hp > a.hp && b.weapon.damage >= a.weapon.damage && b.cargo >= a.cargo);
+            // Stronger for one place in the army, but never far better for the same money: numbers still count.
+            if (!b.weapon.armed()) continue;
+            const float price = static_cast<float>(b.cost) / static_cast<float>(gData[t].cost), force = b.hp / gData[t].hp * b.weapon.damage / gData[t].weapon.damage;
+            CHECK(force > price && force < price * price * 1.25f && force > price * price * 0.97f);
+        }
+    }
+    for (int i = 0; i < kBuildingTypes; ++i) {
+        const BuildingType t = static_cast<BuildingType>(i);
+        for (int l = gData[t].level + 1; l <= kLevels; ++l) {
+            const BuildingDef &a = gData.at(t, l - 1), &b = gData.at(t, l);
+            CHECK(b.hp > a.hp && b.cost - a.cost == gData.upgradeCost(t, l) && gData.upgradeTime(t, l) > 0);
+            CHECK(l == gData[t].level + 1 || gData.upgradeCost(t, l) > gData.upgradeCost(t, l - 1));
+            CHECK(b.power > a.power || b.income > a.income || b.pump > a.pump || b.work > a.work || b.speed > a.speed);  // more than thicker walls
+        }
+    }
+}
+
+// Every building and every unit is refused below its level and granted at it.
+void levels_open_buildings_and_units() {
+    int opened[kLevels + 1] = {};
+    for (int l = 1; l <= kLevels; ++l) {
+        World w(gData, gMap, coast("jeddah", "riyadh", 900000 * kCredit));
+        w.grant(0, l);
+        for (int i = 0; i < 6; ++i) give(w, 0, BuildingType::Power);
+        for (int i = 1; i < kBuildingTypes; ++i) if (static_cast<BuildingType>(i) != BuildingType::OilPump && static_cast<BuildingType>(i) != BuildingType::Shipyard) CHECK(give(w, 0, static_cast<BuildingType>(i)));
+        for (int i = 1; i < kBuildingTypes; ++i) {
+            const BuildingType t = static_cast<BuildingType>(i);
+            const Building& h = *find(w, 0, BuildingType::Hq);
+            CHECK((w.canPlace(0, t, h.cx, h.cy) == Result::NeedsTech) == (gData[t].level > l));
+            opened[l] += gData[t].level == l;
+        }
+        for (int i = 0; i < kUnitTypes; ++i) {
+            const UnitType t = static_cast<UnitType>(i);
+            const Building* b = find(w, 0, gData[t].producer);
+            if (!b) continue;
+            // The building itself has to have reached the level too.
+            const EntityId high = w.spawnBuilding(0, b->type, b->cx, b->cy, true, l);
+            const Result r = w.canProduce(0, *w.building(high), t);
+            CHECK((r == Result::NeedsTech) == (gData[t].tech > l));
+            if (gData[t].tech > 1 && gData[b->type].level < gData[t].tech) CHECK(w.canProduce(0, *find(w, 0, gData[t].producer), t) == Result::NeedsTech);
+            opened[l] += gData[t].tech == l;
+        }
+    }
+    for (int l = 1; l <= 4; ++l) CHECK(opened[l] > 0 || l == 4);
+}
+
+void levels_buildings_are_upgraded_for_money_and_time() {
+    Setup s = duel();
+    s.startingFunds = 60000 * kCredit;
+    World w(gData, gMap, s);
+    const Money start = w.player(0).ledger.balance();
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    const EntityId f = give(w, 0, BuildingType::Factory), lab = give(w, 0, BuildingType::Research), hq = find(w, 0, BuildingType::Hq)->id, theirs = find(w, 1, BuildingType::Hq)->id;
+    run(w, 0.1f);
+    CHECK(w.execute(0, on(CommandType::Upgrade, f)) == Result::NeedsTech);
+    CHECK(w.execute(0, on(CommandType::Upgrade, theirs)) != Result::Ok && w.execute(0, on(CommandType::Upgrade, 12345)) != Result::Ok);
+    CHECK(w.execute(0, on(CommandType::Upgrade, f, 1)) == Result::Invalid);  // nothing to call off
+    w.grant(0, 3);
+    CHECK(w.canResearch(0) == Result::NeedsHq);
+    const Money price = gData.upgradeCost(BuildingType::Factory, 2);
+    CHECK(price == 1200 * kCredit);
+    // Called off, all of it comes back.
+    CHECK(w.execute(0, on(CommandType::Upgrade, f)) == Result::Ok && w.player(0).ledger.total(LedgerReason::Construction) == -price);
+    CHECK(w.execute(0, on(CommandType::Upgrade, f)) == Result::Busy);
+    run(w, 5);
+    CHECK(w.execute(0, on(CommandType::Upgrade, f, 1)) == Result::Ok && w.player(0).ledger.total(LedgerReason::Refund) == price && w.building(f)->level == 1);
+    // Begun again: orders are kept but wait, and at the end it is stronger by the same part as before.
+    CHECK(w.execute(0, on(CommandType::Produce, f, static_cast<uint8_t>(UnitType::Ifv))) == Result::Ok);
+    CHECK(w.execute(0, on(CommandType::Upgrade, f)) == Result::Ok && w.execute(0, on(CommandType::Upgrade, lab)) == Result::Ok);
+    CHECK(w.execute(0, on(CommandType::Upgrade, hq)) == Result::Busy);  // two crews
+    const float full = w.building(f)->hp;
+    bool told = false;
+    for (int i = 0; i < static_cast<int>((gData.upgradeTime(BuildingType::Factory, 2) + 1) * kTicksPerSecond); ++i) {
+        w.tick();
+        for (const Event& e : w.events()) told = told || (e.type == EventType::Upgraded && e.id == f);
+        if (w.building(f)->upgrading()) CHECK(w.building(f)->queue.size() == 1 && w.building(f)->queue[0].progress == 0);
+    }
+    CHECK(told && w.building(f)->level == 2 && std::abs(w.building(f)->hp - full * 1.2f) < 1);
+    run(w, 6);
+    CHECK(w.execute(0, on(CommandType::Upgrade, f)) == Result::Ok);  // to the third, and no further than the player is
+    run(w, gData.upgradeTime(BuildingType::Factory, 3) + 1);
+    CHECK(w.building(f)->level == 3 && w.canUpgrade(0, *w.building(f)) == Result::NeedsTech);
+    // What was put into it counts when it is sold.
+    const Money before = w.player(0).ledger.total(LedgerReason::Sale);
+    CHECK(w.execute(0, on(CommandType::Sell, f)) == Result::Ok);
+    const Money half = w.player(0).ledger.total(LedgerReason::Sale) - before;
+    CHECK(std::llabs(half - gData.at(BuildingType::Factory, 3).cost / 2) < 5 * kCredit);
+    w.grant(0, kLevels);
+    CHECK(w.canResearch(0) == Result::TopLevel && w.player(0).ledger.balance() < start);
+    const EntityId last = w.spawnBuilding(0, BuildingType::Power, w.building(hq)->cx, w.building(hq)->cy, true, kLevels);
+    CHECK(w.canUpgrade(0, *w.building(last)) == Result::TopLevel);
+}
+
+// Units are what the building was when they were ordered. From the fourth level on two are made at once, at the last three.
+void levels_pass_from_the_building_to_its_units() {
+    Setup s = duel();
+    s.startingFunds = 200000 * kCredit;
+    for (int l : {1, 4, 7}) {
+        World w(gData, gMap, s);
+        w.grant(0, l);
+        for (int i = 0; i < 4; ++i) give(w, 0, BuildingType::Power);
+        const Building* h = find(w, 0, BuildingType::Hq);
+        const EntityId b = w.spawnBuilding(0, BuildingType::Barracks, h->cx + 7, h->cy, true, l);
+        run(w, 0.1f);
+        for (int i = 0; i < 4; ++i) CHECK(w.execute(0, on(CommandType::Produce, b, static_cast<uint8_t>(UnitType::AntiTank))) == Result::Ok);
+        CHECK(w.player(0).ledger.total(LedgerReason::Production) == -4 * gData.at(UnitType::AntiTank, l).cost);
+        run(w, 1);
+        int working = 0;
+        for (const QueueItem& q : w.building(b)->queue) working += q.progress > 0;
+        CHECK(working == (l < 4 ? 1 : l < 7 ? 2 : 3));
+        CHECK(w.execute(0, on(CommandType::CancelProduction, b, static_cast<uint8_t>(UnitType::AntiTank))) == Result::Ok);
+        CHECK(w.player(0).ledger.total(LedgerReason::Refund) == gData.at(UnitType::AntiTank, l).cost);
+        run(w, 30);
+        int made = 0;
+        for (const Unit& u : w.units()) if (u.alive && u.owner == 0 && u.type == UnitType::AntiTank) { ++made; CHECK(u.level == l && u.hp == gData.at(UnitType::AntiTank, l).hp); }
+        CHECK(made == 3);
+    }
+}
+
+void levels_bring_abilities() {
+    World w(gData, gMap, duel());
+    const Vec2 p = at("hail");
+    std::map<int, EntityId> tanks;
+    for (int l : {2, 3, 5, 6}) tanks[l] = w.spawnUnit(0, UnitType::Mbt, p + Vec2{static_cast<float>(l) * 2 - 8, 0}, l);
+    // Machines of the fifth level stop part of a missile, not of a shell; infantry part of the bullets.
+    CHECK(!w.guarded(*w.unit(tanks[3]), Warhead::Missile) && w.guarded(*w.unit(tanks[5]), Warhead::Missile) && !w.guarded(*w.unit(tanks[5]), Warhead::Cannon));
+    const EntityId men = w.spawnUnit(0, UnitType::Rifle, p + Vec2{0, 3}, 5);
+    CHECK(w.guarded(*w.unit(men), Warhead::Bullet) && !w.guarded(*w.unit(men), Warhead::Shell));
+    CHECK(gData.at(UnitType::Mbt, 6).weapon.range > gData.at(UnitType::Mbt, 5).weapon.range && gData.at(UnitType::Mbt, 6).sight > gData.at(UnitType::Mbt, 5).sight);
+    // Hit, and then left alone: from the third level on they patch themselves up, but not to the full.
+    const EntityId foe = w.spawnUnit(1, UnitType::Artillery, p + Vec2{0, 11}, 7);
+    run(w, 25);
+    CHECK(w.execute(0, unitsTo(CommandType::Move, {tanks[2], tanks[3]}, p + Vec2{-40, 0})) == Result::Ok);
+    w.execute(1, unitsTo(CommandType::Move, {foe}, at("tabuk")));
+    run(w, 25);
+    const auto part = [&](int l) { const Unit* u = w.unit(tanks[l]); return u ? u->hp / w.def(*u).hp : -1; };
+    const float low = part(2), high = part(3);
+    run(w, 90);
+    CHECK(low > 0 && low < 1 && part(2) == low);
+    CHECK(high > 0 && (high >= World::kMendTo ? part(3) == high : part(3) > high && part(3) <= World::kMendTo + 0.001f));
+    // Headquarters of the last level see the cities from space.
+    World v(gData, gMap, duel());
+    run(v, 1);
+    CHECK(v.vision(0, at("abha")) != 2);
+    const Building* h = find(v, 0, BuildingType::Hq);
+    v.spawnBuilding(0, BuildingType::Hq, h->cx, h->cy, true, kLevels);
+    run(v, 1);
+    CHECK(v.vision(0, at("abha")) == 2 && v.vision(1, at("abha")) != 2);
+}
+
+// The same money on both sides, eight pairs of battles in the open. A high level wins more often than not, because it
+// takes less room, but the right weapon of the first level still beats the wrong one of the last.
+void levels_do_not_win_by_themselves() {
+    const auto fight = [](UnitType a, int la, UnitType b, int lb, int round) {  // what is left of each side, in parts
+        World w(gData, gMap, duel());
+        const Vec2 p = at("hail") + Vec2{static_cast<float>(round % 4) * 3 - 4, -14};
+        const Money purse = 15600 * kCredit;
+        const std::pair<UnitType, int> sides[2] = {{a, la}, {b, lb}};
+        float whole[2] = {}, left[2] = {};
+        std::vector<EntityId> ids[2];
+        for (int k = 0; k < 2; ++k) {
+            const UnitDef& d = gData.at(sides[k].first, sides[k].second);
+            const int n = static_cast<int>(purse / d.cost), flip = (k + round) % 2;
+            for (int i = 0; i < n; ++i) ids[k].push_back(w.spawnUnit(static_cast<PlayerId>(k), sides[k].first, p + Vec2{(flip ? 7.0f : -7.0f) + (flip ? 1.0f : -1.0f) * static_cast<float>(i / 9) * 0.9f, static_cast<float>(i % 9) - 4}, sides[k].second));
+            whole[k] = d.hp * static_cast<float>(n);
+        }
+        for (int k = 0; k < 2; ++k) w.execute(static_cast<PlayerId>(k), unitsTo(CommandType::AttackMove, ids[k], p));
+        run(w, 90);
+        for (int k = 0; k < 2; ++k) { for (EntityId id : ids[k]) if (const Unit* u = w.unit(id)) left[k] += u->hp; left[k] /= whole[k]; }
+        return left[0] - left[1];
+    };
+    float same = 0, wrong = 0;
+    for (int i = 0; i < 8; ++i) { same += fight(UnitType::Ifv, 7, UnitType::Ifv, 1, i) / 8; wrong += fight(UnitType::AntiTank, 1, UnitType::Mbt, 7, i) / 8; }
+    if (std::getenv("SHOW")) std::printf("    the seventh level against the first %.2f, missile teams of the first against its tanks %.2f\n", static_cast<double>(same), static_cast<double>(wrong));
+    CHECK(same > 0 && same < 0.7f);
+    CHECK(wrong > 0.2f);
+}
+
+// The opponent climbs too, with nothing but its own money, and further the better it is.
+void levels_are_used_by_the_opponent() {
+    int reached[3] = {};
+    for (int d = 0; d < 3; ++d) {
+        Setup s = duel();
+        World w(gData, gMap, s);
+        AiPlayer a(0, static_cast<Difficulty>(d), 7), b(1, static_cast<Difficulty>(d), 8);
+        for (int i = 0; i < 24 * 60 * kTicksPerSecond && !w.over(); ++i) { a.tick(w); b.tick(w); w.tick(); }
+        int high = 0;
+        for (const Building& x : w.buildings()) if (x.alive) { high = std::max<int>(high, x.level); CHECK(x.level <= std::max(w.player(x.owner).tech, gData[x.type].level)); }
+        reached[d] = std::max(w.player(0).tech, w.player(1).tech);
+        if (std::getenv("SHOW")) std::printf("    level %d: technology %d and %d, highest building %d after %.0f minutes\n", d, w.player(0).tech, w.player(1).tech, high, static_cast<double>(w.seconds() / 60));
+        for (PlayerId p = 0; p < 2; ++p) CHECK(w.player(p).ledger.balance() >= 0);
+        CHECK(high >= 2);
+    }
+    CHECK(reached[0] >= 2 && reached[0] <= 3 && reached[1] >= 3 && reached[2] >= 3);
+}
+
 size_t siteNo(const char* id) { return static_cast<size_t>(gMap.site(id) - gMap.sites.data()); }
 
 void city_under_attack_works_less_but_never_falls_to_ruins() {
@@ -3242,7 +3471,7 @@ void net_view_survives_damaged_messages() {
         for (const Unit& u : m.units()) if (u.alive) CHECK(gMap.inside(u.pos) && u.type < UnitType::Count && player(u.owner));
         for (const Building& b : m.buildings()) if (b.alive) CHECK(b.type < BuildingType::Count && player(b.owner) && gMap.inside(b.rally));
         for (const SiteState& site : m.siteStates()) CHECK(anyone(site.owner) && anyone(site.capturer));
-        CHECK(anyone(m.winner()) && m.player(0).tech >= 1 && m.player(0).tech <= 2 && m.player(0).research <= 1);
+        CHECK(anyone(m.winner()) && m.player(0).tech >= 1 && m.player(0).tech <= kLevels && m.player(0).research <= 1);
     }
     CHECK(refused > 50);
 
@@ -3674,6 +3903,8 @@ const Test kTests[] = {
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
     T(base_production_cancel_sell_and_queue_limit), T(base_technology_unlocks_tanks),
+    T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
+    T(levels_bring_abilities), T(levels_do_not_win_by_themselves), T(levels_are_used_by_the_opponent),
     T(security_forged_commands_are_refused), T(security_stale_ids_do_not_reach_new_units),
     T(move_across_the_country_by_road), T(move_mountains_stop_vehicles_but_not_infantry), T(move_whole_map_search_is_quick), T(move_large_group_arrives_without_overlap), T(move_to_water_goes_to_the_shore),
     T(combat_every_unit_has_a_counter), T(combat_ridge_blocks_direct_fire), T(combat_artillery_needs_a_spotter_and_has_a_minimum_range),
@@ -3838,8 +4069,8 @@ int main(int argc, char** argv) {
                                        argc > 6 ? static_cast<float>(std::atof(argv[6])) : 45, false, cities, &samples);
             std::printf("MATCH %d %s %.1f |", s, r.winner == kNeutral ? "none" : cities[r.winner].c_str(), r.minutes);
             for (size_t i = 0; i < samples.size(); ++i)
-                std::printf(" %zum income %lld:%lld oil %lld:%lld (%d.%d.%d.%d:%d.%d.%d.%d) cities %d:%d kills %d:%d |", (i + 1) * 5, samples[i].income[0], samples[i].income[1], samples[i].oil[0], samples[i].oil[1], samples[i].plant[0][0], samples[i].plant[0][1], samples[i].plant[0][2], samples[i].plant[0][3], samples[i].plant[1][0], samples[i].plant[1][1], samples[i].plant[1][2], samples[i].plant[1][3],
-                            samples[i].sites[0], samples[i].sites[1], samples[i].kills[0], samples[i].kills[1]);
+                std::printf(" %zum income %lld:%lld oil %lld:%lld (%d.%d.%d.%d:%d.%d.%d.%d) cities %d:%d kills %d:%d levels %d.%d:%d.%d |", (i + 1) * 5, samples[i].income[0], samples[i].income[1], samples[i].oil[0], samples[i].oil[1], samples[i].plant[0][0], samples[i].plant[0][1], samples[i].plant[0][2], samples[i].plant[0][3], samples[i].plant[1][0], samples[i].plant[1][1], samples[i].plant[1][2], samples[i].plant[1][3],
+                            samples[i].sites[0], samples[i].sites[1], samples[i].kills[0], samples[i].kills[1], samples[i].tech[0], samples[i].raised[0], samples[i].tech[1], samples[i].raised[1]);
             std::printf("\n");
         }
         return 0;

@@ -9,10 +9,10 @@ AiPlayer::AiPlayer(PlayerId self, Difficulty difficulty, uint64_t seed) : self_(
 }
 
 const AiPlayer::Tuning& AiPlayer::tuning() const {
-    //                              interval army peace first step  courage save  arty  turrets capturers upkeep share, pumps, extractors, air bases, aircraft, missile sites, warships, cunning: see campaign()
-    static constexpr Tuning k[3] = {{80, 18, 480, 2600, 900, 1.5f, false, false, 1, 2, 1.0f, 1, 1, 0, 0, 1, 0, false},
-                                    {40, 36, 360, 4500, 1800, 1.1f, true, true, 2, 2, 0.6f, 3, 2, 1, 4, 2, 4, false},
-                                    {20, 60, 330, 6500, 3500, 0.9f, true, true, 3, 8, 0.65f, 4, 3, 2, 8, 4, 7, true}};
+    //                              interval army peace first step  courage save  arty  turrets capturers upkeep share, pumps, extractors, air bases, aircraft, missile sites, warships, cunning: see campaign(), highest level
+    static constexpr Tuning k[3] = {{80, 18, 480, 2600, 900, 1.5f, false, false, 1, 2, 1.0f, 1, 1, 0, 0, 1, 0, false, 3},
+                                    {40, 36, 360, 4500, 1800, 1.1f, true, true, 2, 2, 0.6f, 3, 2, 1, 4, 2, 4, false, 6},
+                                    {20, 60, 330, 6500, 3500, 0.9f, true, true, 3, 8, 0.65f, 4, 3, 2, 8, 4, 7, true, 7}};
     return k[static_cast<int>(difficulty_)];
 }
 
@@ -55,10 +55,10 @@ void AiPlayer::observe(const World& w) {
             if (b.type == BuildingType::Hq) home_ = b.pos;
             else if (distance(b.pos, home_) > 40) outposts_[b.id] = {b.pos, static_cast<uint8_t>(b.type), w.now()};
         }
-        else if (!w.allied(self_, b.owner) && w.sees(self_, b)) enemyBuildings_[b.id] = {b.pos, static_cast<uint8_t>(b.type), w.now()};
+        else if (!w.allied(self_, b.owner) && w.sees(self_, b)) enemyBuildings_[b.id] = {b.pos, static_cast<uint8_t>(b.type), w.now(), b.level};
     }
     for (const Unit& u : w.units())
-        if (u.alive && !w.allied(self_, u.owner) && w.sees(self_, u)) enemyUnits_[u.id] = {u.pos, static_cast<uint8_t>(u.type), w.now()};
+        if (u.alive && !w.allied(self_, u.owner) && w.sees(self_, u)) enemyUnits_[u.id] = {u.pos, static_cast<uint8_t>(u.type), w.now(), u.level};
 
     // Forget what is seen to be gone, and unit sightings older than 90 seconds.
     std::erase_if(enemyBuildings_, [&](const auto& e) { return e.second.seen != w.now() && w.vision(self_, e.second.pos) == 2; });
@@ -78,7 +78,7 @@ void AiPlayer::observe(const World& w) {
     std::erase_if(oilGoal_, [&](const auto& r) { return !w.unit(r.first); });
     std::erase_if(strike_, [&](EntityId id) { return !w.unit(id); });
     std::erase_if(flank_, [&](EntityId id) { return !w.unit(id); });
-    std::erase_if(resting_, [&](EntityId id) { const Unit* u = w.unit(id); return !u || u->hp > w.data()[u->type].hp * 0.9f; });
+    std::erase_if(resting_, [&](EntityId id) { const Unit* u = w.unit(id); return !u || u->hp > w.def(*u).hp * 0.9f; });
 
     if (w.playerCount() > 2) {  // the nearest enemy still standing; the war goes on with the next one when it falls
         PlayerId prey = kNeutral;
@@ -99,7 +99,7 @@ void AiPlayer::observe(const World& w) {
     for (const auto& [id, r] : roles_) { scouts += r == Role::Scout; capturers += r == Role::Capture; }
     const int wantCapture = tuning().capturers + (w.seconds() < 420 ? 2 : 0);
     for (const Unit& u : w.units()) {
-        if (!u.alive || u.owner != self_ || u.scripted || roles_.count(u.id) || !w.data()[u.type].weapon.armed() || !w.data()[u.type].walks()) continue;
+        if (!u.alive || u.owner != self_ || u.scripted || roles_.count(u.id) || !w.def(u).weapon.armed() || !w.def(u).walks()) continue;
         Role r = Role::Army;
         // Fresh off a landing ship: this one is here for the city.
         for (size_t s = 0; s < w.map().sites.size() && r == Role::Army; ++s)
@@ -129,7 +129,7 @@ float AiPlayer::strength(const World& w, const std::vector<EntityId>& ids) const
     float s = 0;
     for (EntityId id : ids)
         if (const Unit* u = w.unit(id)) {
-            const UnitDef& d = w.data()[u->type];
+            const UnitDef& d = w.def(*u);
             s += static_cast<float>(d.cost) / kCredit * (0.4f + 0.6f * u->hp / d.hp);
         }
     return s;
@@ -138,9 +138,9 @@ float AiPlayer::strength(const World& w, const std::vector<EntityId>& ids) const
 float AiPlayer::knownEnemyStrength(const World& w, Vec2 near, float radius) const {
     float s = 0;
     for (const auto& [id, k] : enemyUnits_)
-        if (distance(k.pos, near) < radius && w.data().harmsGround(w.data().units[k.type].weapon) && !w.data().units[k.type].flies()) s += static_cast<float>(w.data().units[k.type].cost) / kCredit;
+        if (distance(k.pos, near) < radius && w.data().harmsGround(w.data().units[k.type].weapon) && !w.data().units[k.type].flies()) s += static_cast<float>(w.data().at(static_cast<UnitType>(k.type), k.level).cost) / kCredit;
     for (const auto& [id, k] : enemyBuildings_)
-        if (static_cast<BuildingType>(k.type) == BuildingType::Turret && distance(k.pos, near) < radius) s += 900;
+        if (static_cast<BuildingType>(k.type) == BuildingType::Turret && distance(k.pos, near) < radius) s += 900 * w.data().at(BuildingType::Turret, k.level).work;
     return s;
 }
 
@@ -156,7 +156,7 @@ const AiPlayer::Known* AiPlayer::onTheWay(const World& w, Vec2 to) const {
     const Known* first = nullptr;
     float nearest = 1e9f;
     for (const auto& [id, k] : enemyUnits_) {
-        const UnitDef& d = w.data().units[k.type];
+        const UnitDef& d = w.data().at(static_cast<UnitType>(k.type), k.level);
         if (w.now() - k.seen > 45 * kTicksPerSecond || !d.weapon.armed() || !d.walks() || static_cast<UnitType>(k.type) == UnitType::Recon) continue;
         const float along = far > 0 ? dot(k.pos - home_, way) / far : 0;
         if (along < 0 || along > far + 12 || distance(k.pos, home_ + way * (along / std::max(1.0f, far))) > 22) continue;
@@ -203,6 +203,40 @@ bool AiPlayer::place(World& w, BuildingType t, Vec2 centre, int reach) {
     return send(w, c);
 }
 
+// What a building's next level is worth to this base just now: new weapons first, then headquarters for the next step of
+// research, then what pays for itself soonest, then faster production, then the defences.
+const Building* AiPlayer::improve(const World& w, bool& pressing) const {
+    const Player& me = w.player(self_);
+    const Building* best = nullptr;
+    float most = 0;
+    pressing = false;
+    int highest[kBuildingTypes] = {};
+    for (const Building& b : w.buildings())
+        if (b.alive && b.owner == self_) { highest[static_cast<int>(b.type)] = std::max(highest[static_cast<int>(b.type)], b.level + b.upgrading()); if (b.upgrading()) return nullptr; }  // one after the other
+    for (const Building& b : w.buildings()) {
+        if (!b.alive || b.owner != self_) continue;
+        if (const Result r = w.canUpgrade(self_, b); r != Result::Ok && r != Result::NoFunds) continue;
+        const BuildingDef &now = w.def(b), &then = w.data().at(b.type, b.level + 1);
+        const float price = static_cast<float>(w.data().upgradeCost(b.type, b.level + 1)) / kCredit;
+        float value = 0;
+        bool opens = false;
+        for (int i = 0; i < kUnitTypes; ++i) {
+            const UnitType t = static_cast<UnitType>(i);
+            const UnitDef& d = w.data()[t];
+            opens = opens || (d.producer == b.type && d.tech == b.level + 1 && highest[static_cast<int>(b.type)] <= b.level && w.allowed(t) && (t != UnitType::Artillery || tuning().usesArtillery) && (!d.flies() || tuning().wing > 0));
+        }
+        if (opens) value = b.type == BuildingType::Factory ? 5 : 2;
+        else if (w.mission()) continue;
+        else if (b.type == BuildingType::Hq) value = me.tech < top(w) && b.level < me.tech ? 1.5f : 0;
+        else if (const float gain = static_cast<float>(then.income - now.income + then.pump - now.pump) / kCredit; gain > 0) value = 300 * gain / price;
+        else if (b.type == BuildingType::Refinery) value = 300 * static_cast<float>(me.oilPerSecond) / kCredit * now.growth / price;
+        else if (World::gathers(now, b.type)) value = 1.6f * (then.lines > now.lines ? 1.5f : 1.0f) / (1 + price / 2500);
+        else if (now.weapon.armed()) value = 0.5f;
+        if (value > most) { most = value; best = &b; pressing = opens && b.type == BuildingType::Factory; }
+    }
+    return best;
+}
+
 void AiPlayer::build(World& w) {
     const Player& me = w.player(self_);
     const Money cash = me.ledger.balance();
@@ -211,7 +245,7 @@ void AiPlayer::build(World& w) {
 
     int powerSoon = me.powerMade - me.powerUsed;
     for (const Building& b : w.buildings())
-        if (b.alive && b.owner == self_ && !b.done()) powerSoon += w.data()[b.type].power;
+        if (b.alive && b.owner == self_ && !b.done()) powerSoon += w.def(b).power;
 
     // The next building this base needs. Saving up for it is fine; the army only gets what is left.
     BuildingType next = BuildingType::Count;
@@ -239,7 +273,7 @@ void AiPlayer::build(World& w) {
         }
         std::stable_sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     }
-    const int port = have(BuildingType::Factory) > 0 ? yardSite(w) : -1;
+    const int port = have(BuildingType::Factory) > 0 && me.tech >= 2 ? yardSite(w) : -1;
     if (powerSoon < 20 || have(BuildingType::Power) < 1) next = BuildingType::Power;
     else if (have(BuildingType::Barracks) < 1) next = BuildingType::Barracks;
     else if (have(BuildingType::Refinery) < 1) next = BuildingType::Refinery;
@@ -248,22 +282,41 @@ void AiPlayer::build(World& w) {
     else if (have(BuildingType::Factory) < 1) next = BuildingType::Factory;
     else if (have(BuildingType::Turret) < 1) next = BuildingType::Turret;
     else if (airThreat_ > 0 && have(BuildingType::Radar) < 1) next = BuildingType::Radar;  // missiles need it
-    else if (have(BuildingType::Sam) < std::min(tuning().sams, (airThreat_ + 1) / 2)) next = BuildingType::Sam;
+    else if (me.tech >= 2 && have(BuildingType::Sam) < std::min(tuning().sams, (airThreat_ + 1) / 2)) next = BuildingType::Sam;
     else if (have(BuildingType::Logistics) < 2) next = BuildingType::Logistics;
-    else if (have(BuildingType::Research) < 1 && me.tech < 2) next = BuildingType::Research;
-    else if (have(BuildingType::Repair) < 1 && tuning().saveDamaged) next = BuildingType::Repair;
+    else if (have(BuildingType::Research) < 1 && me.tech < top(w) && w.mayResearch()) next = BuildingType::Research;
+    else if (have(BuildingType::Repair) < 1 && tuning().saveDamaged && me.tech >= 2) next = BuildingType::Repair;
     else if (have(BuildingType::Radar) < 1) next = BuildingType::Radar;
-    else if (have(BuildingType::AirBase) < std::min(1, tuning().bases)) next = BuildingType::AirBase;
+    else if (me.tech >= 2 && have(BuildingType::AirBase) < std::min(1, tuning().bases)) next = BuildingType::AirBase;
     else if (have(BuildingType::Turret) < tuning().turrets) next = BuildingType::Turret;
     else if (have(BuildingType::Factory) < 2 && me.incomePerSecond > 45 * kCredit) next = BuildingType::Factory;
     else if (port >= 0) next = BuildingType::Shipyard;
     else if (have(BuildingType::Refinery) < 2 && have(BuildingType::OilPump) >= 3 && !spots.empty()) next = BuildingType::Refinery;
-    else if (have(BuildingType::AirBase) < tuning().bases && me.incomePerSecond > 60 * kCredit) next = BuildingType::AirBase;
+    else if (me.tech >= 2 && have(BuildingType::AirBase) < tuning().bases && me.incomePerSecond > 60 * kCredit) next = BuildingType::AirBase;
     else if (cash > 6000 * kCredit && have(BuildingType::Barracks) < 2) next = BuildingType::Barracks;
     else if (cash > 6000 * kCredit && have(BuildingType::Factory) < 4 && difficulty_ != Difficulty::Easy) next = BuildingType::Factory;
     else if (have(BuildingType::Logistics) < 4 && difficulty_ != Difficulty::Easy) next = BuildingType::Logistics;
     saving_ = next == BuildingType::Count ? 0 : w.data()[next].cost;
-    if (me.tech < 2 && w.mayResearch() && w.has(self_, BuildingType::Research)) saving_ = me.research < 0 ? World::kResearchCost : 0;
+    // The first step of research comes before everything else. The later ones, and the levels of the buildings, when the income
+    // carries them: what costs more than some minutes of it would only leave the base without an army.
+    const Result study = me.tech < top(w) && w.has(self_, BuildingType::Research) ? w.canResearch(self_) : Result::Busy;
+    const Money lesson = me.tech < kLevels ? w.data().levels[static_cast<size_t>(me.tech + 1)].research : 0, income = me.incomePerSecond - me.upkeepPerSecond;
+    const bool learns = (study == Result::Ok || study == Result::NoFunds) && (me.tech < 2 || lesson < std::max(income * 240, cash - 1500 * kCredit));
+    bool pressing = false;
+    const Building* raise = me.tech > 1 ? improve(w, pressing) : nullptr;
+    const Money price = raise ? w.data().upgradeCost(raise->type, raise->level + 1) : 0;
+    if (raise && !pressing && (next == BuildingType::Power || price > std::max(income * 150, cash - 1500 * kCredit))) raise = nullptr;
+    const bool first = learns && me.tech < 2;
+    if (first) saving_ = lesson;
+    else if (raise && (pressing || next == BuildingType::Count || cash > saving_ + price)) {
+        saving_ = price;
+        if (cash >= price) {
+            Command c;
+            c.type = CommandType::Upgrade;
+            c.target = raise->id;
+            send(w, c);
+        }
+    }
     else if (next == BuildingType::Refinery && afford(next)) {
         if (have(next) < 1) {
             float near = 1e9f;
@@ -293,11 +346,11 @@ void AiPlayer::build(World& w) {
 
     for (const Building& b : w.buildings()) {
         if (!b.alive || b.owner != self_ || !b.done()) continue;
-        const float hp = b.hp / w.data()[b.type].hp;
+        const float hp = b.hp / w.def(b).hp;
         Command c;
         c.target = b.id;
         if (!b.repairing && hp < 0.7f && cash > 500 * kCredit) { c.type = CommandType::Repair; send(w, c); }
-        if (b.type == BuildingType::Research && me.tech < 2 && me.research < 0 && cash >= World::kResearchCost) { c.type = CommandType::Research; send(w, c); }
+        if (b.type == BuildingType::Research && learns && (first || (!pressing && next != BuildingType::Power)) && me.ledger.balance() >= lesson && me.research < 0) { c.type = CommandType::Research; send(w, c); }
     }
 }
 
@@ -305,7 +358,7 @@ void AiPlayer::train(World& w) {
     const Player& me = w.player(self_);
     int have[kUnitTypes] = {}, total = 0;
     for (const Unit& u : w.units())
-        if (u.alive && u.owner == self_) { ++have[static_cast<int>(u.type)]; total += w.data()[u.type].weapon.armed() && !w.data()[u.type].floats(); }
+        if (u.alive && u.owner == self_) { ++have[static_cast<int>(u.type)]; total += w.def(u).weapon.armed() && !w.def(u).floats(); }
     for (const Building& b : w.buildings())
         if (b.alive && b.owner == self_)
             for (const QueueItem& q : b.queue) { ++have[static_cast<int>(q.type)]; total += w.data()[q.type].weapon.armed() && !w.data()[q.type].floats(); }
@@ -320,7 +373,7 @@ void AiPlayer::train(World& w) {
             c.type = CommandType::Produce;
             c.target = b.id;
             c.what = static_cast<uint8_t>(carrier);
-            if (me.ledger.balance() >= w.data()[carrier].cost) send(w, c);
+            if (me.ledger.balance() >= w.data().at(carrier, b.level).cost) send(w, c);
             break;
         }
     if (total >= armyLimit(w)) return;
@@ -339,14 +392,14 @@ void AiPlayer::train(World& w) {
     seen[jet] = 0.7f * static_cast<float>(airThreat_);
     for (const auto& [id, k] : enemyUnits_) if (!w.data().units[k.type].floats()) seen[static_cast<int>(w.data().units[k.type].armor)] += 1;
     for (const Building& b : w.buildings()) {
-        if (!b.alive || b.owner != self_ || !b.done() || b.queue.size() >= 2) continue;
+        if (!b.alive || b.owner != self_ || !b.done() || b.queue.size() >= static_cast<size_t>(w.def(b).lines) + 1 || b.upgrading()) continue;
         if (b.type != BuildingType::Barracks && b.type != BuildingType::Factory) continue;
         UnitType pick = UnitType::Count;
         float best = 0;
         for (int i = 0; i < kUnitTypes; ++i) {
             const UnitType t = static_cast<UnitType>(i);
-            const UnitDef& d = w.data()[t];
-            if (d.producer != b.type || d.tech > me.tech || !w.allowed(t) || (t == UnitType::Artillery && !tuning().usesArtillery)) continue;
+            const UnitDef& d = w.data().at(t, b.level);
+            if (d.producer != b.type || d.tech > std::min<int>(me.tech, b.level) || !w.allowed(t) || (t == UnitType::Artillery && !tuning().usesArtillery)) continue;
             float value = 0;
             for (int a = 0; a < static_cast<int>(Armor::Count); ++a) value += seen[a] * w.data().damage[static_cast<int>(d.weapon.warhead)][a];
             value *= d.weapon.damage / d.weapon.reload;                                    // useful damage per second
@@ -358,7 +411,7 @@ void AiPlayer::train(World& w) {
             value *= 0.85f + 0.3f * rng_.unit();
             if (value > best) { best = value; pick = t; }
         }
-        if (pick == UnitType::Count || me.ledger.balance() - w.data()[pick].cost < (pick == UnitType::Rifle ? 0 : keep)) continue;
+        if (pick == UnitType::Count || me.ledger.balance() - w.data().at(pick, b.level).cost < (pick == UnitType::Rifle ? 0 : keep)) continue;
         Command c;
         c.type = CommandType::Produce;
         c.target = b.id;
@@ -492,7 +545,7 @@ void AiPlayer::saveDamaged(World& w) {
     std::vector<EntityId> hurt;
     for (const auto& [id, r] : roles_) {
         const Unit& u = *w.unit(id);
-        const UnitDef& d = w.data()[u.type];
+        const UnitDef& d = w.def(u);
         if (d.armor == Armor::Infantry || u.hp > d.hp * 0.3f || resting_.count(id)) continue;
         hurt.push_back(id);
         resting_.insert(id);
@@ -506,6 +559,9 @@ void AiPlayer::saveDamaged(World& w) {
 
 // From minute 18 to minute 32 a long war turns into total war: savings go into ever larger armies,
 // so that two equal sides do not hold each other in check for ever.
+// How far it raises its technology. In a mission the enemy stays what the mission made it, or takes the first step.
+int AiPlayer::top(const World& w) const { return w.mission() ? 2 : tuning().top; }
+
 float AiPlayer::lateGame(const World& w) const { return std::clamp((w.seconds() - 18 * 60) / (14 * 60), 0.0f, 1.0f); }
 // Money that piles up buys a larger army. The easy opponent begins with that only after its first attack: from minute 11 to minute 15.
 int AiPlayer::armyLimit(const World& w) const {
@@ -561,9 +617,9 @@ void AiPlayer::trainAircraft(World& w) {
     const Player& me = w.player(self_);
     int have[kUnitTypes] = {}, wing = 0, troops = 0;
     wingSaving_ = 0;
-    for (const Unit& u : w.units()) troops += u.alive && u.owner == self_ && w.data()[u.type].walks() && w.data()[u.type].weapon.armed();
+    for (const Unit& u : w.units()) troops += u.alive && u.owner == self_ && w.def(u).walks() && w.def(u).weapon.armed();
     for (const Unit& u : w.units())
-        if (u.alive && u.owner == self_ && w.data()[u.type].flies()) { ++have[static_cast<int>(u.type)]; ++wing; }
+        if (u.alive && u.owner == self_ && w.def(u).flies()) { ++have[static_cast<int>(u.type)]; ++wing; }
     for (const Building& b : w.buildings())
         if (b.alive && b.owner == self_)
             for (const QueueItem& q : b.queue) if (w.data()[q.type].flies()) { ++have[static_cast<int>(q.type)]; ++wing; }
@@ -572,10 +628,10 @@ void AiPlayer::trainAircraft(World& w) {
         if (!b.alive || b.owner != self_ || b.type != BuildingType::AirBase || !b.done() || !b.queue.empty()) continue;
         // Fighters answer aircraft that were seen; the rest of the places go to those that strike.
         const int fighters = have[static_cast<int>(UnitType::Fighter)], helis = have[static_cast<int>(UnitType::Helicopter)], bombers = have[static_cast<int>(UnitType::Bomber)];
-        const UnitType pick = fighters < std::min(airThreat_, tuning().wing / 2) ? UnitType::Fighter : me.tech >= 2 && bombers <= helis + 1 ? UnitType::Bomber : UnitType::Helicopter;
+        const UnitType pick = fighters < std::min(airThreat_, tuning().wing / 2) ? UnitType::Fighter : std::min<int>(me.tech, b.level) >= w.data()[UnitType::Bomber].tech && bombers <= helis + 1 ? UnitType::Bomber : UnitType::Helicopter;
         if (w.freePads(b) <= 0) continue;
-        if (wing < 1 + troops / 8) wingSaving_ = w.data()[pick].cost;  // the army waits until this one is paid for
-        if (me.ledger.balance() - w.data()[pick].cost < (wingSaving_ ? 0 : saving_ / 2) || w.canProduce(self_, b, pick) != Result::Ok) continue;
+        if (wing < 1 + troops / 8) wingSaving_ = w.data().at(pick, b.level).cost;  // the army waits until this one is paid for
+        if (me.ledger.balance() - w.data().at(pick, b.level).cost < (wingSaving_ ? 0 : saving_ / 2) || w.canProduce(self_, b, pick) != Result::Ok) continue;
         wingSaving_ = 0;
         Command c;
         c.type = CommandType::Produce;
@@ -626,7 +682,7 @@ void AiPlayer::airForce(World& w) {
     std::vector<EntityId> helis, all;
     int strikers = 0;
     for (const Unit& u : w.units()) {
-        const UnitDef& d = w.data()[u.type];
+        const UnitDef& d = w.def(u);
         if (!u.alive || u.owner != self_ || !d.flies() || !w.data().harmsGround(d.weapon)) continue;
         ++strikers;
         // Over the place it was sent to: attack what now comes into sight there.
@@ -649,13 +705,13 @@ void AiPlayer::airForce(World& w) {
     const Known* threat = nullptr;
     float nearest = 24;
     for (const auto& [id, k] : enemyUnits_) {
-        const UnitDef& d = w.data().units[k.type];
+        const UnitDef& d = w.data().at(static_cast<UnitType>(k.type), k.level);
         if (w.now() - k.seen > 3 * kTicksPerSecond || d.flies() || !d.weapon.armed() || static_cast<UnitType>(k.type) == UnitType::Recon) continue;
         if (const float gap = distance(k.pos, home_); gap < nearest) { nearest = gap; threat = &k; }
     }
     // So do ships that shell the coast.
     for (const auto& [id, k] : enemyUnits_) {
-        const UnitDef& d = w.data().units[k.type];
+        const UnitDef& d = w.data().at(static_cast<UnitType>(k.type), k.level);
         if (threat || !d.floats() || w.now() - k.seen > 3 * kTicksPerSecond) continue;
         for (const Building& b : w.buildings())
             if (b.alive && b.owner == self_ && w.distanceTo(b, k.pos) < 15) threat = &k;
@@ -728,7 +784,7 @@ bool AiPlayer::overrun(const World& w, const std::vector<EntityId>& force, std::
     if (force.empty()) return false;
     float inside = 0;
     for (const auto& [id, k] : enemyUnits_) {
-        const UnitDef& d = w.data().units[k.type];
+        const UnitDef& d = w.data().at(static_cast<UnitType>(k.type), k.level);
         if (w.now() - k.seen < 6 * kTicksPerSecond && distance(k.pos, home_) < 25 && d.walks() && w.data().harmsGround(d.weapon)) inside += static_cast<float>(d.cost) / kCredit;
     }
     for (EntityId id : force) if (distance(w.unit(id)->pos, home_) < 25) here.push_back(id);

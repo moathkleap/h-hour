@@ -54,13 +54,15 @@ struct Plan {
 enum class Duty : uint8_t { None, March, Wait, Fight, There, Count };
 
 // Someone on board a ship. Troops leave the battlefield when they board and come back when they land.
-struct Rider { UnitType type; float hp; };
+struct Rider { UnitType type; float hp; uint8_t level = 1; };
 
 struct Unit {
     EntityId id = 0;
     UnitType type = UnitType::Rifle;
     PlayerId owner = kNeutral;
     bool alive = false, moving = false, supplied = true;
+    uint8_t level = 1;
+    uint32_t struck = 0;           // when it was last hit
     bool scripted = false;         // commanded by the mission, not by the enemy commander
     Vec2 pos;
     float heading = 0, turret = 0, hp = 0, cooldown = 0;
@@ -89,7 +91,7 @@ struct Unit {
     bool aloft() const { return alt > 0.3f; }
 };
 
-struct QueueItem { UnitType type; float progress; };
+struct QueueItem { UnitType type; float progress; uint8_t level = 1; };  // the level it was paid for
 
 struct Building {
     EntityId id = 0;
@@ -99,12 +101,15 @@ struct Building {
     int cx = 0, cy = 0;                 // top-left cell
     Vec2 pos;                           // centre
     float hp = 0, progress = 0;         // progress reaches 1 when construction is done
+    uint8_t level = 1;
+    float upgrade = -1;                 // 0..1 while the next level is under way: it does its work, but makes no units
     float turret = 0, cooldown = 0;
     EntityId target = 0;
     Vec2 rally;
     std::vector<QueueItem> queue;
     Money oil = 0;                      // waiting in the tank of a pumping station
     bool done() const { return progress >= 1; }
+    bool upgrading() const { return upgrade >= 0; }
 };
 
 // A city can be shot up, but it never falls to ruins: `ready` goes down to World::kLeastReady and comes back when it is quiet.
@@ -153,7 +158,8 @@ struct Player {
     uint8_t team = 0;             // players of one team share what they see and do not harm each other
     int seat = -1;                // the city this player started in, by number
     Money trade = 0;              // per second once it is in full swing, for a seat far from the oil fields
-    int tech = 1;
+    int tech = 1;                 // the player's level, 1 to kLevels
+    int footing = 1;              // what makes units begins at this level instead of its first: more than 1 only in missions, so that all they allow can be made
     float research = -1;          // 0..1 while researching, otherwise negative
     bool defeated = false;
     bool unpaid = false;          // could not cover upkeep last second
@@ -168,22 +174,22 @@ struct Player {
     bool lowPower() const { return powerUsed > powerMade; }
 };
 
-enum class CommandType : uint8_t { Stop, Move, AttackMove, Attack, Retreat, Place, Produce, CancelProduction, SetRally, Sell, Repair, Research, Haul, Board, Land, SetPlan };
+enum class CommandType : uint8_t { Stop, Move, AttackMove, Attack, Retreat, Place, Produce, CancelProduction, SetRally, Sell, Repair, Research, Haul, Board, Land, SetPlan, Upgrade };
 
 struct Command {
     CommandType type = CommandType::Stop;
     std::vector<EntityId> units;
     Vec2 pos;
     EntityId target = 0;          // unit or building acted on
-    uint8_t what = 0;             // UnitType or BuildingType; SetRally: 1 takes the point away; SetPlan: 1 back to the rally point afterwards
+    uint8_t what = 0;             // UnitType or BuildingType; SetRally: 1 takes the point away; SetPlan: 1 back to the rally point afterwards; Upgrade: 1 calls it off
     int cx = 0, cy = 0;           // SetPlan: cx is the stage to begin with
     std::vector<Stage> stages;    // SetPlan
 };
 
-enum class Result : uint8_t { Ok, GameOver, NotYours, BadTarget, NotVisible, NoFunds, NeedsBuilding, NeedsTech, BadPlacement, TooFar, QueueFull, Busy, Unreachable, Invalid, NeedsWell, NeedsUnit, NeedsPad, WrongWeapon, NeedsCoast, NeedsShipyard, NoRoom, NotAllowed, Occupied, OnRoad, TooSteep, NoAccess, InCity, KeepWell, CityDown };
+enum class Result : uint8_t { Ok, GameOver, NotYours, BadTarget, NotVisible, NoFunds, NeedsBuilding, NeedsTech, BadPlacement, TooFar, QueueFull, Busy, Unreachable, Invalid, NeedsWell, NeedsUnit, NeedsPad, WrongWeapon, NeedsCoast, NeedsShipyard, NoRoom, NotAllowed, Occupied, OnRoad, TooSteep, NoAccess, InCity, KeepWell, CityDown, NeedsHq, TopLevel };
 const char* toString(Result r);
 
-enum class EventType : uint8_t { Shot, Impact, UnitDied, BuildingDestroyed, BuildingPlaced, BuildingDone, UnitBuilt, SiteTaken, ResearchDone, UnderAttack, PlayerDefeated, GameOver, Embarked, Landed, GoalSet, GoalDone, GoalFailed, Message, Reinforced, StageDone, StageLost, PlanDone };  // from GoalSet on, `what` is the number of the goal, cue or stage
+enum class EventType : uint8_t { Shot, Impact, UnitDied, BuildingDestroyed, BuildingPlaced, BuildingDone, UnitBuilt, SiteTaken, ResearchDone, UnderAttack, PlayerDefeated, GameOver, Embarked, Landed, GoalSet, GoalDone, GoalFailed, Message, Reinforced, StageDone, StageLost, PlanDone, Upgraded };  // from GoalSet on, `what` is the number of the goal, cue or stage
 struct Event { EventType type; Vec2 pos, to; PlayerId owner = kNeutral; uint8_t what = 0; EntityId id = 0; float size = 0; Warhead warhead = Warhead::Bullet; float high = 0, low = 0; };  // high: above the ground; low: the same for `to`
 
 struct Setup {
@@ -265,17 +271,23 @@ public:
     // One cell, for showing the land around a new building.
     enum class Land : uint8_t { Free, Slope, Taken, No };
     Land land(int x, int y) const;
-    float buildRange(PlayerId p, BuildingType around) const { return (around == BuildingType::Hq ? kBuildRange : kBuildRangeMinor) + static_cast<float>(players_[p].tech - 1) * kRangePerTech; }
+    float buildRange(PlayerId p, BuildingType around) const { return (around == BuildingType::Hq ? kBuildRange : kBuildRangeMinor) + reachOf(players_[p].tech); }
+    static float reachOf(int level) { return level < 2 ? 0 : kRangePerTech + static_cast<float>(level - 2) * kRangePerLevel; }
     bool inReach(PlayerId p, Vec2 c, bool* down = nullptr) const;  // near one's own buildings or on the land of one's own city; down: that city is in no state for it
     bool allowed(BuildingType t) const { return !def_ || !def_->noBuilding[static_cast<size_t>(t)]; }
     bool allowed(UnitType t) const { return !def_ || !def_->noUnit[static_cast<size_t>(t)]; }
     bool open(Vec2 p) const { return !def_ || def_->within(p); }  // inside the theatre of the mission
     bool mayResearch() const { return !def_ || !def_->noResearch; }
+    const UnitDef& def(const Unit& u) const { return data_.at(u.type, u.level); }              // the figures of its level
+    const BuildingDef& def(const Building& b) const { return data_.at(b.type, b.level); }
+    Result canUpgrade(PlayerId p, const Building& b) const;
+    Result canResearch(PlayerId p) const;  // the next level; NeedsHq: headquarters have to reach the present one first
     Result canProduce(PlayerId p, const Building& b, UnitType t) const;
     bool has(PlayerId p, BuildingType t) const;  // finished building of this type
     int count(PlayerId p, BuildingType t, bool includeUnfinished) const;
     float distanceTo(const Building& b, Vec2 p) const;
     Armor armorOf(const Unit& u) const { return data_[u.type].flies() && !u.aloft() ? Armor::Light : data_[u.type].armor; }
+    bool guarded(const Unit& u, Warhead w) const;  // active protection or body armour stops part of it
     int headcount(PlayerId p) const;             // units, with those on board ships
     int room(const Unit& ship) const;            // left on board
     Vec2 harbour(const Building& yard) const;    // the water in front of a shipyard
@@ -291,8 +303,9 @@ public:
     void io(Archive& a);    // saves or restores everything (see Save.h)
 
     // Tests build specific situations with these; no command reaches them.
-    EntityId spawnUnit(PlayerId owner, UnitType t, Vec2 pos);
-    EntityId spawnBuilding(PlayerId owner, BuildingType t, int cx, int cy, bool finished);
+    EntityId spawnUnit(PlayerId owner, UnitType t, Vec2 pos, int level = 0);  // 0: the level this type begins at
+    EntityId spawnBuilding(PlayerId owner, BuildingType t, int cx, int cy, bool finished, int level = 0);
+    void grant(PlayerId p, int level) { players_[p].tech = std::clamp(level, 1, kLevels); }
 
     static constexpr int kMaxPlayers = 8;
     static constexpr Money kTrade = 130 * kCredit;  // of a seat without any oil in reach
@@ -302,13 +315,14 @@ public:
     static constexpr int kMaxSites = 2;             // buildings under construction at once
     static constexpr float kCaptureRadius = 3.5f, kCaptureSeconds = 8;
     static constexpr int kUnitCap = 120;  // units of one player, with those on board and in production
-    static constexpr Money kResearchCost = 2500 * kCredit;
-    static constexpr float kResearchSeconds = 45;
+    static constexpr int kMaxUpgrades = 2;          // buildings being raised to their next level at once
+    static constexpr uint32_t kMendQuiet = 20;      // seconds without a hit until units mend themselves
+    static constexpr float kMendTo = 0.7f, kMendRate = 0.012f, kGuard = 0.7f, kWatch = 9;  // how far and how fast; what gets through; cells seen around a city
     static constexpr float kLeastReady = 0.1f, kServices = 0.4f, kFallen = 0.5f;  // never less; port, airport and building land work from here on; at most this after it was taken by force
     static constexpr uint32_t kQuiet = 15;              // seconds without a shot until the city starts to recover
     static constexpr float kRecovery = 120, kCityHp = 6000;  // seconds from nothing to all; damage that would shut down a middling city
     static constexpr float kLevel = 0.6f, kSteepest = 1.4f;  // difference in height that needs no work, and the most that can be levelled
-    static constexpr float kRangePerTech = 4;
+    static constexpr float kRangePerTech = 4, kRangePerLevel = 1.5f;  // for the second level, and for each one after it
     static constexpr float kDistrictSpeed = 1.3f;
     static constexpr float kBuildRange = 14, kBuildRangeMinor = 12;  // with 9 the bases of Jizan and Jeddah were shut in between sea, mountains and roads
     static constexpr float kOutpostRange = 8;       // a unit this close lets a pumping station be built far from base
@@ -391,7 +405,7 @@ private:
     EntityId acquire(PlayerId owner, Vec2 pos, const Weapon& w, float extra, float eye) const;
     bool canHit(Vec2 from, float eye, const Weapon& w, const Aim& a) const;
     void fire(EntityId source, PlayerId owner, Vec2 from, float high, const Weapon& w, EntityId target, const Aim& a);
-    void damageUnit(Unit& u, float amount, PlayerId by, Vec2 from);
+    void damageUnit(Unit& u, float amount, PlayerId by, Vec2 from, Warhead w);
     void damageBuilding(Building& b, float amount, PlayerId by);
     bool follow(Unit& u, Vec2 goal, Vec2 slot);  // true once arrived or no way through
     void drive(Unit& u, Vec2 waypoint, float stopWithin);

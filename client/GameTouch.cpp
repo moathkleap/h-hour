@@ -173,6 +173,16 @@ void Game::drawSmallBar() {
     item(pick("الدخل", "Income"), (net >= 0 ? "+" : "") + text::fixed(static_cast<float>(net) / kCredit, 1), net >= 0 ? theme::green : theme::red);
     item(pick("الكهرباء", "Power"), std::to_string(me.powerUsed) + "/" + std::to_string(me.powerMade), me.lowPower() ? theme::red : theme::blue);
     item(pick("الوحدات", "Units"), std::to_string(unitCount(me_)), theme::text);
+    {
+        const float from = x;
+        item(pick("المستوى", "Level"), std::to_string(me.tech) + "/" + std::to_string(kLevels), theme::blue);
+        const Rectangle r{from - 6, 2, x - from - 4, 39};
+        if (x > from) {
+            ui_.hot("levels", r);
+            DrawRectangleLinesEx(ui_.px(r), std::max(1.0f, ui_.scale()), theme::goldDim);
+            if (ui_.clicked(r) && !paused_ && !world_->over()) { levels_ = !levels_; audio_.play(synth::Cue::Click); }
+        }
+    }
     item(pick("المدن", "Cities"), std::to_string(siteCount(me_)) + (line_ ? "" : ":" + std::to_string(siteCount(1))), theme::text);
     item(pick("الوقت", "Time"), text::clock(world_->seconds()), theme::text);
     item(pick("النفط", "Oil"), "+" + text::fixed(static_cast<float>(me.oilPerSecond) / kCredit, 1), me.oilPerSecond > 0 ? kOil : theme::dim);

@@ -30,19 +30,21 @@ public:
 
 private:
     enum class Role : uint8_t { Army, Capture, Scout, Oil, Marine };  // Oil: opens a field and stays to guard it; Marine: waits for or boards a landing ship
-    struct Known { Vec2 pos; uint8_t type; uint32_t seen; };
+    struct Known { Vec2 pos; uint8_t type; uint32_t seen; uint8_t level = 1; };
 
-    struct Tuning { int interval, armyMax; float peace, firstAttack, attackStep, courage; bool saveDamaged, usesArtillery; int turrets, capturers; float upkeepShare; int pumps, rigs, bases, wing, sams, fleet; bool cunning; };
+    struct Tuning { int interval, armyMax; float peace, firstAttack, attackStep, courage; bool saveDamaged, usesArtillery; int turrets, capturers; float upkeepShare; int pumps, rigs, bases, wing, sams, fleet; bool cunning; int top; };
     const Tuning& tuning() const;
 
     void observe(const World& w);
     void build(World& w);
+    const Building* improve(const World& w, bool& pressing) const;  // the building to raise to its next level, or null
     void train(World& w);
     void capture(World& w);
     void drill(World& w);
     void scout(World& w);
     bool defend(World& w);
     float lateGame(const World& w) const;
+    int top(const World& w) const;
     int armyLimit(const World& w) const;
     void campaign(World& w);
     Vec2 centreOf(const World& w, const std::vector<EntityId>& ids) const;

@@ -261,8 +261,8 @@ void Game::drawForce() {
         if (!u.alive || u.owner != me_) continue;
         Kind& k = field[static_cast<size_t>(u.type)];
         ++k.count;
-        k.hp += u.hp / data_[u.type].hp;
-        for (const auto& r : u.riders) { ++aboard[static_cast<size_t>(r.type)].count; aboard[static_cast<size_t>(r.type)].hp += r.hp / data_[r.type].hp; }
+        k.hp += u.hp / world_->def(u).hp;
+        for (const auto& r : u.riders) { ++aboard[static_cast<size_t>(r.type)].count; aboard[static_cast<size_t>(r.type)].hp += r.hp / data_.at(r.type, r.level).hp; }
     }
     float y = in_.touch ? in_.widgets["minimap"].height / ui_.scale() + 14 : 246;
     for (const bool ships : {false, true}) {

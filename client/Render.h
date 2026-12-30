@@ -58,7 +58,7 @@ public:
     const Texture2D& icon(gc::BuildingType t) const { return buildingIcons_[static_cast<size_t>(t)].texture; }
     const Texture2D& mapTexture() const { return albedo_; }
     const Texture2D& fogTexture() const { return fogView_; }
-    struct Remembered { gc::BuildingType type; gc::PlayerId owner; gc::Vec2 pos; float progress; };
+    struct Remembered { gc::BuildingType type; gc::PlayerId owner; gc::Vec2 pos; float progress; uint8_t level = 1; };
     const std::map<gc::EntityId, Remembered>& remembered() const { return remembered_; }
     void remember(std::map<gc::EntityId, Remembered> m) { remembered_ = std::move(m); }
     static Color teamColor(gc::PlayerId p);
@@ -70,13 +70,13 @@ public:
     bool shadows = true;
     float share = 1;  // of the screen's width and height that the world is drawn with, then stretched (see Pace.h)
     // Models placed for close-up screenshots by the test scripts; no part of the match.
-    struct Exhibit { int building = -1, unit = -1, town = -1; gc::Vec2 pos; float yaw = 0; gc::PlayerId owner = 0; float damage = 0, done = 1; };
+    struct Exhibit { int building = -1, unit = -1, town = -1; gc::Vec2 pos; float yaw = 0; gc::PlayerId owner = 0; float damage = 0, done = 1; int level = 1; };
     std::vector<Exhibit> exhibits;
 
 private:
     struct Chunk { std::array<Mesh, 3> lod{}; Vector3 centre{}; float radius = 0; size_t kind = 1; };  // kind: 0 land, 1 land and water, 2 water
-    struct Pose { gc::EntityId id = 0; gc::Vec2 pos; float heading = 0, turret = 0, travel = 0, floor = 0, y = 0, roll = 0, pitch = 0, engine = 0, pace = 0; };  // y: where aircraft and ships are drawn; engine: 0..1, of an extractor how far it is set up (its roll is the time it pumped); pace: smoothed speed of a vehicle, which rocks on its springs
-    struct Wreck { gc::UnitType type; gc::Vec2 pos; float heading, age; bool falling = false; float y = 0, rise = 0, roll = 0, pitch = 0; gc::Vec2 speed{}; };
+    struct Pose { gc::EntityId id = 0; gc::Vec2 pos; float heading = 0, turret = 0, travel = 0, floor = 0, y = 0, roll = 0, pitch = 0, engine = 0, pace = 0; int level = 1; };  // y: where aircraft and ships are drawn; engine: 0..1, of an extractor how far it is set up (its roll is the time it pumped); pace: smoothed speed of a vehicle, which rocks on its springs
+    struct Wreck { gc::UnitType type; gc::Vec2 pos; float heading, age; bool falling = false; float y = 0, rise = 0, roll = 0, pitch = 0; gc::Vec2 speed{}; int level = 1; };
     struct Trail { gc::EntityId id = 0; std::vector<std::array<Vector3, 2>> tips; float strength = 0; };  // vapour from the wing tips
     struct Disc { Vector3 at, up; float radius, strength; };                                             // blur of a turning rotor
     struct Tracer { Vector3 from, to; float age, life, width; Color color; };

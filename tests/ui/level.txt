@@ -1,0 +1,104 @@
+# The seven levels: the window that shows them, upgrades of single buildings with their card, what is refused, and better units.
+wait 3
+press start
+wait 3
+expect tech == 1
+expect levels == 0
+press levels
+wait 2
+expect levels == 1
+shot OUT/level1_window.png
+wait 1
+press closelevels
+wait 1
+expect levels == 0
+press build:power
+at hq 6 0
+sim 14
+press build:barracks
+at hq 6 5
+sim 16
+expect barracks == 1
+# Nothing rises above its owner.
+at own barracks
+wait 1
+expect level == 1
+point upgrade
+wait 2
+shot OUT/level2_refused.png
+wait 1
+press upgrade
+wait 1
+expect upgrading == 0
+level 3
+wait 1
+point upgrade
+wait 2
+shot OUT/level3_card.png
+wait 1
+sim 20
+press upgrade
+wait 1
+expect upgrading == 1
+sim 5
+wait 2
+shot OUT/level4_works.png
+wait 1
+# Called off and begun again.
+press upgrade
+wait 1
+expect upgrading == 0
+press upgrade
+wait 1
+expect upgrading == 1
+sim 16
+expect upgrading == 0
+expect level == 2
+press train:antitank
+expect queue == 1
+sim 12
+expect antitank == 1
+at own power
+wait 1
+sim 30
+press upgrade
+wait 1
+sim 14
+expect level == 2
+# The key opens the window as well; escape closes it before it pauses.
+key l
+wait 2
+expect levels == 1
+point learn
+wait 2
+shot OUT/level5_higher.png
+wait 1
+key esc
+wait 1
+expect levels == 0
+expect paused == 0
+press menu
+wait 2
+press language
+wait 1
+press resume
+wait 1
+key l
+wait 2
+shot OUT/level6_english.png
+wait 1
+key l
+at own barracks
+wait 1
+point upgrade
+wait 2
+shot OUT/level7_card_english.png
+wait 1
+at own power
+wait 1
+look own barracks 14
+wait 60
+shot OUT/level8_near.png
+wait 1
+print ms money units
+quit

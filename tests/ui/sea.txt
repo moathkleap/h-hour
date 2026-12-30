@@ -4,6 +4,8 @@ press easy
 wait 1
 press start
 wait 3
+level 2
+wait 3
 press build:power
 at hq 6 0
 sim 14
@@ -115,6 +117,8 @@ wait 3
 press hard
 wait 1
 press start
+wait 3
+level 2
 wait 3
 pilot hard
 reveal 1

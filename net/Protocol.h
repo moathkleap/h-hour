@@ -9,13 +9,13 @@
 namespace net {
 
 constexpr uint32_t kMagic = 0x52484848;  // "HHHR"
-constexpr uint16_t kProtocol = 4, kPort = 7420;
+constexpr uint16_t kProtocol = 5, kPort = 7420;
 // A match has up to five players, each in one of these cities. All other cities are there to be taken.
 constexpr const char* kStartCities[] = {"riyadh", "jeddah", "dammam", "tabuk", "jizan"};
 constexpr size_t kSeats = std::size(kStartCities);
 static_assert(kSeats <= gc::World::kMaxPlayers);
 // The files both sides must have alike, in the order in which they are loaded.
-constexpr const char* kDataFiles[] = {"rules/units.csv", "rules/buildings.csv", "rules/damage.csv", "map/saudi.gcmap", "map/sites.csv", "map/oil.csv"};
+constexpr const char* kDataFiles[] = {"rules/units.csv", "rules/buildings.csv", "rules/damage.csv", "rules/levels.csv", "map/saudi.gcmap", "map/sites.csv", "map/oil.csv"};
 constexpr size_t kFromPlayer = 4096, kFromServer = 1 << 20;  // the largest message each way
 
 enum class Ask : uint8_t { Hello = 1, Create, Join, Return, Place, Ready, Slot, Start, Command, Leave, Ping, Concede };
@@ -59,7 +59,7 @@ struct Opening {
 inline void io(gc::Archive& a, gc::Command& c) {
     a(c.type); a(c.units); a(c.pos); a(c.target); a(c.what); a(c.cx); a(c.cy);
     a.list(c.stages, [&](gc::Stage& s) { gc::stage(a, s); });
-    a.require(c.type <= gc::CommandType::SetPlan && c.stages.size() <= static_cast<size_t>(gc::World::kStagesMax) && c.units.size() <= static_cast<size_t>(gc::World::kUnitCap));
+    a.require(c.type <= gc::CommandType::Upgrade && c.stages.size() <= static_cast<size_t>(gc::World::kStagesMax) && c.units.size() <= static_cast<size_t>(gc::World::kUnitCap));
 }
 
 // A name as it may appear on other people's screens: up to 16 letters, no control characters, no direction marks.

@@ -4,6 +4,8 @@ press easy
 wait 1
 press start
 wait 3
+level 2
+wait 3
 press train:helicopter
 wait 1
 expect queue == 0

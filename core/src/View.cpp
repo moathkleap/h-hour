@@ -45,11 +45,12 @@ template <class V> bool difference(Archive& a, std::vector<V>& known, size_t& sl
 void removed(Archive& a, std::vector<uint16_t>& slots) { a(slots); }
 
 UnitView look(const World& w, const Unit& u, bool own) {
-    const UnitDef& d = w.data()[u.type];
+    const UnitDef& d = w.def(u);
     UnitView v;
     v.id = u.id;
     v.type = u.type;
     v.owner = u.owner;
+    v.level = u.level;
     v.x = whole(u.pos.x, kCells);
     v.y = whole(u.pos.y, kCells);
     v.heading = turn(u.heading);
@@ -62,7 +63,7 @@ UnitView look(const World& w, const Unit& u, bool own) {
     v.alt = whole(u.alt, 1000);
     v.speed = whole(u.speed, 1000);
     v.ammo = static_cast<uint8_t>(u.ammo);
-    for (const Rider& r : u.riders) v.riders.push_back(static_cast<uint16_t>(static_cast<unsigned>(r.type) | static_cast<unsigned>(own ? std::max(1.0f, r.hp / w.data()[r.type].hp * 1000) : 1000) << 6));
+    for (const Rider& r : u.riders) v.riders.push_back(static_cast<uint16_t>(static_cast<unsigned>(r.type) | static_cast<unsigned>(r.level) << 6 | static_cast<unsigned>(own ? std::clamp(r.hp / w.data().at(r.type, r.level).hp * 127, 1.0f, 127.0f) : 127) << 9));
     if (own || (u.flight != Flight::Air && u.flight != Flight::None)) v.base = u.base;
     if (own || w.pumping(u)) { v.order = u.order.type; v.well = static_cast<int16_t>(u.well); }  // an extractor at work shows what it does
     if (!own) return v;
@@ -84,16 +85,18 @@ BuildingView look(const World& w, const Building& b, bool own) {
     v.id = b.id;
     v.type = b.type;
     v.owner = b.owner;
+    v.level = b.level;
     v.cx = static_cast<uint16_t>(b.cx);
     v.cy = static_cast<uint16_t>(b.cy);
-    v.hp = std::max<uint16_t>(1, whole(b.hp / w.data()[b.type].hp, 60000));
+    v.hp = std::max<uint16_t>(1, whole(b.hp / w.def(b).hp, 60000));
     v.progress = b.done() ? 60000 : std::min<uint16_t>(59999, whole(b.progress, 60000));
     v.turret = turn(b.turret);
     if (!own) return v;
+    v.upgrade = b.upgrading() ? static_cast<uint8_t>(1 + std::clamp(b.upgrade, 0.0f, 1.0f) * 250) : 0;
     v.flags = static_cast<uint8_t>(b.repairing | b.hasRally << 1);
     v.rx = whole(b.rally.x, kCells);
     v.ry = whole(b.rally.y, kCells);
-    for (const QueueItem& q : b.queue) v.queue.push_back(static_cast<uint16_t>(static_cast<unsigned>(q.type) | static_cast<unsigned>(std::clamp(q.progress, 0.0f, 1.0f) * 1000) << 6));
+    for (const QueueItem& q : b.queue) v.queue.push_back(static_cast<uint16_t>(static_cast<unsigned>(q.type) | static_cast<unsigned>(q.level) << 6 | static_cast<unsigned>(std::clamp(q.progress, 0.0f, 1.0f) * 100) << 9));
     v.oil = static_cast<uint32_t>(b.oil);
     return v;
 }
@@ -105,7 +108,7 @@ void stats(Archive& a, PlayerStats& s) {
 void purse(Archive& a, Player& p, Money& balance) {
     a(balance); a(p.tech); a(p.research); a(p.unpaid); a(p.powerMade); a(p.powerUsed); a(p.incomePerSecond); a(p.upkeepPerSecond); a(p.oilPerSecond); a(p.trade);
     stats(a, p.stats);
-    a.require(balance >= 0 && p.tech >= 1 && p.tech <= 2 && p.research <= 1);
+    a.require(balance >= 0 && p.tech >= 1 && p.tech <= kLevels && p.research <= 1);
 }
 // A player's own plans, as far as they have to be shown.
 void plans(Archive& a, std::vector<Plan>& list) {
@@ -117,7 +120,7 @@ enum : uint8_t { kOwn = 1, kOthers = 2, kExplored = 4, kOver = 8, kPlans = 16 };
 
 void UnitView::group(Archive& a, int g) {
     switch (g) {
-    case 0: a(id); a(type); a(owner); break;
+    case 0: a(id); a(type); a(owner); a(level); break;
     case 1: a(x); a(y); a(heading); break;
     case 2: a(turret); break;
     case 3: a(hp); a(flags); break;
@@ -132,7 +135,7 @@ void UnitView::group(Archive& a, int g) {
 void BuildingView::group(Archive& a, int g) {
     switch (g) {
     case 0: a(id); a(type); a(owner); a(cx); a(cy); break;
-    case 1: a(hp); a(progress); a(flags); break;
+    case 1: a(hp); a(progress); a(flags); a(level); a(upgrade); break;
     case 2: a(turret); break;
     case 3: a(rx); a(ry); a(queue); break;
     case 4: a(oil); break;
@@ -372,9 +375,9 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
     size_t i = 0;
     while (difference(a, units_, i)) {
         const UnitView& v = units_[i];
-        a.require(v.type < UnitType::Count && v.order <= OrderType::Land && v.duty < Duty::Count && v.flight <= Flight::TaxiIn && v.leg < 4 && v.well >= -1 && v.well < static_cast<int>(map.wells.size()) && !isBuildingId(v.id));
+        a.require(v.type < UnitType::Count && v.level >= 1 && v.level <= kLevels && v.order <= OrderType::Land && v.duty < Duty::Count && v.flight <= Flight::TaxiIn && v.leg < 4 && v.well >= -1 && v.well < static_cast<int>(map.wells.size()) && !isBuildingId(v.id));
         if (!a.ok() || !somebody(v.owner)) return false;
-        const UnitDef& d = w.data_[v.type];
+        const UnitDef& d = w.data_.at(v.type, v.level);
         const Vec2 pos{static_cast<float>(v.x) / kCells, static_cast<float>(v.y) / kCells}, goal{static_cast<float>(v.gx) / kCells, static_cast<float>(v.gy) / kCells};
         a.require(map.inside(pos) && map.inside(goal) && (v.flight != Flight::None) == d.flies() && v.pad <= w.data_[d.producer].pads);
         if (!a.ok()) return false;
@@ -383,6 +386,7 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         if (u.id != v.id) u = Unit{};
         u.id = v.id;
         u.type = v.type;
+        u.level = v.level;
         u.owner = v.owner;
         u.alive = true;
         u.pos = pos;
@@ -417,7 +421,9 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
             const UnitType t = static_cast<UnitType>(r & 63);
             a.require(t < UnitType::Count);
             if (!a.ok()) return false;
-            u.riders.push_back({t, w.data_[t].hp * std::min(1.0f, static_cast<float>(r >> 6) / 1000)});
+            const uint8_t level = r >> 6 & 7;
+            a.require(level >= 1);
+            u.riders.push_back({t, w.data_.at(t, level).hp * static_cast<float>(r >> 9) / 127, level});
         }
     }
     std::vector<uint16_t> gone;
@@ -434,9 +440,9 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         }
     while (difference(a, buildings_, i)) {
         const BuildingView& v = buildings_[i];
-        a.require(v.type < BuildingType::Count && isBuildingId(v.id));
+        a.require(v.type < BuildingType::Count && v.level >= 1 && v.level <= kLevels && v.upgrade <= 251 && isBuildingId(v.id));
         if (!a.ok() || !somebody(v.owner)) return false;
-        const BuildingDef& d = w.data_[v.type];
+        const BuildingDef& d = w.data_.at(v.type, v.level);
         const Vec2 rally{static_cast<float>(v.rx) / kCells, static_cast<float>(v.ry) / kCells};
         a.require(v.cx + d.w <= map.w && v.cy + d.h <= map.h && map.inside(rally) && v.queue.size() <= static_cast<size_t>(World::kQueueMax));
         if (!a.ok()) return false;
@@ -450,6 +456,8 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         }
         b.id = v.id;
         b.type = v.type;
+        b.level = v.level;
+        b.upgrade = v.upgrade ? static_cast<float>(v.upgrade - 1) / 250 : -1;
         b.owner = v.owner;
         b.alive = true;
         b.cx = v.cx;
@@ -466,7 +474,7 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         for (uint16_t q : v.queue) {
             a.require(static_cast<UnitType>(q & 63) < UnitType::Count);
             if (!a.ok()) return false;
-            b.queue.push_back({static_cast<UnitType>(q & 63), static_cast<float>(q >> 6) / 1000});
+            b.queue.push_back({static_cast<UnitType>(q & 63), static_cast<float>(q >> 9) / 100, std::max<uint8_t>(1, q >> 6 & 7)});
         }
     }
 
@@ -479,9 +487,9 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         e.pos = spot(a, map);
         e.to = spot(a, map);
         a(e.size); a(e.warhead); a(e.high); a(e.low);
-        a.require(e.type <= EventType::PlanDone && e.warhead < Warhead::Count && (e.owner == kNeutral || e.owner < w.players_.size()));
+        a.require(e.type <= EventType::Upgraded && e.warhead < Warhead::Count && (e.owner == kNeutral || e.owner < w.players_.size()));
         const size_t most = e.type == EventType::SiteTaken ? w.sites_.size() : e.type == EventType::UnitDied || e.type == EventType::UnitBuilt || e.type == EventType::Embarked || e.type == EventType::Landed ? static_cast<size_t>(kUnitTypes)
-            : e.type == EventType::BuildingDestroyed || e.type == EventType::BuildingPlaced || e.type == EventType::BuildingDone ? static_cast<size_t>(kBuildingTypes) : 256;
+            : e.type == EventType::BuildingDestroyed || e.type == EventType::BuildingPlaced || e.type == EventType::BuildingDone || e.type == EventType::Upgraded ? static_cast<size_t>(kBuildingTypes) : 256;
         a.require(e.what < most);
         if (a.ok()) w.events_.push_back(e);
     }

@@ -145,6 +145,29 @@ at hq 4 9
 wait 2
 expect rally >= 1
 shot OUT/touch11_rally.png
+# The seven levels, and an upgrade: the first tap explains, the second orders, a third cancels.
+press cancel
+wait 1
+press levels
+wait 1
+expect levels == 1
+shot OUT/touch12_levels.png
+press closelevels
+wait 1
+expect levels == 0
+level 3
+press producers
+wait 2
+press upgrade
+wait 1
+expect upgrading == 0
+shot OUT/touch13_upgrade.png
+press upgrade
+wait 2
+expect upgrading == 1
+press upgrade
+wait 2
+expect upgrading == 0
 press cancel
 wait 1
 press menu
