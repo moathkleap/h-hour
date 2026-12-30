@@ -72,7 +72,7 @@ public:
 
 private:
     struct Chunk { std::array<Mesh, 3> lod{}; Vector3 centre{}; float radius = 0; size_t kind = 1; };  // kind: 0 land, 1 land and water, 2 water
-    struct Pose { gc::EntityId id = 0; gc::Vec2 pos; float heading = 0, turret = 0, travel = 0, floor = 0, y = 0, roll = 0, pitch = 0, engine = 0; };  // y: where aircraft and ships are drawn; engine: 0..1, of an extractor how far it is set up (its roll is the time it pumped)
+    struct Pose { gc::EntityId id = 0; gc::Vec2 pos; float heading = 0, turret = 0, travel = 0, floor = 0, y = 0, roll = 0, pitch = 0, engine = 0, pace = 0; };  // y: where aircraft and ships are drawn; engine: 0..1, of an extractor how far it is set up (its roll is the time it pumped); pace: smoothed speed of a vehicle, which rocks on its springs
     struct Wreck { gc::UnitType type; gc::Vec2 pos; float heading, age; bool falling = false; float y = 0, rise = 0, roll = 0, pitch = 0; gc::Vec2 speed{}; };
     struct Trail { gc::EntityId id = 0; std::vector<std::array<Vector3, 2>> tips; float strength = 0; };  // vapour from the wing tips
     struct Disc { Vector3 at, up; float radius, strength; };                                             // blur of a turning rotor
@@ -85,8 +85,8 @@ private:
     struct Batch { const Models::Shape* shape; bool coarse, unfinished; gc::PlayerId owner; std::vector<Matrix> at; };
     struct Plane { Vector3 n; float d; };
     struct Lamp { Vector3 at; float reach; Vector3 glow; float age, life; };    // light thrown by an explosion, a shot or a fire
-    struct RutPoint { gc::Vec2 at, aside; float age; };
-    struct Rut { gc::EntityId id = 0; std::vector<RutPoint> points; };           // tracks a vehicle leaves in the sand
+    struct RutPoint { gc::Vec2 at, aside; float age, deep; };
+    struct Rut { gc::EntityId id = 0; float half = 0.15f, wide = 0.035f; std::vector<RutPoint> points; };  // tracks a vehicle leaves: how far from its middle, and half their width
     struct Extra { float damage = 0, cut = 1000, ghost = 0, phase = 0; };  // travels in the unused row of the instance matrix; phase drives moving parts
 
     void buildTerrain(const Image& ground, const std::function<void(float)>& told);
@@ -107,7 +107,7 @@ private:
     bool noted(Vector3 c, float r) const;                                    // near enough to one of the cameras to be given smoke and fire
     bool inView(Vector3 c, float r) const;
     void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
-    void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f);
+    void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f, float pitch = 0, float roll = 0);
     void addAircraft(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float pitch, float roll, bool part, float turn, Extra e, float fineRange = 1e9f);
     float standHeight(const gc::World& w, const gc::Building& b) const;  // concrete under a building
     void collect(const gc::World& w, const CameraRig& rig, float alpha, gc::PlayerId me, bool all);

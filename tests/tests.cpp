@@ -2852,6 +2852,40 @@ void teams_last_one_standing_wins() {
     CHECK(w.over() && w.winner() == 2 && w.won(2) && w.won(0) && !w.won(1) && !w.won(3));  // the fallen of the winning side have won too
 }
 
+// The look of the ground must never cost room: as much of the country can be built on as ever, and from each start city a
+// base can go on growing. Twenty-five large buildings, each as near to the headquarters as the rules allow, with lanes between.
+void map_room_to_build_is_kept() {
+    constexpr BuildingType kLarge = BuildingType::Factory;
+    const Vec2 middle{static_cast<float>(gData[kLarge].w) * 0.5f, static_cast<float>(gData[kLarge].h) * 0.5f};
+    const auto places = [&](const World& w) {
+        std::vector<Vec2> all;
+        for (int y = 0; y < gMap.h; ++y)
+            for (int x = 0; x < gMap.w; ++x)
+                if (w.ground(kLarge, x, y) == Result::Ok) all.push_back(Vec2{static_cast<float>(x), static_cast<float>(y)});
+        return all;
+    };
+    CHECK(places(World(gData, gMap, {})).size() >= 50000);
+    for (uint8_t c : net::startCities(gData, gMap)) {
+        World w(gData, gMap, party({gMap.sites[c].id, gMap.sites[c].id == "riyadh" ? "tabuk" : "riyadh"}, {0, 1}));
+        const Vec2 home = find(w, 0, BuildingType::Hq)->pos;
+        std::vector<Vec2> free = places(w);
+        std::sort(free.begin(), free.end(), [&](Vec2 a, Vec2 b) { return distance(a + middle, home) < distance(b + middle, home); });
+        int built = 0;
+        for (bool found = true; found && built < 40;) {
+            found = false;
+            for (Vec2 at : free) {
+                const auto near = [&](const Building& b) { return b.alive && b.owner == 0 && distance(b.pos, at + middle) <= (b.type == BuildingType::Hq ? World::kBuildRange : World::kBuildRangeMinor); };
+                if (!std::any_of(w.buildings().begin(), w.buildings().end(), near) || w.ground(kLarge, static_cast<int>(at.x), static_cast<int>(at.y)) != Result::Ok) continue;
+                w.spawnBuilding(0, kLarge, static_cast<int>(at.x), static_cast<int>(at.y), true);
+                ++built;
+                found = true;
+                break;
+            }
+        }
+        if (built < 25) { std::printf("    only %d large buildings fit at %s\n", built, gMap.sites[c].id.c_str()); ++gFailures; }
+    }
+}
+
 void teams_every_start_city_can_live() {
     const std::vector<uint8_t> cities = net::startCities(gData, gMap);
     CHECK(cities.size() == net::kSeats && net::kSeats == 5);
@@ -3401,7 +3435,7 @@ void pace_finds_the_right_picture_size() {
 struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
-    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live),
+    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),

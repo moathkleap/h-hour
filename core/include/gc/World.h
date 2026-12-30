@@ -280,7 +280,7 @@ public:
     static constexpr int kUnitCap = 120;  // units of one player, with those on board and in production
     static constexpr Money kResearchCost = 2500 * kCredit;
     static constexpr float kResearchSeconds = 45;
-    static constexpr float kBuildRange = 14, kBuildRangeMinor = 9;
+    static constexpr float kBuildRange = 14, kBuildRangeMinor = 12;  // with 9 the bases of Jizan and Jeddah were shut in between sea, mountains and roads
     static constexpr float kOutpostRange = 8;       // a unit this close lets a pumping station be built far from base
     static constexpr float kDockRange = 1.6f;       // how close a tanker comes to load or unload
     static constexpr Money kLoadRate = 200 * kCredit;  // per second

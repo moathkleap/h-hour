@@ -14,6 +14,8 @@
 using namespace gc;
 
 namespace {
+constexpr float kRutLife = 70, kScorchLife = 160;  // seconds that tracks and burnt ground stay
+constexpr size_t kScorches = 110;
 constexpr int kChunk = 32;            // cells per terrain chunk
 constexpr int kNoiseUnit = 14;        // raylib uses the units below 12, Materials 12 and 13, Picture 15
 constexpr Vector3 kSun{-0.5145f, 0.7409f, -0.4322f};
@@ -128,7 +130,7 @@ std::string Renderer::change(const std::function<void(float)>& told) {
     if (made_ && wanted == rich_) return "";
     rich_ = wanted;
     if (rich_ && (!able_ || !picture_.open())) { able_ = false; wanted = rich_ = false; }
-    if (!rich_) { picture_.close(); lamps_.clear(); ruts_.clear(); }
+    if (!rich_) { picture_.close(); lamps_.clear(); }
     little_.close();  // opened again when it is needed
     const int size = rich_ ? 3072 : 1024;
     if (size != shadowSize_) {
@@ -562,12 +564,14 @@ void Renderer::add(const Models::Shape& shape, PlayerId owner, Matrix m, Extra e
     batches_.push_back({&shape, coarse, unfinished, owner, {m}});
 }
 
-void Renderer::addPair(const Models::Pair& p, PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange) {
+void Renderer::addPair(const Models::Pair& p, PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange, float pitch, float roll) {
     Vector3 up{0, 1, 0};
     if (tilt) {
         const Vec2 at{pos.x, pos.z};
         const float r = 0.45f;
         up = Vector3Normalize({ground(at - Vec2{r, 0}) - ground(at + Vec2{r, 0}), 2 * r, ground(at - Vec2{0, r}) - ground(at + Vec2{0, r})});
+        const float c = std::cos(heading), s = std::sin(heading);  // the body on its springs
+        up = Vector3Normalize(Vector3Add(up, {-c * pitch - s * roll, 0, -s * pitch + c * roll}));
     }
     const auto along = [&](float a) {
         const Vector3 d{std::cos(a), 0, std::sin(a)};
@@ -685,7 +689,7 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
             continue;
         }
         addPair(models_.units[static_cast<size_t>(u.type)], u.owner, at, same ? mixAngle(a.heading, b.heading, alpha) : b.heading,
-                same ? mixAngle(a.turret, b.turret, alpha) : b.turret, !foot, {foot ? 0 : hurt * 0.8f, 1000, 0, foot && !u.moving ? 0 : travel}, kUnitDetail);
+                same ? mixAngle(a.turret, b.turret, alpha) : b.turret, !foot, {foot ? 0 : hurt * 0.8f, 1000, 0, foot && !u.moving ? 0 : travel}, kUnitDetail, foot ? 0 : same ? mix(a.pitch, b.pitch, alpha) : b.pitch, foot ? 0 : same ? mix(a.roll, b.roll, alpha) : b.roll);
     }
     for (const Wreck& k : wrecks_) {
         if (w.data()[k.type].floats()) {  // settles by the stern or the bow, rolls over and goes down
@@ -768,7 +772,8 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
                 const int cell = map_->index(x, y);
                 const Terrain t = map_->terrain(cell);
                 if (map_->road(cell) || t == Terrain::Sea || t == Terrain::Outside) continue;
-                const uint32_t seed = static_cast<uint32_t>(cell) * 5;
+                for (int k = 0; k < (t == Terrain::Mountain ? 3 : t == Terrain::Rough ? 2 : 1); ++k) {
+                const uint32_t seed = static_cast<uint32_t>(cell) * 5 + static_cast<uint32_t>(k) * 7919063u;
                 const float pick = unitHash(seed);
                 const bool stony = t == Terrain::Rough || t == Terrain::Mountain;
                 if (pick > (stony ? 0.62f : t == Terrain::Plain ? 0.24f : 0.05f)) continue;
@@ -779,7 +784,8 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
                 for (const Building& g : w.buildings()) blocked = blocked || (g.alive && w.distanceTo(g, p) < 0.2f);
                 if (blocked) continue;
                 const float a = unitHash(seed + 3) * 2 * kPi;
-                add(stony || pick < 0.05f ? models_.rocks[stony ? 1 + scramble(seed) % 2 : 0] : models_.shrub, kNeutral, basis(at, {std::cos(a), 0, std::sin(a)}, {0, 1, 0}, 0.7f + 0.9f * unitHash(seed + 4)), {}, 26);
+                add(stony || pick < 0.05f ? models_.rocks[stony ? 1 + scramble(seed) % 2 : 0] : models_.shrub, kNeutral, basis(at, {std::cos(a), 0, std::sin(a)}, {0, 1, 0}, (0.7f + 0.9f * unitHash(seed + 4)) * (t == Terrain::Mountain && k == 0 ? 1.9f : 1)), {}, 26);  // great blocks only where nothing can be built anyway
+                }
             }
     }
 }
@@ -895,7 +901,7 @@ void Renderer::solids(const CameraRig& rig, Picture& into) {
     rlDisableDepthMask();
     rlDisableBackfaceCulling();
     for (const Mesh& m : lines_) DrawMesh(m, lineMat_, MatrixIdentity());
-    if (developed_) drawRuts();
+    drawRuts();
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
     flush();
@@ -909,26 +915,28 @@ void Renderer::solids(const CameraRig& rig, Picture& into) {
 // Two lines where the wheels or tracks went. They lie a little nearer to the eye than the ground, so that it never hides them.
 void Renderer::drawRuts() const {
     if (distance_ > 80) return;
-    BeginShaderMode(effectShader_);
+    if (developed_) BeginShaderMode(effectShader_);
+    else rlDrawRenderBatchActive();
     rlBegin(RL_QUADS);
     rlNormal3f(0, 1, 1);
     for (const Rut& r : ruts_)
         for (size_t i = 0; i + 1 < r.points.size(); ++i) {
             const RutPoint &a = r.points[i], &b = r.points[i + 1];
             if (distance(a.at, b.at) > 0.9f || !inView({a.at.x, ground(a.at), a.at.y}, 0.5f)) continue;
-            for (float s : {-0.15f, 0.15f}) {
+            for (float s : {-r.half, r.half}) {
                 const auto edge = [&](const RutPoint& p, float x) {
                     const Vec2 q = p.at + p.aside * (s + x);
                     const Vector3 g{q.x, ground(q) + 0.012f, q.y}, d = Vector3Subtract(camera_.position, g);
-                    rlColor4ub(92, 78, 60, static_cast<unsigned char>(64 * std::clamp((45 - p.age) / 20, 0.0f, 1.0f)));
+                    rlColor4ub(88, 72, 53, static_cast<unsigned char>(p.deep * std::clamp((kRutLife - p.age) / 25, 0.0f, 1.0f)));
                     const Vector3 v = Vector3Add(g, Vector3Scale(d, 0.10f / Vector3Length(d)));
                     rlVertex3f(v.x, v.y, v.z);
                 };
-                edge(a, -0.035f); edge(a, 0.035f); edge(b, 0.035f); edge(b, -0.035f);
+                edge(a, -r.wide); edge(a, r.wide); edge(b, r.wide); edge(b, -r.wide);
             }
         }
     rlEnd();
-    EndShaderMode();
+    if (developed_) EndShaderMode();
+    else rlDrawRenderBatchActive();
 }
 
 void Renderer::ghost(const World& w, BuildingType t, int cx, int cy, bool ok, PlayerId me) {
@@ -987,7 +995,7 @@ void Renderer::burst(Vector3 at, float size, bool fire, bool onGround) {
         for (int i = 0; i < 5 + static_cast<int>(size * 9); ++i)
             sparks_.push_back({at, {rnd(-2.2f, 2.2f) * size, rnd(1.2f, 4.2f) * std::sqrt(size), rnd(-2.2f, 2.2f) * size}, 0, rnd(0.35f, 0.95f)});
         if (!onGround) return;
-        if (scorches_.size() >= 60) scorches_.erase(scorches_.begin());
+        if (scorches_.size() >= kScorches) scorches_.erase(scorches_.begin());
         scorches_.push_back({{at.x, at.z}, size * 2.3f, rnd(0, 6.28f), 0});
     }
     for (int i = 0; i < n; ++i)
@@ -1002,7 +1010,7 @@ void Renderer::splash(Vec2 at, float size) {
         const Vec2 d = direction(rnd(0, 6.28f));
         puff({at.x + d.x * 0.1f * size, 0.05f, at.y + d.y * 0.1f * size}, {d.x * out, up, d.y * out}, rnd(0.55f, 1.15f), 0.15f * size, 0.34f * size, {240, 246, 250, 200}, false);
     }
-    if (scorches_.size() >= 60) scorches_.erase(scorches_.begin());
+    if (scorches_.size() >= kScorches) scorches_.erase(scorches_.begin());
     scorches_.push_back({at, size * 1.5f, rnd(0, 6.28f), 0, true});
 }
 
@@ -1043,10 +1051,31 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
             }
         }
         const UnitDef& kind = w.data()[u.type];
-        if (rich_ && u.alive && u.moving && kind.armor != Armor::Infantry && !kind.flies() && !kind.floats() && map_->inside(u.pos) && !map_->road(map_->index(u.pos)) && !wet(u.pos) && distance_ < 130 && (all || w.sees(me, u))) {
+        if (u.alive && u.moving && kind.armor != Armor::Infantry && !kind.flies() && !kind.floats() && map_->inside(u.pos) && !map_->road(map_->index(u.pos)) && !wet(u.pos) && distance_ < 130 && (all || w.sees(me, u))) {
             auto r = std::find_if(ruts_.begin(), ruts_.end(), [&](const Rut& q) { return q.id == u.id; });
-            if (r == ruts_.end()) { ruts_.push_back({}); r = ruts_.end() - 1; r->id = u.id; }
-            if (r->points.empty() || distance(r->points.back().at, u.pos) > 0.3f) r->points.push_back({u.pos, {-ahead.y, ahead.x}, 0});
+            if (r == ruts_.end()) { 
+                const bool tracks = kind.move == MoveClass::Tracked;  // broad ones from a tank, narrow ones from wheels
+                ruts_.push_back({u.id, tracks ? 0.16f : 0.14f, tracks ? 0.050f : 0.026f, {}});
+                r = ruts_.end() - 1;
+            }
+            if (r->points.empty() || distance(r->points.back().at, u.pos) > 0.3f) {
+                const Terrain on = map_->terrain(map_->index(u.pos));  // deep in sand, faint on stony ground
+                if (r->points.size() >= 160) r->points.erase(r->points.begin());
+                r->points.push_back({u.pos, {-ahead.y, ahead.x}, 0, on == Terrain::Sand ? 96.0f : on == Terrain::Plain ? 74.0f : 34.0f});
+            }
+        }
+        if (u.alive && kind.armor != Armor::Infantry && !kind.flies() && !kind.floats() && !kind.pump) {  // it squats when it drives off, dips when it halts and rocks over stones, but not on a road
+            const bool known = before_[i].id == u.id;
+            const Pose& a = before_[i];
+            Pose& b = after_[i];
+            const float speed = (step.x * ahead.x + step.y * ahead.y) / kDt;
+            const Terrain on = map_->inside(u.pos) ? map_->terrain(map_->index(u.pos)) : Terrain::Plain;
+            const float rough = !map_->inside(u.pos) || map_->road(map_->index(u.pos)) ? 0.0f : on == Terrain::Rough || on == Terrain::Mountain ? 0.050f : on == Terrain::Sand ? 0.026f : 0.018f;
+            const float shake = rough * std::min(1.0f, std::fabs(speed) / kind.speed), n = b.travel * 5 + static_cast<float>(u.id % 31);
+            b.pace = known ? a.pace + (speed - a.pace) * 0.22f : speed;
+            const float pitch = std::clamp((speed - b.pace) / kind.speed * 0.13f, -0.10f, 0.10f) + shake * std::sin(n), roll = shake * std::sin(n * 0.71f + 1.3f);
+            b.pitch = known ? a.pitch + (pitch - a.pitch) * 0.45f : 0;
+            b.roll = known ? a.roll + (roll - a.roll) * 0.45f : 0;
         }
         if (u.alive && w.data()[u.type].pump) {
             const bool known = before_[i].id == u.id;
@@ -1209,8 +1238,17 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
                     const Vec2 ahead = direction(u.heading), p = u.pos + ahead * vent.at.x + Vec2{-ahead.y, ahead.x} * vent.at.z;
                     puff({p.x, at.y + vent.at.y, p.y}, {rnd(0.15f, 0.3f), rnd(0.35f, 0.55f), rnd(-0.06f, 0.04f)}, rnd(0.9f, 1.5f), 0.05f, 0.18f, smokeTone(rnd(86, 128), 92), false);
                 }
-        } else if (u.moving && !map_->road(map_->index(u.pos)) && rnd() < 0.55f)
-            puff({at.x + back.x + rnd(-0.15f, 0.15f), at.y + 0.06f, at.z + back.y + rnd(-0.15f, 0.15f)}, {back.x * 0.5f, 0.18f, back.y * 0.5f}, rnd(0.6f, 1.2f), 0.16f, 0.5f, {198, 172, 128, 74}, false);
+        } else if (u.moving) {  // the dust depends on the ground and on the weight: a cloud behind a tank in sand, hardly any on a road
+            const int cell = map_->index(u.pos);
+            const Terrain on = map_->terrain(cell);
+            const bool heavy = w.data()[u.type].move == MoveClass::Tracked;
+            const float much = map_->road(cell) ? 0.10f : on == Terrain::Sand ? 1.0f : on == Terrain::Plain ? 0.75f : 0.42f, big = heavy ? 1.3f : 0.95f;
+            const Color tone = on == Terrain::Sand ? Color{214, 180, 126, 0} : on == Terrain::Plain ? Color{198, 172, 128, 0} : Color{168, 152, 128, 0};
+            for (float s : {-0.14f, 0.14f})
+                if (rnd() < much * 0.5f)
+                    puff({at.x + back.x - back.y * 2 * s + rnd(-0.07f, 0.07f), at.y + 0.06f, at.z + back.y + back.x * 2 * s + rnd(-0.07f, 0.07f)}, {back.x * 0.5f + rnd(0.02f, 0.14f), rnd(0.12f, 0.24f), back.y * 0.5f}, rnd(0.8f, 1.7f) * big, 0.15f * big, 0.52f * big,
+                         {tone.r, tone.g, tone.b, static_cast<unsigned char>(50 + 34 * much)}, false);
+        }
         if (u.hp < w.data()[u.type].hp * 0.4f && rnd() < 0.6f) puff({at.x, at.y + (u.aloft() ? 0.2f : 0.4f), at.z}, {rnd(0.28f, 0.52f), 0.8f, rnd(-0.18f, 0.02f)}, 1.6f, 0.13f, 0.32f, smokeTone(rnd(74, 122), 105), false);
     }
     for (const Wreck& k : wrecks_)
@@ -1403,14 +1441,19 @@ void Renderer::loose(const World& w, float alpha, float dt) {
                 if (b.foam || !inView({b.pos.x, ground(b.pos), b.pos.y}, b.size)) continue;
                 constexpr int kGrid = 5;
                 const Vec2 ax = direction(b.turn), ay{-ax.y, ax.x};
-                rlColor4ub(24, 20, 17, static_cast<unsigned char>(205 * std::clamp((70 - b.age) / 20, 0.0f, 1.0f) * std::min(1.0f, b.age * 6)));
-                const auto spot = [&](int i, int j) {
-                    const float u = static_cast<float>(i) / kGrid, v = static_cast<float>(j) / kGrid;
-                    const Vec2 q = b.pos + ax * ((u - 0.5f) * b.size) + ay * ((v - 0.5f) * b.size);
-                    rlTexCoord2f(0.5f + 0.5f * u, 0.5f + 0.5f * v);
-                    rlVertex3f(q.x, ground(q) + 0.035f, q.y);
-                };
-                for (int i = 0; i < kGrid; ++i) for (int j = 0; j < kGrid; ++j) { spot(i, j); spot(i, j + 1); spot(i + 1, j + 1); spot(i + 1, j); }
+                const float seen = std::clamp((kScorchLife - b.age) / 40, 0.0f, 1.0f) * std::min(1.0f, b.age * 6);
+                // Earth thrown out all around, then what is burnt, then the hole in the middle.
+                struct Coat { float wide, lift; Color tone; int look; };
+                for (const Coat& k : {Coat{1.55f, 0.030f, {122, 92, 62, 105}, 1}, Coat{1.0f, 0.035f, {24, 20, 17, 200}, 3}, Coat{0.42f, 0.040f, {10, 8, 7, 190}, 0}}) {
+                    rlColor4ub(k.tone.r, k.tone.g, k.tone.b, static_cast<unsigned char>(static_cast<float>(k.tone.a) * seen));
+                    const auto spot = [&](int i, int j) {
+                        const float u = static_cast<float>(i) / kGrid, v = static_cast<float>(j) / kGrid;
+                        const Vec2 q = b.pos + ax * ((u - 0.5f) * b.size * k.wide) + ay * ((v - 0.5f) * b.size * k.wide);
+                        rlTexCoord2f((k.look % 2 ? 0.5f : 0.0f) + 0.004f + 0.492f * u, (k.look / 2 ? 0.5f : 0.0f) + 0.004f + 0.492f * v);
+                        rlVertex3f(q.x, ground(q) + k.lift, q.y);
+                    };
+                    for (int i = 0; i < kGrid; ++i) for (int j = 0; j < kGrid; ++j) { spot(i, j); spot(i, j + 1); spot(i + 1, j + 1); spot(i + 1, j); }
+                }
             }
         for (const Particle& p : particles_) {
             if (p.glow != glow) continue;
@@ -1506,10 +1549,10 @@ void Renderer::end(const World& w, float alpha, float dt) {
     for (Scorch& b : scorches_) b.age += dt;
     for (Lamp& l : lamps_) l.age += dt;
     std::erase_if(lamps_, [](const Lamp& l) { return l.age >= l.life; });
-    for (Rut& r : ruts_) { for (RutPoint& p : r.points) p.age += dt; std::erase_if(r.points, [](const RutPoint& p) { return p.age >= 45; }); }
+    for (Rut& r : ruts_) { for (RutPoint& p : r.points) p.age += dt; std::erase_if(r.points, [](const RutPoint& p) { return p.age >= kRutLife; }); }
     std::erase_if(ruts_, [](const Rut& r) { return r.points.empty(); });
     std::erase_if(sparks_, [](const Spark& p) { return p.age >= p.life; });
-    std::erase_if(scorches_, [](const Scorch& b) { return b.age >= (b.foam ? 5 : 70); });
+    std::erase_if(scorches_, [](const Scorch& b) { return b.age >= (b.foam ? 5 : kScorchLife); });
     for (Wake& k : wakes_) { for (WakePoint& p : k.points) p.age += dt; std::erase_if(k.points, [](const WakePoint& p) { return p.age >= 5.4f; }); }
     std::erase_if(wakes_, [](const Wake& k) { return k.points.empty(); });
     for (Particle& p : particles_) { p.age += dt; p.turn += p.spin * dt; p.pos = Vector3Add(p.pos, Vector3Scale(p.vel, dt)); const float slow = std::min(0.9f, dt * 1.6f);  // smoke ends up moving with the wind, fire simply stops
