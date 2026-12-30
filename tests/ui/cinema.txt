@@ -15,7 +15,7 @@ wait 8
 expect reports == 1
 expect attackers >= 1
 expect live == 1
-expect sound:siren >= 1
+expect sound:alarm >= 1
 share 1
 wait 2
 shot OUT/cinema1_window.png
@@ -41,6 +41,9 @@ expect reports == 0
 sim 5
 wait 1
 expect reports == 0
+# Whoever is hit first, the siren sounds once the base itself is
+watchnews 300 sound:siren 1
+expect sound:siren >= 1
 # The setting has three steps
 key esc
 wait 2

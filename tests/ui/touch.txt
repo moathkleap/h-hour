@@ -34,6 +34,18 @@ press confirm
 wait 1
 sim 20
 expect barracks == 1
+# The state of a city: a touch on its name.
+at site riyadh
+wait 2
+expect city >= 0
+shot OUT/touch_city.png
+wait 1
+press build:power
+wait 2
+expect city == -1
+shot OUT/touch_land.png
+press giveup
+wait 1
 # Details of a tile without ordering it.
 press tab:1
 wait 1

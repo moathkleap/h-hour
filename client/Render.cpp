@@ -619,13 +619,21 @@ void Renderer::addLoad(const World& w, const Unit& ship, Vector3 at, float headi
     }
 }
 
-float Renderer::standHeight(const World& w, const Building& b) const {
-    const BuildingDef& d = w.data()[b.type];
-    float y = ground(b.pos);
+float Renderer::floorHeight(const World& w, BuildingType t, Vec2 pos, float* low) const {
+    const BuildingDef& d = w.data()[t];
     const float hw = static_cast<float>(d.w) / 2 - 0.2f, hh = static_cast<float>(d.h) / 2 - 0.2f;
-    for (float sx : {-1.0f, 1.0f}) for (float sy : {-1.0f, 1.0f}) y = std::max(y, ground(b.pos + Vec2{sx * hw, sy * hh}));
-    return y + 0.06f;
+    float y = ground(pos), least = y;
+    if (t != BuildingType::Hq && w.earthworks(t, static_cast<int>(pos.x - static_cast<float>(d.w) / 2 + 0.1f), static_cast<int>(pos.y - static_cast<float>(d.h) / 2 + 0.1f)) > 0) {
+        for (float sy = -hh - 0.15f; sy <= hh + 0.16f; sy += 0.25f)
+            for (float sx = -hw - 0.15f; sx <= hw + 0.16f; sx += 0.25f) { const float g = ground(pos + Vec2{sx, sy}); y = std::max(y, g); least = std::min(least, g); }
+        if (low) *low = least;
+        return y + 0.04f;
+    }
+    for (float sx : {-1.0f, 1.0f}) for (float sy : {-1.0f, 1.0f}) y = std::max(y, ground(pos + Vec2{sx * hw, sy * hh}));
+    return y;
 }
+
+float Renderer::standHeight(const World& w, const Building& b) const { return floorHeight(w, b.type, b.pos) + 0.06f; }
 
 float Renderer::unitHeight(const Unit& u, float alpha) const {
     const size_t slot = (u.id & 0xFFFF) - 1u;
@@ -708,11 +716,12 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
     }
     const auto building = [&](BuildingType t, PlayerId owner, Vec2 pos, float progress, float hurt, float turn, float phase) {
         const BuildingDef& d = w.data()[t];
-        float y = ground(pos);
         const float hw = static_cast<float>(d.w) / 2 - 0.2f, hh = static_cast<float>(d.h) / 2 - 0.2f;
-        for (float sx : {-1.0f, 1.0f}) for (float sy : {-1.0f, 1.0f}) y = std::max(y, ground(pos + Vec2{sx * hw, sy * hh}));
+        if (!inView({pos.x, ground(pos), pos.y}, 3.5f)) return;
+        float low = 1e9f;
+        const float y = floorHeight(w, t, pos, &low);
         const Vector3 at{pos.x, y, pos.y};
-        if (!inView(at, 3.5f)) return;
+        if (low < 1e8f) foundation(pos, d.w, d.h, y, low);
         addPair(models_.buildings[static_cast<size_t>(t)], owner, at, yardTurn(t, w.data(), pos), turn, false, {hurt, progress >= 1 ? 1000 : 0.06f + progress * height(t), 0, phase}, kBuildingDetail);
         if (progress < 1) {
             const float a = 2.4f + std::sin(time_ * 0.35f + pos.x) * 1.1f, size = 0.55f + 0.16f * height(t);
@@ -939,11 +948,17 @@ void Renderer::drawRuts() const {
     else rlDrawRenderBatchActive();
 }
 
+// Where slopes were levelled or the shore filled up: a base of concrete from the lowest ground to the floor of the building.
+void Renderer::foundation(Vec2 pos, int w, int h, float top, float low) {
+    const float sx = static_cast<float>(w) + 0.1f, sz = static_cast<float>(h) + 0.1f, deep = top - low + 0.25f;
+    add(models_.footing, kNeutral, {sx, 0, 0, pos.x, 0, deep, 0, top + 0.015f, 0, 0, sz, pos.y, 0, 0, 0, 1}, {0, 1000, 0, 0}, kBuildingDetail);
+}
+
 void Renderer::ghost(const World& w, BuildingType t, int cx, int cy, bool ok, PlayerId me) {
     const BuildingDef& d = w.data()[t];
     const Vec2 pos{static_cast<float>(cx) + static_cast<float>(d.w) / 2, static_cast<float>(cy) + static_cast<float>(d.h) / 2};
     for (Batch& b : batches_) b.at.clear();
-    addPair(models_.buildings[static_cast<size_t>(t)], me, {pos.x, ground(pos) + 0.03f, pos.y}, yardTurn(t, w.data(), pos), 0, false, {0, 1000, ok ? 1.0f : 2.0f});
+    addPair(models_.buildings[static_cast<size_t>(t)], me, {pos.x, floorHeight(w, t, pos) + 0.03f, pos.y}, yardTurn(t, w.data(), pos), 0, false, {0, 1000, ok ? 1.0f : 2.0f});
     flush();
     if (d.weapon.armed()) ring(pos, d.weapon.range, {255, 196, 70, 170});
 }
@@ -961,6 +976,44 @@ void Renderer::ring(Vec2 at, float radius, Color c, float width, float level) co
     rlBegin(RL_QUADS);
     rlColor4ub(c.r, c.g, c.b, c.a);
     for (int i = 0; i < n; ++i) { p(i, radius); p(i + 1, radius); p(i + 1, radius - width); p(i, radius - width); }
+    rlEnd();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    rlEnableBackfaceCulling();
+}
+
+void Renderer::arc(Vec2 at, float radius, float from, float to, Color c, float width) const {
+    const float turn = to - from <= 0 ? to - from + 2 * kPi : to - from;
+    const int n = std::max(2, static_cast<int>(turn * radius * 1.5f));
+    const auto p = [&](int i, float r) {
+        const Vec2 q = at + direction(from + turn * static_cast<float>(i) / static_cast<float>(n)) * r;
+        rlVertex3f(q.x, ground(q) + 0.06f, q.y);
+    };
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlDisableDepthMask();
+    rlBegin(RL_QUADS);
+    rlColor4ub(c.r, c.g, c.b, c.a);
+    for (int i = 0; i < n; ++i) { p(i, radius); p(i + 1, radius); p(i + 1, radius - width); p(i, radius - width); }
+    for (float r = radius - 3; r < radius; r += 0.75f) { p(0, r); p(0, r + 0.4f); const Vec2 q = direction(from + kPi / 2) * width; for (float k : {r + 0.4f, r}) { const Vec2 v = at + direction(from) * k + q; rlVertex3f(v.x, ground(v) + 0.06f, v.y); } }  // where the next district begins
+    rlEnd();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    rlEnableBackfaceCulling();
+}
+
+void Renderer::cells(const std::vector<Cell>& list) const {
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlDisableDepthMask();
+    rlBegin(RL_TRIANGLES);
+    for (const Cell& c : list) {
+        rlColor4ub(c.c.r, c.c.g, c.c.b, c.c.a);
+        const auto v = [&](float x, float y) { const Vec2 q{static_cast<float>(c.x) + x, static_cast<float>(c.y) + y}; rlVertex3f(q.x, ground(q) + 0.045f, q.y); };
+        constexpr float a = 0.05f, m = 0.5f, b = 0.95f;  // four parts, because the ground bends in the middle of a cell
+        for (const auto& [x0, x1] : {std::pair{a, m}, std::pair{m, b}})
+            for (const auto& [y0, y1] : {std::pair{a, m}, std::pair{m, b}}) { v(x0, y0); v(x0, y1); v(x1, y1); v(x0, y0); v(x1, y1); v(x1, y0); }
+    }
     rlEnd();
     rlDrawRenderBatchActive();
     rlEnableDepthMask();

@@ -39,6 +39,9 @@ public:
     void ghost(const gc::World& world, gc::BuildingType t, int cx, int cy, bool ok, gc::PlayerId me);
     void settle() { particles_.clear(); tracers_.clear(); wakes_.clear(); std::erase_if(wrecks_, [](const Wreck& k) { return k.falling; }); }  // after ticks nobody watched
     void ring(gc::Vec2 at, float radius, Color c, float width = 0.07f, float level = -100) const;  // follows the ground, but never below the level
+    void arc(gc::Vec2 at, float radius, float from, float to, Color c, float width) const;  // part of a ring, turning from one direction to the other
+    struct Cell { int x, y; Color c; bool raised; };
+    void cells(const std::vector<Cell>& list) const;                         // coloured squares on the ground
     void end(const gc::World& world, float alpha, float dt);
 
     // The same moment seen by a second camera, drawn into a small picture of its own. Call it before begin(). Nothing
@@ -109,6 +112,8 @@ private:
     void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
     void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f, float pitch = 0, float roll = 0);
     void addAircraft(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float pitch, float roll, bool part, float turn, Extra e, float fineRange = 1e9f);
+    float floorHeight(const gc::World& w, gc::BuildingType t, gc::Vec2 pos, float* low = nullptr) const;  // where a building stands; low: the lowest ground under it, if that had to be levelled
+    void foundation(gc::Vec2 pos, int w, int h, float top, float low);
     float standHeight(const gc::World& w, const gc::Building& b) const;  // concrete under a building
     void collect(const gc::World& w, const CameraRig& rig, float alpha, gc::PlayerId me, bool all);
     void flush(bool shadow = false);

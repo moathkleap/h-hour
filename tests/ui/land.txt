@@ -1,0 +1,33 @@
+# Building around Jizan: a slope is levelled for money, and the building stands on a base of concrete.
+wait 3
+homecity jizan
+press start
+wait 3
+press build:power
+point hq 5 4
+wait 2
+expect allowed == 1
+expect levelling > 0
+shot OUT/land1_place.png
+wait 1
+point hq 12 0
+wait 2
+expect allowed == 0
+at hq 5 4
+wait 1
+sim 25
+expect power == 1
+expect money < 4600
+look hq 20
+wait 2
+shot OUT/land2_base.png
+# half a building may stand in the sea
+press build:refinery
+wait 1
+print allowed
+press build:barracks
+point hq -6.5 3
+wait 2
+shot OUT/land3_shore.png
+print allowed levelling
+quit

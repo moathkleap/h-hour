@@ -1,0 +1,37 @@
+# The window of a city, and the land around it while a building is placed.
+wait 3
+press start
+wait 3
+at site riyadh
+wait 2
+expect city >= 0
+expect ready == 1
+shot OUT/city1_window.png
+wait 1
+# selecting something else closes it
+at own hq
+wait 1
+expect city == -1
+expect selected == 1
+press build:power
+point hq 6 0
+wait 2
+expect allowed == 1
+expect levelling == 0
+shot OUT/city2_land.png
+wait 1
+point site riyadh
+wait 2
+expect allowed == 0
+shot OUT/city3_refused.png
+wait 1
+key esc
+wait 1
+expect placing == 0
+# The war goes on until one of the player's cities has suffered.
+pilot hard
+watchnews 1500 harmed 1
+expect harmed >= 1
+wait 1
+shot OUT/city4_harmed.png
+quit

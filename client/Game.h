@@ -159,7 +159,7 @@ private:
     int longTexts(const gc::Campaign& c);
 
     // what happens far from the player's eyes (GameCinema.cpp)
-    enum class News : uint8_t { Attack, Assault, Battle, City, CityLost, Lost, Razed, Raid, Arrival };
+    enum class News : uint8_t { Attack, Assault, Battle, City, CityLost, Lost, Razed, Raid, Arrival, Finale };
     enum Force { Foot, Rockets, Wheels, Tanks, Guns, Rotors, Jets, Fleet, kForces };
     struct Report {                          // the small window with a live picture
         News what = News::Attack;
@@ -171,7 +171,7 @@ private:
         float yaw = 0;
         bool base = false, big = false;
     };
-    struct Shot { News what; gc::Vec2 at; std::string title, text; float yaw, age = 0, life = 4.6f; };  // fills the screen
+    struct Shot { News what; gc::Vec2 at; std::string title, text; float yaw, age = 0, life = 4.6f; bool good = false; };  // fills the screen
     void attacked(const gc::Event& e);
     void size(Report& r) const;                    // counts and names the attackers
     void cover(News what, gc::Vec2 at, const std::string& title, const std::string& text, bool great = true);  // shows it, if this is the moment; what is not great never fills the screen
@@ -191,6 +191,16 @@ private:
     std::string placeOf(gc::Vec2 at) const;
     bool cameraButton(Rectangle r);
     const CameraRig& eye() const { return shot_ ? shotEye_ : rig_; }
+
+    // cities and land for building (GameCity.cpp)
+    static std::string districtName(gc::District d);
+    static Color readyColor(float ready);
+    int cityAt(Vector2 m) const;             // number of the site, or -1
+    void drawCity();                         // the window with its state
+    void watchCities();
+    void drawLand();
+    std::vector<std::pair<std::string, Color>> placeWords() const;
+    void finale(gc::Vec2 at, gc::PlayerId whose);
 
     // a match online (GameOnline.cpp)
     void offline();                         // the next battle is fought on this computer
@@ -262,6 +272,16 @@ private:
     bool country_ = false;
     std::set<gc::EntityId> selected_;
     gc::EntityId inspected_ = 0, hovered_ = 0;
+    std::string homeCity_ = "riyadh";        // other cities in test scripts only
+    int city_ = -1;                          // the city whose window is open
+    std::vector<Rectangle> plates_;          // where the names of the cities stand
+    std::vector<uint8_t> cityNews_;          // what was last said about each: 0 all well, 1 under pressure, 2 services stopped
+    std::vector<Renderer::Cell> land_;       // the ground around the building being placed
+    int landX_ = -1, landY_ = -1;
+    gc::BuildingType landType_ = gc::BuildingType::Count;
+    double landTime_ = -10;
+    std::pair<gc::Vec2, gc::PlayerId> fallen_{{}, gc::kNeutral};  // the headquarters that fell last
+    float fallenAt_ = -100;                  // battle time
     std::array<std::vector<gc::EntityId>, 10> groups_;
     std::optional<Draft> draft_;             // the plan being drawn up
     std::optional<gc::BuildingType> placing_;

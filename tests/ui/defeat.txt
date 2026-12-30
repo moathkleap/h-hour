@@ -3,8 +3,22 @@ wait 3
 press hard
 press start
 wait 3
+cinema 2
+share 0.3
 sim 1500
 expect over == 1
+# the camera shows the fallen headquarters first, then the result
+expect shot == 9
+wait 60
+share 1
+wait 2
+shot OUT/defeat0_fall.png
+wait 1
+share 0.3
+wait 420
+expect shot == -1
+share 1
+cinema 0
 expect won == 0
 wait 10
 shot OUT/defeat1.png

@@ -43,6 +43,6 @@ struct Models {
     std::array<Pair, gc::kBuildingTypes> buildings;
     std::vector<Shape> town;  // in the order of townPlans()
     std::array<Shape, 3> rocks;
-    Shape flag, shrub, palm, well, shell, missile, bomb, torpedo, crane, outriggers;
+    Shape flag, shrub, palm, well, shell, missile, bomb, torpedo, crane, outriggers, footing;
     void build(const std::function<void(float)>& told);  // needs the graphics window; `told` hears how far it is, 0 to 1
 };

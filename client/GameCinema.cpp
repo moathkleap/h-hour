@@ -237,6 +237,7 @@ CameraRig Game::shotRig() const {
     switch (shot_->what) {
     case News::Raid: case News::City: case News::CityLost: return framed(shot_->at, 25 - 6 * e, shot_->yaw + 0.5f * t, 0.85f - 0.2f * e);
     case News::Arrival: return framed(shot_->at, 17 - 5 * e, shot_->yaw + 0.25f * t, 0.5f);
+    case News::Finale: return framed(shot_->at, 11 + 15 * e, shot_->yaw + 1.1f * t, 0.42f + 0.2f * e);
     case News::Lost: case News::Razed: return framed(shot_->at, 12 + 5 * e, shot_->yaw + 0.45f * t, 0.48f + 0.15f * e);
     default: return framed(shot_->at, 17 - 4 * e, shot_->yaw + 0.55f * t, 0.46f);
     }
@@ -257,10 +258,10 @@ void Game::updateNews(float dt) {
     if (!in_.scripted() && GetKeyPressed()) deed = true;
     for (const int k : {KEY_ESCAPE, KEY_SPACE, KEY_ENTER, KEY_A, KEY_S, KEY_P, KEY_F, KEY_W, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_TAB, KEY_H}) deed = deed || in_.keyDown(k);
     if (deed) lastDeed_ = time_;
-    if (world_->over()) { shot_.reset(); reports_.clear(); render_.unwatch(); return; }
+    if (world_->over() && (!shot_ || shot_->what != News::Finale)) { shot_.reset(); reports_.clear(); render_.unwatch(); return; }
     if (shot_) {
         shot_->age += dt;
-        if ((deed && shot_->age > 0.15f) || shot_->age >= shot_->life) {
+        if ((deed && shot_->age > (shot_->what == News::Finale ? 1.0f : 0.15f)) || shot_->age >= shot_->life) {
             if (shot_->age < shot_->life * 0.6f) wait_ = 120;  // not wanted now: the next one comes later
             shot_.reset();
             lastShot_ = world_->seconds();
@@ -371,14 +372,14 @@ void Game::drawShot() {
     const Shot& s = *shot_;
     const float w = ui_.w(), h = ui_.h(), in = smooth(s.age / 0.35f), out = smooth((s.life - s.age) / 0.3f), show = std::min(in, out);
     const float bar = (in_.touch ? 58.0f : 88.0f) * show;
-    const bool bad = s.what == News::Assault || s.what == News::CityLost || s.what == News::Lost;
+    const bool bad = s.what == News::Assault || s.what == News::CityLost || s.what == News::Lost || (s.what == News::Finale && !s.good);
     DrawRectangleRec(ui_.px({0, 0, w, h}), fade(BLACK, 1 - std::min(smooth(s.age / 0.22f), smooth((s.life - s.age) / 0.2f))));
     DrawRectangleRec(ui_.px({0, 0, w, bar}), BLACK);
     DrawRectangleRec(ui_.px({0, h - bar, w, bar}), BLACK);
     ui_.capture({0, 0, w, h});
-    const float big = in_.touch ? 24 : 32;
+    const float big = (in_.touch ? 24.0f : 32.0f) * (s.what == News::Finale ? 1.3f : 1.0f);
     ui_.label(s.title, w / 2, in_.touch ? 12 : 22, big, fade(bad ? theme::red : theme::gold, show), Ui::Centre, true);
-    ui_.label(s.text, w / 2, h - (in_.touch ? 46 : 70), in_.touch ? 16 : 20, fade(theme::text, show), Ui::Centre);
+    ui_.label(s.text, w / 2, h - (in_.touch ? 46 : 70), in_.touch ? 16 : 20, fade(theme::text, show), Ui::Centre, s.what == News::Finale);
     ui_.label(in_.touch ? pick("المس الشاشة للتخطي", "Touch to skip") : pick("أي زر للتخطي", "Any key to skip"), w - 20, h - 26, 14, fade(theme::dim, show), Ui::End);
     DrawRectangleRec(ui_.px({0, h - 3, w * s.age / s.life, 3}), fade(theme::gold, 0.7f * show));
 }

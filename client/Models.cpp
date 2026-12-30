@@ -37,6 +37,11 @@ void Models::build(const std::function<void(float)>& told) {
     want(bomb, ::bomb, 0.05f, false, 0.03f);
     want(torpedo, ::torpedo, 0.05f, false, 0.03f);
     want(crane, ::crane, 0.2f, true);
+    // One by one by one, its top at the height of the floor; it is stretched to the size of what stands on it.
+    want(footing, [](Builder& b) {
+        b.box({0, -1, 0}, {1, 1, 1}, {150, 146, 138, Mat::Concrete}, 0);
+        for (float s : {-1.0f, 1.0f}) { b.box({s * 0.497f, -0.03f, 0}, {0.012f, 0.05f, 1.004f}, {196, 192, 182, Mat::Concrete}, 0); b.box({0, -0.03f, s * 0.497f}, {1.004f, 0.05f, 0.012f}, {196, 192, 182, Mat::Concrete}, 0); }
+    }, 0.2f, false);
     want(outriggers, ::outriggers, 0.12f, true, 0.03f);
 
     std::atomic<size_t> next{0}, done{0};

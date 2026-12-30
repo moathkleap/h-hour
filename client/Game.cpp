@@ -39,7 +39,7 @@ void Game::start(Difficulty d, uint64_t seed) {
     offline();
     Setup setup;
     setup.seed = seed;
-    setup.startSites = {"riyadh", "tabuk"};
+    setup.startSites = {homeCity_, "tabuk"};
     world_ = std::make_unique<World>(data_, map_, setup);
     ai_ = std::make_unique<AiPlayer>(static_cast<PlayerId>(1), d, seed * 2 + 2);
     difficulty_ = d;
@@ -61,6 +61,11 @@ void Game::enter(bool restored) {
     placing_.reset();
     draft_.reset();
     inspected_ = hovered_ = 0;
+    city_ = -1;
+    plates_.clear();
+    cityNews_.clear();
+    landX_ = -1;
+    fallen_ = {{}, kNeutral};
     attackMove_ = landing_ = rallying_ = boxing_ = dragging_ = panning_ = paused_ = reveal_ = sellArmed_ = country_ = soldOil_ = false;
     speed_ = 1;
     clock_ = 0;
@@ -507,6 +512,7 @@ void Game::tick() {
             break;
         }
         case EventType::BuildingDestroyed:
+            if (static_cast<BuildingType>(e.what) == BuildingType::Hq) { fallen_ = {e.pos, e.owner}; fallenAt_ = world_->seconds(); }
             if (mine) say(pick("دُمّر مبنى: ", "Building lost: ") + nameOf(data_.buildings[e.what]), theme::red);
             else if (foe && world_->vision(me_, e.pos) == 2) say(pick("دمّرت للعدو: ", "Enemy building destroyed: ") + nameOf(data_.buildings[e.what]), theme::green);
             break;
@@ -515,11 +521,16 @@ void Game::tick() {
             if (mine) { placing_.reset(); selected_.clear(); say(pick("سقط مقر قيادتك", "Your headquarters has fallen"), theme::red); }
             else say(pick("سقط مقر ", "Headquarters fallen: ") + who(e.owner), foe ? theme::green : theme::red);
             break;
-        case EventType::GameOver: reveal_ = true; placing_.reset(); break;
+        case EventType::GameOver:
+            reveal_ = true;
+            placing_.reset();
+            city_ = -1;
+            if (fallen_.second != kNeutral && world_->seconds() - fallenAt_ < 3) finale(fallen_.first, fallen_.second);
+            break;
         default: break;
         }
     }
-    if (world_->now() % 20 == 0) { watchSky(); watchField(); }
+    if (world_->now() % 20 == 0) { watchSky(); watchField(); watchCities(); }
     if (!soldOil_ && world_->player(me_).stats.oilSold > 0) {
         soldOil_ = true;
         say(pick("وصلت أول شحنة نفط إلى المصفاة: النفط يدخل مالًا الآن", "The first oil has reached the refinery and earns credits now"), kOil);
@@ -580,6 +591,7 @@ void Game::build(BuildingType t) {
     if (d.hasRequirement && !world_->has(me_, d.requirement)) { say(pick("يتطلب أولًا: ", "First you need: ") + nameOf(data_[d.requirement]), theme::red); return; }
     if (world_->player(me_).ledger.balance() < d.cost) { fail(Result::NoFunds); return; }
     placing_ = t;
+    city_ = -1;
     draft_.reset();
     attackMove_ = false;
     if (in_.touch) suggest();
@@ -651,7 +663,7 @@ bool Game::overInterface() const {
     if (glide_ || shot_ || (!reports_.empty() && ui_.over(reportBox_)) || (mission() && ui_.over(goalsBox_)) || (line_ && ui_.over(playersBox_))) return true;
     if (ui_.over({w - side(), 0, side(), ui_.h()}) || ui_.over({0, 0, w - side(), kTop})) return true;
     if (draft_) return ui_.over(planBox());
-    const bool info = !selected_.empty() || world_->unit(inspected_) || world_->building(inspected_);
+    const bool info = !selected_.empty() || city_ >= 0 || world_->unit(inspected_) || world_->building(inspected_);
     return info && !(in_.touch && placing_) && ui_.over(panelBox());
 }
 
@@ -709,10 +721,12 @@ void Game::selectAt(Vector2 m, bool add, bool twice) {
     const Building* b = world_->building(id);
     const PlayerId owner = u ? u->owner : b ? b->owner : kNeutral;
     inspected_ = 0;
+    city_ = -1;
     sellArmed_ = false;
     if (owner != me_) {
         if (!add) selected_.clear();
         inspected_ = id;
+        if (!id && !add) city_ = cityAt(m);
         return;
     }
     if (twice && u) {  // every unit of this kind on screen
@@ -737,6 +751,7 @@ void Game::selectAt(Vector2 m, bool add, bool twice) {
 void Game::selectBox(Rectangle r, bool add) {
     if (!add || !selectedBuildings().empty()) selected_.clear();
     inspected_ = 0;
+    city_ = -1;
     for (const Unit& u : world_->units())
         if (u.alive && u.owner == me_ && CheckCollisionPointRec(screen(u, 0.15f), r)) selected_.insert(u.id);
     greet();
@@ -1111,6 +1126,7 @@ void Game::drawMarks(float alpha) {
                 const bool here = std::any_of(rigs.begin(), rigs.end(), [&](EntityId id) { return world_->unit(id)->well == static_cast<int>(i); });
                 if (here || !worked(i)) render_.ring(w.pos(), here ? 1.55f : 1.3f, here ? Color{110, 230, 140, 230} : fade(kOil, 0.75f), here ? 0.1f : 0.07f);
             }
+        if (placing_ && placing_ != BuildingType::OilPump && (in_.touch || !overInterface())) drawLand();
         if (placing_ == BuildingType::OilPump)
             for (const Well& w : map_.wells) {
                 if (wellState(w) != WellState::Free) continue;
@@ -1119,9 +1135,6 @@ void Game::drawMarks(float alpha) {
             }
         else if (placing_ && data_[*placing_].coast)
             for (size_t i = 0; i < map_.sites.size(); ++i) { if (map_.sites[i].sea && world_->siteStates()[i].owner == me_) render_.ring(map_.sites[i].pos, map_.sites[i].radius() + World::kHarbourRange, {90, 160, 230, 110}, 0.08f); }
-        else if (placing_)
-            for (const Building& b : world_->buildings())
-                if (b.alive && b.owner == me_ && b.done()) render_.ring(b.pos, b.type == BuildingType::Hq ? World::kBuildRange : World::kBuildRangeMinor, {90, 160, 230, 70}, 0.06f);
     }
     for (size_t i = 0; i < map_.sites.size(); ++i) {
         const Site& s = map_.sites[i];
@@ -1229,6 +1242,7 @@ void Game::drawOverlay(float alpha) {
     // City names, with the owner's colour. Sites are listed largest first; a name that would cover
     // an earlier one moves below, beside or further above its city.
     std::vector<Rectangle> taken;
+    plates_.assign(map_.sites.size(), {});
     for (size_t i = 0; i < map_.sites.size(); ++i) {
         const Site& c = map_.sites[i];
         const Vector3 at{c.pos.x, render_.ground(c.pos) + (rig_.distance < kTactical ? 2.3f : 0), c.pos.y};
@@ -1252,9 +1266,13 @@ void Game::drawOverlay(float alpha) {
         if (!map) {
             const float wide = std::max(w, ui_.width(line, 13, false) * s) + 18 * s;
             DrawRectangleRec({p.x - wide / 2, p.y - 28 * s, wide, 41 * s}, {8, 11, 15, 185});
-            DrawRectangleRec({p.x - wide / 2, p.y + 13 * s, wide, 2 * s}, tone);
+            const bool open = !c.isProtected && world_->open(c.pos);
+            DrawRectangleRec({p.x - wide / 2, p.y + 13 * s, wide, 2 * s}, open && st.ready < 1 ? Color{40, 46, 54, 230} : tone);
+            if (open && st.ready < 1) DrawRectangleRec({p.x - wide / 2, p.y + 12 * s, wide * st.ready, 4 * s}, readyColor(st.ready));  // how much of the city works
+            plates_[i] = {p.x - wide / 2, p.y - 28 * s, wide, 44 * s};
         }
-        if (map) { DrawCircleV(dot, 4.5f * s, {0, 0, 0, 200}); DrawCircleV(dot, 3 * s, tone); }
+        if (map) { DrawCircleV(dot, 4.5f * s, {0, 0, 0, 200}); DrawCircleV(dot, 3 * s, tone); plates_[i] = {p.x - w / 2, p.y - h / 2, w, h}; }
+        if (map && st.owner == me_ && world_->harmed(i) && std::fmod(time_, 1.0) < 0.6) DrawRing(dot, 6 * s, 8 * s, 0, 360, 24, theme::red);
         ui_.labelPx(nameOf(c), p.x, p.y, size, tone, true);
         if (!map) {
             ui_.labelPx(line, p.x, p.y - 17 * s, 13, theme::text, false);
@@ -1295,7 +1313,15 @@ void Game::drawOverlay(float alpha) {
     }
     if (in_.touch) return;  // a finger hides what is written under it: see drawTouch
     const Vector2 tip{in_.mouse.x, in_.mouse.y + 34 * s};
-    if (placing_ && !overInterface()) ui_.labelPx(placeResult_ == Result::Ok ? pick("انقر للبناء", "Click to build") : text::result(placeResult_), tip.x, tip.y, 16, placeResult_ == Result::Ok ? theme::green : theme::red, true);
+    if (placing_ && !overInterface()) {
+        auto lines = placeWords();
+        lines.insert(lines.begin(), {placeResult_ == Result::Ok ? pick("انقر للبناء", "Click to build") : text::result(placeResult_), placeResult_ == Result::Ok ? theme::green : theme::red});
+        float wide = 0;
+        for (const auto& [words, tone] : lines) wide = std::max(wide, ui_.width(words, 16, true) * s);
+        DrawRectangleRec({tip.x - wide / 2 - 10 * s, tip.y - 13 * s, wide + 20 * s, (static_cast<float>(lines.size()) * 20 + 6) * s}, {8, 11, 15, 205});
+        float down = tip.y;
+        for (const auto& [words, tone] : lines) { ui_.labelPx(words, tip.x, down, 16, tone, true); down += 20 * s; }
+    }
     if (attackMove_) ui_.labelPx(pick("هجوم متقدم: حدد الوجهة", "Attack-move: choose a destination"), tip.x, tip.y, 16, theme::red, true);
     if (landing_) ui_.labelPx(pick("إنزال: حدد المكان على الساحل", "Landing: choose a place on the shore"), tip.x, tip.y, 16, theme::blue, true);
 }
@@ -1580,7 +1606,12 @@ void Game::drawSelection() {
     if (spyUnit && !reveal_ && !world_->sees(me_, *spyUnit)) spyUnit = nullptr;
     if (spyBuilding && !reveal_ && !world_->sees(me_, *spyBuilding)) spyBuilding = nullptr;
     const std::vector<const Building*> several = selectedBuildings();
-    if (army.empty() && several.empty() && !spyUnit && !spyBuilding) { inspected_ = 0; return; }
+    if (!army.empty() || !several.empty()) city_ = -1;
+    if (army.empty() && several.empty() && !spyUnit && !spyBuilding) {
+        inspected_ = 0;
+        if (city_ >= 0) drawCity();
+        return;
+    }
 
     const Rectangle r = panelBox();
     ui_.panel(r);
@@ -1897,6 +1928,12 @@ double Game::metric(const std::string& n) const {
     if (n == "selected") return static_cast<double>(selected_.size());
     if (n == "sites") return siteCount(me_);
     if (n == "tech") return me.tech;
+    if (n == "city") return city_;            // the window of a city is open: its number
+    if (n == "ready") return city_ >= 0 ? static_cast<double>(world_->siteStates()[static_cast<size_t>(city_)].ready) : -1;
+    if (n.rfind("ready:", 0) == 0) { const Site* s = map_.site(n.substr(6)); return s ? static_cast<double>(world_->siteStates()[static_cast<size_t>(s - map_.sites.data())].ready) : -1; }
+    if (n == "harmed") { int c = 0; for (size_t i = 0; i < map_.sites.size(); ++i) c += world_->siteStates()[i].owner == me_ && world_->siteStates()[i].ready < 0.7f; return c; }  // own cities in a poor state
+    if (n == "allowed") return placing_ && placeResult_ == Result::Ok;                          // the building may stand here
+    if (n == "levelling") return placing_ ? static_cast<double>(world_->cost(*placing_, placeX_, placeY_) - data_[*placing_].cost) / kCredit : 0;
     if (n == "queue") { size_t c = 0; for (const Building& b : world_->buildings()) if (b.alive && b.owner == me_) c += b.queue.size(); return static_cast<double>(c); }
     if (n == "moving") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.order.type != OrderType::Idle; return c; }
     if (n == "rally") { int c = 0; for (const Building& b : world_->buildings()) c += b.alive && b.owner == me_ && b.hasRally; return c; }
@@ -1964,6 +2001,7 @@ void Game::command(const std::string& verb, const std::vector<std::string>& a) {
     if (verb == "cinema") cinema = static_cast<int>(num(0, 2));
     else if (verb == "film") { shot_ = Shot{static_cast<News>(num(0, 2)), {rig_.target.x, rig_.target.z}, "", "", static_cast<float>(num(1, 0))}; shotEye_ = shotRig(); }  // film <kind> [direction]: for pictures only, what the camera looks at
     else if (verb == "watchnews") { for (int i = 0; i < num(0, 60) * kTicksPerSecond && !world_->over() && static_cast<double>(metric(a.size() > 1 ? a[1] : "reports")) < num(2, 1); ++i) { render_.settle(); tick(); } }  // watchnews <seconds> [metric least]: runs until it is so
+    else if (verb == "homecity" && !a.empty() && map_.site(a[0])) homeCity_ = a[0];  // where the next battle begins
     else if (verb == "graphics") render_.wanted = !a.empty() && a[0] != "light";
     else if (verb == "share") render_.share = std::clamp(static_cast<float>(num(0, 1)), 0.2f, 1.0f);  // how finely the world is drawn
     else if (verb == "sim") simulate(static_cast<float>(num(0, 1)));

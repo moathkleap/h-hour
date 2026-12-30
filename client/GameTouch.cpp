@@ -330,9 +330,11 @@ void Game::drawTouch() {
     touchBoxes_.push_back(box);
     ui_.image(render_.icon(*placing_), {box.x + 10, box.y + 14, 124, 93});
     ui_.label(nameOf(d), box.x + 142, box.y + 8, 21, theme::gold, Ui::Start, true);
-    ui_.label(text::money(d.cost) + " MC  ·  " + text::seconds(d.buildTime), box.x + 142, box.y + 40, 15, theme::text);
+    const auto words = placeWords();
+    std::string price = words.empty() ? text::money(d.cost) + " MC  ·  " + text::seconds(d.buildTime) : words[0].first;
+    ui_.label(price, box.x + 142, box.y + 40, 15, words.empty() ? theme::text : words[0].second);
     float y = box.y + 64;
-    for (const std::string& l : ui_.lines(ok ? pick("اسحب المبنى أو المس مكانًا آخر", "Drag the building, or touch another place") : text::result(placeResult_), 15, box.width - 356)) { ui_.label(l, box.x + 142, y, 15, ok ? theme::dim : theme::red, Ui::Start, !ok); y += 22; }
+    for (const std::string& l : ui_.lines(ok ? (words.size() > 1 ? words[1].first + (words.size() > 2 ? "  ·  " + words[2].first : "") : pick("اسحب المبنى أو المس مكانًا آخر", "Drag the building, or touch another place")) : text::result(placeResult_), 15, box.width - 356)) { ui_.label(l, box.x + 142, y, 15, ok ? theme::dim : theme::red, Ui::Start, !ok); y += 22; }
     const float x = box.x + box.width - 198;
     if (ok && ui_.button("confirm", pick("ابنِ هنا", "Build here"), {x, box.y + 10, 186, 48}, 19, true) && place()) placing_.reset();
     if (ui_.button("giveup", pick("إلغاء", "Cancel"), {x, box.y + 62, 186, 48}, 17)) placing_.reset();
