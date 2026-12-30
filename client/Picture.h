@@ -8,9 +8,10 @@ class Picture {
 public:
     bool open();   // needs an open window; false if this graphics chip cannot do it
     void close();
+    bool opened() const { return film_.id != 0; }
     bool begin(int width, int height);                                          // everything is drawn into the buffer from here on
     void shade(float nearPlane, float farPlane, float fovy, float distance);     // once all solid things are drawn, inside the 3D mode
-    void end();                                                                  // puts the picture on the window
+    void end(const RenderTexture2D* onto = nullptr);                             // puts the picture on the window, or into another one
     const std::array<float, 4>& lens() const { return lens_; }                   // near, far, and how much is seen sideways and upwards at a distance of 1
     static constexpr int kFarUnit = 15;                                          // after shade() a picture of half the size with the distance of all solid things is here
 

@@ -1,4 +1,6 @@
 # What is selected answers in its own way, orders are confirmed, and the three volumes are kept.
+# (drawn coarsely, for speed)
+share 0.3
 wait 3
 press start
 wait 3
@@ -56,6 +58,8 @@ expect sound:guard == 1
 key esc
 wait 2
 expect paused == 1
+share 1
+wait 2
 shot OUT/sound1_menu.png
 expect alerts == 0.8
 press alerts

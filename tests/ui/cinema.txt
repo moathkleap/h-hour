@@ -1,0 +1,98 @@
+# The window with a live picture of an attack far away, and the event camera.
+# (drawn coarsely where nobody looks at the picture: this runs without a graphics card)
+share 0.3
+wait 3
+press hard
+press start
+wait 3
+expect camera == 0
+# Nobody defends the base, and the player looks elsewhere: the first raid opens the window
+look 40 40 34
+wait 1
+expect reports == 0
+watchnews 900 reports 1
+wait 8
+expect reports == 1
+expect attackers >= 1
+expect live == 1
+expect sound:siren >= 1
+share 1
+wait 2
+shot OUT/cinema1_window.png
+wait 1
+share 0.3
+# A click on the picture leads there and closes it
+press report
+wait 3
+expect reports == 0
+expect camx > 100
+# The player sees it now, so no window comes back; far away again it does, until it is closed
+sim 3
+wait 1
+expect reports == 0
+look 40 40 34
+wait 1
+watchnews 300 reports 1
+wait 4
+expect reports == 1
+press report:close
+wait 2
+expect reports == 0
+sim 5
+wait 1
+expect reports == 0
+# The setting has three steps
+key esc
+wait 2
+press camera
+wait 1
+expect camera == 2
+press camera
+wait 1
+expect camera == 1
+press camera
+wait 1
+expect camera == 0
+press camera
+wait 1
+share 1
+wait 2
+shot OUT/cinema2_menu.png
+wait 1
+share 0.3
+press restart
+wait 4
+# A city taken far away fills the screen for a moment; the battle goes on, and control comes back by itself
+pilot hard
+look 40 40 34
+wait 125
+watchnews 700 shot 0
+expect shot == 3
+print seconds
+wait 60
+share 1
+wait 2
+shot OUT/cinema3_city.png
+wait 1
+share 0.3
+expect shot == 3
+expect paused == 0
+wait 230
+expect shot == -1
+expect distance == 34
+# The next one can be skipped with any key. It does not come before a minute has passed
+sim 50
+wait 125
+expect shot == -1
+watchnews 900 shot 0
+expect shot >= 0
+wait 20
+share 1
+wait 2
+shot OUT/cinema4_skip.png
+wait 1
+share 0.3
+key space
+wait 3
+expect shot == -1
+quit

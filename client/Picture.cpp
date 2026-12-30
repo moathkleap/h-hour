@@ -146,7 +146,7 @@ void Picture::shade(float nearPlane, float farPlane, float fovy, float distance)
     g.activeTexture(gl::kUnit0);
 }
 
-void Picture::end() {
+void Picture::end(const RenderTexture2D* onto) {
     const gl::Api& g = gl::api();
     const int w = stage_.texture.width, h = stage_.texture.height;
     EndTextureMode();
@@ -167,6 +167,6 @@ void Picture::end() {
     }
     rlSetBlendMode(RL_BLEND_ALPHA);
     set(film_, "size", {1 / static_cast<float>(w), 1 / static_cast<float>(h), static_cast<float>(w) / static_cast<float>(h), 0});
-    pass(film_, {0, 0, GetRenderWidth(), GetRenderHeight()}, {flat_.texture, glow_[0].texture});
+    pass(film_, onto ? Target{onto->id, 0, onto->texture.width, onto->texture.height} : Target{0, 0, GetRenderWidth(), GetRenderHeight()}, {flat_.texture, glow_[0].texture});
     rlEnableColorBlend();
 }

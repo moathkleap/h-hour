@@ -63,7 +63,7 @@ void Renderer::iconsFor(PlayerId p) {
 
 float CameraRig::pitch() const {
     const float far = std::clamp((distance - 30) / 260, 0.0f, 1.0f);
-    return std::clamp(mix(0.86f, 1.36f, far) + tilt, 0.55f, 1.50f);
+    return std::clamp(mix(0.86f, 1.36f, far) + tilt, lowest, 1.50f);
 }
 
 Camera3D CameraRig::camera() const {
@@ -129,6 +129,7 @@ std::string Renderer::change(const std::function<void(float)>& told) {
     rich_ = wanted;
     if (rich_ && (!able_ || !picture_.open())) { able_ = false; wanted = rich_ = false; }
     if (!rich_) { picture_.close(); lamps_.clear(); ruts_.clear(); }
+    little_.close();  // opened again when it is needed
     const int size = rich_ ? 3072 : 1024;
     if (size != shadowSize_) {
         if (shadow_.id) rlUnloadFramebuffer(shadow_.id);  // and the depth with it
@@ -830,20 +831,11 @@ void Renderer::updateFog(const World& w, float dt, PlayerId me, bool all) {
 
 void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt, PlayerId me, bool all) {
     time_ += dt;
-    distance_ = rig.distance;
-    me_ = me;
-    all_ = all;
-    camera_ = rig.camera();
     if (after_.size() < w.units().size()) onTick(w, me, all);
     updateFog(w, dt, me, all);
     for (PlayerId p = 0; p < work_.size() && p < w.playerCount(); ++p) work_[p] += dt * (w.player(p).lowPower() ? 0.35f : 1.0f);
 
-    const double nearPlane = std::max(0.2f, rig.distance * 0.05f), farPlane = rig.distance * 7 + 80;
-    const Matrix view = MatrixLookAt(camera_.position, camera_.target, camera_.up);
-    const Matrix proj = MatrixPerspective(camera_.fovy * DEG2RAD, static_cast<double>(GetScreenWidth()) / GetScreenHeight(), nearPlane, farPlane);
-    setFrustum(MatrixMultiply(view, proj));
-    collect(w, rig, alpha, me, all);
-    shadowPass(rig);
+    prepare(w, rig, alpha, me, all, static_cast<float>(GetScreenWidth()) / static_cast<float>(GetScreenHeight()), true);
 
     developed_ = rich_ && picture_.begin(static_cast<int>(static_cast<float>(GetRenderWidth()) * share), static_cast<int>(static_cast<float>(GetRenderHeight()) * share));
     if (rich_ && !developed_) able_ = wanted = false;  // out of memory: the light level takes over before the next picture
@@ -858,7 +850,25 @@ void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt
         shrunk_ = small_.id != 0;
     }
     if (shrunk_) { BeginTextureMode(small_); ClearBackground({9, 13, 19, 255}); }
-    rlSetClipPlanes(nearPlane, farPlane);
+    solids(rig, picture_);
+}
+
+// What one camera can see is gathered, and the shadows are cast.
+void Renderer::prepare(const World& w, const CameraRig& rig, float alpha, PlayerId me, bool all, float aspect, bool shade) {
+    distance_ = rig.distance;
+    camera_ = rig.camera();
+    me_ = me;
+    all_ = all;
+    const Vector2 depth = depths(rig);
+    setFrustum(MatrixMultiply(MatrixLookAt(camera_.position, camera_.target, camera_.up), MatrixPerspective(camera_.fovy * DEG2RAD, static_cast<double>(aspect), static_cast<double>(depth.x), static_cast<double>(depth.y))));
+    collect(w, rig, alpha, me, all);
+    if (shade) shadowPass(rig); else shadowOn_ = false;
+}
+
+// The ground and all solid things, into the buffer that is open now. Leaves 3D mode open.
+void Renderer::solids(const CameraRig& rig, Picture& into) {
+    const auto [nearPlane, farPlane] = depths(rig);
+    rlSetClipPlanes(static_cast<double>(nearPlane), static_cast<double>(farPlane));
     BeginMode3D(camera_);
     for (const Shader* s : programs(false)) if (s != &effectShader_) setUniforms(*s, camera_.position, rig.distance, shadowOn_, true);
     if (developed_) {
@@ -890,8 +900,8 @@ void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt
     rlEnableDepthMask();
     flush();
     if (!developed_) return;
-    picture_.shade(static_cast<float>(nearPlane), static_cast<float>(farPlane), camera_.fovy, rig.distance);
-    SetShaderValue(effectShader_, GetShaderLocation(effectShader_, "lens"), picture_.lens().data(), SHADER_UNIFORM_VEC4);
+    into.shade(nearPlane, farPlane, camera_.fovy, rig.distance);
+    SetShaderValue(effectShader_, GetShaderLocation(effectShader_, "lens"), into.lens().data(), SHADER_UNIFORM_VEC4);
     rlNormal3f(0, 0, 1);
     BeginShaderMode(effectShader_);  // for all that is drawn piece by piece until the end
 }
@@ -958,7 +968,7 @@ Vec2 Renderer::unitPos(const Unit& u, float alpha) const {
 // ---------------------------------------------------------------- effects
 
 void Renderer::puff(Vector3 at, Vector3 vel, float life, float size, float grow, Color c, bool glow) {
-    if (particles_.size() >= 2600) return;
+    if (still_ || particles_.size() >= 2600) return;
     // Short flashes stay soft lights; everything that lives longer is a billow that slowly turns.
     const int look = life < 0.13f || (glow && size > 0.45f && grow == 0) ? 0 : 1 + static_cast<int>(rng_.next() % 3);
     particles_.push_back({at, vel, 0, life, size * (look ? 1.35f : 1), grow * (look ? 1.35f : 1), c, glow, look ? rnd(0, 6.28f) : 0, look ? rnd(-0.7f, 0.7f) : 0, look});
@@ -1093,7 +1103,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
     for (const Event& e : w.events()) {
         if (!all && w.vision(me, e.pos) != 2) continue;
         Vector3 at{e.pos.x, ground(e.pos), e.pos.y};
-        if (!inView(at, 12) || distance_ > 130) continue;
+        if (!noted(at, 12)) continue;
         switch (e.type) {
         case EventType::Shot: {
             if (e.warhead == Warhead::Bomb) break;  // simply let go
@@ -1165,11 +1175,11 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
     }
 
     // Smoke from damage, chimneys and wheels; ten times a second is plenty.
-    if (w.now() % 2 || distance_ > 90) return;
+    if (w.now() % 2 || (distance_ > 90 && !watching_)) return;
     for (const Unit& u : w.units()) {
         if (!u.alive || w.data()[u.type].armor == Armor::Infantry || (!all && !w.sees(me, u))) continue;
         const Vector3 at{u.pos.x, unitHeight(u, 1), u.pos.y};
-        if (!inView(at, 1)) continue;
+        if (!noted(at, 1)) continue;
         const Vec2 back = direction(u.heading) * -0.5f;
         if (w.data()[u.type].flies()) {
             if (w.data()[u.type].hovers() && u.flight != Flight::Parked && u.alt < 1.4f)  // the rotor blows the sand away
@@ -1204,7 +1214,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
         if (u.hp < w.data()[u.type].hp * 0.4f && rnd() < 0.6f) puff({at.x, at.y + (u.aloft() ? 0.2f : 0.4f), at.z}, {rnd(0.28f, 0.52f), 0.8f, rnd(-0.18f, 0.02f)}, 1.6f, 0.13f, 0.32f, smokeTone(rnd(74, 122), 105), false);
     }
     for (const Wreck& k : wrecks_)
-        if (!k.falling && k.age < (w.data()[k.type].floats() ? 8.5f : 22.0f) && inView({k.pos.x, ground(k.pos), k.pos.y}, 2)) {
+        if (!k.falling && k.age < (w.data()[k.type].floats() ? 8.5f : 22.0f) && noted({k.pos.x, ground(k.pos), k.pos.y}, 2)) {
             if (rnd() < 0.7f) puff({k.pos.x + rnd(-0.12f, 0.12f), ground(k.pos) + 0.4f, k.pos.y + rnd(-0.12f, 0.12f)}, {rnd(0.34f, 0.60f), rnd(0.7f, 1.1f), rnd(-0.20f, 0.02f)}, 3.4f, 0.22f, 0.36f, smokeTone(rnd(52, 104), 150), false);
             if (k.age < 9) shine({k.pos.x, ground(k.pos) + 0.45f, k.pos.y}, 1.9f, Vector3Scale({1.9f, 0.85f, 0.25f}, rnd(0.6f, 1.2f)), 0.22f);
             if (k.age < 9) for (int i = 0; i < 2; ++i) puff({k.pos.x + rnd(-0.22f, 0.22f), ground(k.pos) + 0.3f, k.pos.y + rnd(-0.22f, 0.22f)}, {0.05f, rnd(0.5f, 0.9f), 0}, 0.4f, 0.3f, -0.3f, {255, static_cast<unsigned char>(rnd(110, 170)), 46, 220}, true);
@@ -1212,7 +1222,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
     for (const Building& b : w.buildings()) {
         if (!b.alive || !b.done() || (!all && !w.sees(me, b))) continue;
         const Vector3 at{b.pos.x, ground(b.pos), b.pos.y};
-        if (!inView(at, 3)) continue;
+        if (!noted(at, 3)) continue;
         for (const Vent& vent : models_.buildings[static_cast<size_t>(b.type)].vents) {
             const Vector3 p = Vector3Add(at, vent.at);
             if (vent.kind == Vent::Steam && rnd() < 0.45f) puff(p, {rnd(0.16f, 0.34f), rnd(0.42f, 0.62f), rnd(-0.08f, 0.04f)}, rnd(1.8f, 2.8f), rnd(0.32f, 0.42f), 0.17f, {255, 255, 255, 88}, false);
@@ -1234,7 +1244,36 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
     }
 }
 
-void Renderer::end(const World& w, float alpha, float dt) {
+bool Renderer::noted(Vector3 c, float r) const {
+    if (distance_ <= 130 && inView(c, r)) return true;
+    return watching_ && std::all_of(watched_.begin(), watched_.end(), [&](const Plane& p) { return Vector3DotProduct(p.n, c) + p.d > -r; });
+}
+
+bool Renderer::glance(const World& w, const CameraRig& rig, float alpha, PlayerId me, bool all, int width, int height, const std::function<void()>& marks) {
+    if (glance_.texture.width != width || glance_.texture.height != height) {
+        if (glance_.id) UnloadRenderTexture(glance_);
+        glance_ = LoadRenderTexture(width, height);
+        SetTextureFilter(glance_.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    if (!glance_.id || (rich_ && !little_.opened() && !little_.open())) return false;
+    prepare(w, rig, alpha, me, all, static_cast<float>(width) / static_cast<float>(height), rich_);
+    watched_ = planes_;
+    watching_ = still_ = true;
+    developed_ = rich_ && little_.begin(width, height);
+    if (!developed_) { BeginTextureMode(glance_); ClearBackground({9, 13, 19, 255}); }
+    solids(rig, little_);
+    marks();
+    const size_t shots = tracers_.size();
+    loose(w, alpha, 0);
+    tracers_.resize(shots);
+    still_ = false;
+    if (developed_) { little_.end(&glance_); BeginTextureMode(glance_); }  // the pair sets the window up again
+    EndTextureMode();
+    return true;
+}
+
+// Everything without a solid surface; closes the 3D mode.
+void Renderer::loose(const World& w, float alpha, float dt) {
     for (Batch& b : batches_) b.at.clear();
     const auto pivot = [&](const Projectile& p) {  // guns and launchers of ships sit far from the middle
         const Unit* u = w.unit(p.source);
@@ -1449,6 +1488,10 @@ void Renderer::end(const World& w, float alpha, float dt) {
     rlNormal3f(0, 0, 1);
     if (developed_) EndShaderMode();
     EndMode3D();
+}
+
+void Renderer::end(const World& w, float alpha, float dt) {
+    loose(w, alpha, dt);
     if (developed_) picture_.end();
     if (shrunk_) {
         EndTextureMode();

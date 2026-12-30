@@ -16,6 +16,7 @@
 struct CameraRig {
     Vector3 target{0, 0, 0};
     float distance = 40, yaw = 0, tilt = 0;
+    float lowest = 0.55f;  // angle above the ground; the event camera goes lower
     float pitch() const;
     Camera3D camera() const;
 };
@@ -39,6 +40,12 @@ public:
     void settle() { particles_.clear(); tracers_.clear(); wakes_.clear(); std::erase_if(wrecks_, [](const Wreck& k) { return k.falling; }); }  // after ticks nobody watched
     void ring(gc::Vec2 at, float radius, Color c, float width = 0.07f, float level = -100) const;  // follows the ground, but never below the level
     void end(const gc::World& world, float alpha, float dt);
+
+    // The same moment seen by a second camera, drawn into a small picture of its own. Call it before begin(). Nothing
+    // moves or grows older in it. `marks` draws on the ground. False if this graphics chip has no room for it.
+    bool glance(const gc::World& world, const CameraRig& rig, float alpha, gc::PlayerId me, bool revealAll, int width, int height, const std::function<void()>& marks);
+    const Texture2D& glanced() const { return glance_.texture; }           // upside down, as all such pictures
+    void unwatch() { watching_ = false; }                                    // no more smoke and fire for the second camera
 
     gc::Vec2 unitPos(const gc::Unit& u, float alpha) const;
     float unitHeight(const gc::Unit& u, float alpha) const;  // where the unit is drawn, above the sea; aircraft fly above a smoothed ground
@@ -92,7 +99,12 @@ private:
     std::vector<Shader*> programs(bool depth);
     void setUniforms(const Shader& s, Vector3 eye, float distance, bool shadowsOn, bool fogOn) const;
     void setLamps(const Shader& s) const;
+    void prepare(const gc::World& w, const CameraRig& rig, float alpha, gc::PlayerId me, bool all, float aspect, bool shade);
+    void solids(const CameraRig& rig, Picture& into);
+    void loose(const gc::World& w, float alpha, float dt);                   // projectiles, smoke, fire
+    static Vector2 depths(const CameraRig& rig) { return {std::max(0.2f, rig.distance * 0.05f), rig.distance * 7 + 80}; }
     void setFrustum(const Matrix& viewProjection);
+    bool noted(Vector3 c, float r) const;                                    // near enough to one of the cameras to be given smoke and fire
     bool inView(Vector3 c, float r) const;
     void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
     void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f);
@@ -116,7 +128,10 @@ private:
     Materials materials_;
     std::vector<Chunk> chunks_;
     std::vector<Mesh> lines_;
-    Picture picture_;
+    Picture picture_, little_;      // little_: for the second camera
+    RenderTexture2D glance_{};
+    std::array<Plane, 6> watched_{};
+    bool watching_ = false, still_ = false;  // still_: the second camera is being drawn
     bool rich_ = false, able_ = !device::kPhone, made_ = false, developed_ = false;  // developed_: this picture goes through picture_
     int shadowSize_ = 0;
     std::vector<Lamp> lamps_;

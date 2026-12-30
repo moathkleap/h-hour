@@ -14,7 +14,7 @@ struct Progress {
     int total() const { int n = 0; for (const auto& [id, s] : stars) n += of(id); return n; }
 };
 
-struct Settings { bool arabic = true, shadows = true; float effects = 0.8f, music = 0.5f; bool rich = !device::kPhone; float alerts = 0.8f; };  // rich: the enhanced graphics level
+struct Settings { bool arabic = true, shadows = true; float effects = 0.8f, music = 0.5f; bool rich = !device::kPhone; float alerts = 0.8f; int camera = 2; };  // rich: the enhanced graphics level; camera: see Game::cinema
 
 // For playing online: the name others see, the last server, and the way back into a match after a crash.
 struct Online { std::string name, address, code, token; };

@@ -185,7 +185,9 @@ Game::Exit Game::drawOnlineMenu() {
     if (ui_.button("resume", pick("متابعة المعركة", "Resume"), place(), 19)) paused_ = false;
     const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("alerts", pick("التنبيهات", "Alerts"), place(), audio_.alerts), c = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
     bool changed = (a || b || c) && in_.pressed(Input::Left);
-    if (ui_.button("language", pick("English", "العربية"), place(), 19)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
+    const Rectangle two = place();
+    if (cameraButton({two.x, two.y, two.width / 2 - 4, two.height})) changed = true;
+    if (ui_.button("language", pick("English", "العربية"), {two.x + two.width / 2 + 4, two.y, two.width / 2 - 4, two.height}, 18)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
     if (pictureRow(place())) changed = true;
     if (!world_->player(me_).defeated) {
         if (ui_.button("concede", giveUp_ ? pick("تأكيد الاستسلام", "Confirm: give up") : pick("استسلام", "Give up"), place(), 19, giveUp_)) {

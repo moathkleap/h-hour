@@ -39,6 +39,7 @@ public:
     double metric(const std::string& name) const;
     static bool compare(double have, const std::string& op, double want);
     int failures = 0;
+    static inline int cinema = 2;  // the event camera: 0 off, 1 in the small window, 2 fills the screen for a moment
 
 private:
     static constexpr float kNearest = 11, kFurthest = 560, kTactical = 78;  // camera distances; beyond kTactical units become markers
@@ -157,6 +158,40 @@ private:
     Exit drawMissionEnd();
     int longTexts(const gc::Campaign& c);
 
+    // what happens far from the player's eyes (GameCinema.cpp)
+    enum class News : uint8_t { Attack, Assault, Battle, City, CityLost, Lost, Razed, Raid, Arrival };
+    enum Force { Foot, Rockets, Wheels, Tanks, Guns, Rotors, Jets, Fleet, kForces };
+    struct Report {                          // the small window with a live picture
+        News what = News::Attack;
+        gc::Vec2 at;
+        std::string title, text;
+        std::array<int, kForces> seen{};     // attackers in sight
+        int strength = 0;
+        float began = 0, last = 0, looked = 0;  // battle time; how long the player has been looking there
+        float yaw = 0;
+        bool base = false, big = false;
+    };
+    struct Shot { News what; gc::Vec2 at; std::string title, text; float yaw, age = 0, life = 4.6f; };  // fills the screen
+    void attacked(const gc::Event& e);
+    void size(Report& r) const;                    // counts and names the attackers
+    void cover(News what, gc::Vec2 at, const std::string& title, const std::string& text, bool great = true);  // shows it, if this is the moment; what is not great never fills the screen
+    void watchNews(const gc::Event& e);
+    void watchField();                             // once a second: how the attacks go on, and whether a great battle begins
+    bool calm() const;                             // the player is not in the middle of an order
+    bool looking(gc::Vec2 at) const;
+    int defenders(gc::Vec2 at) const;
+    gc::Vec2 middle(gc::Vec2 at) const;
+    CameraRig framed(gc::Vec2 at, float distance, float yaw, float pitch) const;  // so that no mountain stands in the way
+    CameraRig shotRig() const;
+    void markSides(gc::Vec2 at);
+    void updateNews(float dt);
+    void glanceAtNews(float dt);
+    void drawReports();
+    void drawShot();
+    std::string placeOf(gc::Vec2 at) const;
+    bool cameraButton(Rectangle r);
+    const CameraRig& eye() const { return shot_ ? shotEye_ : rig_; }
+
     // a match online (GameOnline.cpp)
     void offline();                         // the next battle is fought on this computer
     bool advance();                         // the next twentieth of a second, worked out here or told by the server
@@ -255,6 +290,15 @@ private:
     double greeted_ = -10, spoken_ = -10;    // when the selection last answered, and a voice last confirmed
     int fatigue_ = 0;                        // answers given one after the other become quieter
     float chatter_ = 0;                      // battle time of the next voices on the radio
+    std::vector<Report> reports_;            // the newest first
+    std::optional<Shot> shot_;
+    CameraRig shotEye_;
+    std::vector<std::pair<gc::Vec2, float>> shunned_, covered_;  // places whose window was closed, places shown lately; until when
+    float lastShot_ = -100, lastSmall_ = -100, wait_ = 60;  // battle time of the last one, and of the last of any size; at least so long until the next
+    double lastDeed_ = -10;                  // when a key or button was last pressed
+    float glanceAge_ = 1;
+    bool glanced_ = false;
+    Rectangle reportBox_{};
     float lastSale_ = -100;
     float lastStray_ = -100;                 // last warning about aircraft that have nowhere to land
     bool raided_ = false;                    // enemy aircraft have been seen

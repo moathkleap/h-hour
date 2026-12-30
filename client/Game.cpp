@@ -66,6 +66,14 @@ void Game::enter(bool restored) {
     clock_ = 0;
     lastAlarm_ = -100;
     alarmed_.clear();
+    reports_.clear();
+    shunned_.clear();
+    covered_.clear();
+    shot_.reset();
+    lastShot_ = lastSmall_ = -100;
+    wait_ = 60;
+    lastDeed_ = time_ - 1;
+    glanced_ = false;
     rig_ = {};
     want_ = rig_.distance = 34;
     glide_.reset();
@@ -163,7 +171,7 @@ bool Game::pictureRow(Rectangle r) {
     return shadows != render_.shadows || level != render_.wanted;
 }
 
-void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts}); }
+void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts, cinema}); }
 
 // ---------------------------------------------------------------- sound
 
@@ -255,14 +263,15 @@ synth::Cue Game::answer(const Command& c) const {
 
 Audio::Scene Game::scene() const {
     Audio::Scene s;
-    s.at = {rig_.target.x, rig_.target.z};
-    s.yaw = rig_.yaw;
-    s.distance = rig_.distance;
+    const CameraRig& rig = eye();
+    s.at = {rig.target.x, rig.target.z};
+    s.yaw = rig.yaw;
+    s.distance = rig.distance;
     s.battle = fighting_;
     s.playing = true;
     s.paused = halted();
-    if (rig_.distance > 150 || halted()) return s;
-    const float reach = 5 + rig_.distance * 0.35f;
+    if (rig.distance > 150 || halted()) return s;
+    const float reach = 5 + rig.distance * 0.35f;
     const auto close = [&](Vec2 p) { const float d = distance(p, s.at) / reach; return 1 / (1 + d * d * d * d); };
     for (const Unit& u : world_->units()) {
         const UnitDef& d = data_[u.type];
@@ -279,7 +288,7 @@ Audio::Scene Game::scene() const {
     int wet = 0, all = 0;  // surf, by how much of the picture is sea
     for (float x = -1; x <= 1; x += 0.25f)
         for (float y = -1; y <= 1; y += 0.25f)
-            if (const Vec2 p = s.at + Vec2{x, y} * (4 + rig_.distance * 0.45f); map_.inside(p)) { ++all; wet += map_.terrain(map_.index(p)) == Terrain::Sea; }
+            if (const Vec2 p = s.at + Vec2{x, y} * (4 + rig.distance * 0.45f); map_.inside(p)) { ++all; wet += map_.terrain(map_.index(p)) == Terrain::Sea; }
     s.waves = all ? static_cast<float>(wet) / static_cast<float>(all) * 1.8f : 0;
     return s;
 }
@@ -446,6 +455,7 @@ void Game::tick() {
     for (const Event& e : world_->events()) {
         const bool mine = e.owner == me_, foe = world_->foe(me_, e.owner);
         hear(e);
+        watchNews(e);
         if (mission()) missionNews(e);
         switch (e.type) {
         case EventType::UnderAttack:
@@ -509,7 +519,7 @@ void Game::tick() {
         default: break;
         }
     }
-    if (world_->now() % 20 == 0) watchSky();
+    if (world_->now() % 20 == 0) { watchSky(); watchField(); }
     if (!soldOil_ && world_->player(me_).stats.oilSold > 0) {
         soldOil_ = true;
         say(pick("وصلت أول شحنة نفط إلى المصفاة: النفط يدخل مالًا الآن", "The first oil has reached the refinery and earns credits now"), kOil);
@@ -638,7 +648,7 @@ bool Game::overInterface() const {
     if (paused_ || world_->over()) return true;
     if (in_.touch && std::any_of(touchBoxes_.begin(), touchBoxes_.end(), [&](const Rectangle& r) { return ui_.over(r); })) return true;
     const float w = ui_.w();
-    if (glide_ || (mission() && ui_.over(goalsBox_)) || (line_ && ui_.over(playersBox_))) return true;
+    if (glide_ || shot_ || (!reports_.empty() && ui_.over(reportBox_)) || (mission() && ui_.over(goalsBox_)) || (line_ && ui_.over(playersBox_))) return true;
     if (ui_.over({w - side(), 0, side(), ui_.h()}) || ui_.over({0, 0, w - side(), kTop})) return true;
     if (draft_) return ui_.over(planBox());
     const bool info = !selected_.empty() || world_->unit(inspected_) || world_->building(inspected_);
@@ -994,8 +1004,17 @@ Game::Exit Game::frame(float dt, float realDt) {
     time_ += dt;
     frameMs_ += (std::min(realDt, 0.2f) * 1000 - frameMs_) * 0.05f;
     camera_ = rig_.camera();
+    updateNews(dt);
     if (glide_) glide(dt);
-    else if (line_ && !world_->over()) {
+    else if (shot_) {
+        if (line_) follow(dt);
+        else {
+            clock_ += std::min(dt, 0.25f) * speed_;
+            for (int i = 0; i < 10 && clock_ >= kDt; ++i) { clock_ -= kDt; tick(); }
+            clock_ = std::min(clock_, kDt);
+            alpha_ = clock_ / kDt;
+        }
+    } else if (line_ && !world_->over()) {
         if (paused_) { if (in_.keyPressed(KEY_ESCAPE)) paused_ = false; }
         else {
             hotkeys();
@@ -1016,18 +1035,25 @@ Game::Exit Game::frame(float dt, float realDt) {
         if (!in_.scripted() && world_->seconds() - saved_ > 120) save(true);
     } else if (paused_ && in_.keyPressed(KEY_ESCAPE)) paused_ = false;
     if (world_->over()) moveCamera(dt);
-    camera_ = rig_.camera();
+    glanceAtNews(dt);
+    camera_ = eye().camera();
 
-    render_.begin(*world_, rig_, alpha_, halted() ? 0 : dt, me_, reveal_);
-    drawMarks(alpha_);
-    if (mission() && !world_->over()) drawGoalMarks(true);
-    if (placing_ && (in_.touch || !overInterface())) render_.ghost(*world_, *placing_, placeX_, placeY_, placeResult_ == Result::Ok, me_);
+    render_.begin(*world_, eye(), alpha_, halted() ? 0 : dt, me_, reveal_);
+    if (shot_) markSides(shot_->at);
+    else drawMarks(alpha_);
+    if (mission() && !world_->over() && !shot_) drawGoalMarks(true);
+    if (!shot_ && placing_ && (in_.touch || !overInterface())) render_.ghost(*world_, *placing_, placeX_, placeY_, placeResult_ == Result::Ok, me_);
     render_.end(*world_, alpha_, halted() ? 0 : dt);
     for (const Vec2& at : render_.crashes) if (reveal_ || world_->vision(me_, at) == 2) audio_.at(synth::Cue::Blast, at);
     render_.crashes.clear();
 
     if (glide_) {
         drawGlide();
+        audio_.update(scene(), dt);
+        return Exit::None;
+    }
+    if (shot_) {
+        drawShot();
         audio_.update(scene(), dt);
         return Exit::None;
     }
@@ -1044,6 +1070,7 @@ Game::Exit Game::frame(float dt, float realDt) {
     if (draft_ && !paused_ && !world_->over()) drawPlanner();
     else if (!in_.touch || !placing_) drawSelection();
     drawMessages(dt);
+    if (!paused_ && !world_->over()) drawReports();
     for (Pulse& p : pulses_) p.age += dt;
     std::erase_if(pulses_, [](const Pulse& p) { return p.age > 0.7f; });
     const int pressed = ui_.presses;
@@ -1817,7 +1844,9 @@ Game::Exit Game::drawMenus() {
     else ui_.label(pick("لا توجد معركة محفوظة", "There is no saved battle"), cx, place().y + 10, 17, theme::dim, Ui::Centre);
     const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("alerts", pick("التنبيهات", "Alerts"), place(), audio_.alerts), c = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
     bool changed = (a || b || c) && in_.pressed(Input::Left);
-    if (row("language", pick("English", "العربية"))) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
+    const Rectangle two = place();
+    if (cameraButton({two.x, two.y, two.width / 2 - 4, two.height})) changed = true;
+    if (ui_.button("language", pick("English", "العربية"), {two.x + two.width / 2 + 4, two.y, two.width / 2 - 4, two.height}, 18)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
     if (pictureRow(place())) changed = true;
     if (row("restart", mission() ? pick("بدء المهمة من جديد", "Restart the mission") : pick("بدء المعركة من جديد", "Restart the battle"))) return Exit::Again;
     if (row("tomenu", pick("القائمة الرئيسية", "Main menu"))) { save(true); return Exit::Menu; }
@@ -1877,6 +1906,11 @@ double Game::metric(const std::string& n) const {
     if (n == "planned") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.plan; return c; }
     if (n == "stage" || n == "stages") { for (const Plan& p : world_->plans()) if (p.owner == me_) return n == "stage" ? p.now + 1 : static_cast<double>(p.stages.size()); return 0; }  // of the first plan
     if (n == "paused") return paused_;
+    if (n == "reports") return static_cast<double>(reports_.size());
+    if (n == "attackers") return reports_.empty() ? 0 : reports_[0].strength;
+    if (n == "live") return glanced_;           // the window has a picture
+    if (n == "shot") return shot_ ? static_cast<double>(shot_->what) : -1;
+    if (n == "camera") return cinema;
     if (n == "attacking") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.order.type == OrderType::AttackMove; return c; }
     if (n == "placing") return placing_.has_value();
     if (n == "over") return world_->over();
@@ -1927,7 +1961,10 @@ double Game::metric(const std::string& n) const {
 
 void Game::command(const std::string& verb, const std::vector<std::string>& a) {
     const auto num = [&](size_t i, double fallback) { return i < a.size() ? std::atof(a[i].c_str()) : fallback; };
-    if (verb == "graphics") render_.wanted = !a.empty() && a[0] != "light";
+    if (verb == "cinema") cinema = static_cast<int>(num(0, 2));
+    else if (verb == "film") { shot_ = Shot{static_cast<News>(num(0, 2)), {rig_.target.x, rig_.target.z}, "", "", static_cast<float>(num(1, 0))}; shotEye_ = shotRig(); }  // film <kind> [direction]: for pictures only, what the camera looks at
+    else if (verb == "watchnews") { for (int i = 0; i < num(0, 60) * kTicksPerSecond && !world_->over() && static_cast<double>(metric(a.size() > 1 ? a[1] : "reports")) < num(2, 1); ++i) { render_.settle(); tick(); } }  // watchnews <seconds> [metric least]: runs until it is so
+    else if (verb == "graphics") render_.wanted = !a.empty() && a[0] != "light";
     else if (verb == "share") render_.share = std::clamp(static_cast<float>(num(0, 1)), 0.2f, 1.0f);  // how finely the world is drawn
     else if (verb == "sim") simulate(static_cast<float>(num(0, 1)));
     else if (verb == "look") {  // look <site or x y> [distance]: for screenshots only
