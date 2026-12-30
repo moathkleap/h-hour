@@ -13,9 +13,13 @@ concurrency:
 
 jobs:
   linux:
-    name: Rules and interface
+    name: Rules and interface, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -30,11 +34,12 @@ jobs:
         run: grep -q "versionName=\"$(cat docs/releases/current.txt)\"" android/AndroidManifest.xml && test -s "docs/releases/$(cat docs/releases/current.txt).md"
       - run: make -j4
       - run: SHOTS=/tmp/shots/core make core
-      - run: SHOTS=/tmp/shots/ui make ui
+        if: matrix.part == 1
+      - run: PART=${{ matrix.part }}/4 SHOTS=/tmp/shots/ui make ui
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: test-pictures
+          name: test-pictures-${{ matrix.part }}
           path: /tmp/shots
           retention-days: 14
 
@@ -71,9 +76,12 @@ jobs:
       # GitHub's Windows computers cannot draw the game, so the very file that players get runs here under Wine.
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends wine wine64 xvfb libgl1-mesa-dri libglx-mesa0 libgl1 unzip >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends wine wine64 xvfb libgl1-mesa-dri libglx-mesa0 libgl1 fonts-dejavu-core unzip >/dev/null
           unzip /tmp/download/H-Hour-windows.zip -d /tmp/player
           xvfb-run -a wineboot -i
+          fonts="${WINEPREFIX:-$HOME/.wine}/drive_c/windows/Fonts"   # Wine has no Arabic letters of its own
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf "$fonts/segoeui.ttf"
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf "$fonts/segoeuib.ttf"
       - run: SHOTS=/tmp/shots GAME="wine /tmp/player/H-Hour/H-Hour.exe" ./test.sh ui army base online graphics
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
