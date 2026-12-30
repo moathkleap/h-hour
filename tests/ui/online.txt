@@ -60,6 +60,9 @@ at hq 6 5
 until done:barracks == 1 20
 press train:rifle
 press train:rifle
+print seconds units queue money
+wait 10
+print seconds units queue money
 until units >= 5 20
 expect allies >= 3
 press build:refinery

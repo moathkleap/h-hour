@@ -42,6 +42,8 @@ report() {   # reads "<exit code> <name> …" lines, prints what failed and coun
         failed=$((failed + 1))
         echo "FAILED $name (code $code) $rest"
         grep -E 'FAIL|SCRIPT|TIMED|rror' "$SHOTS/$name.log" | head -20 | sed 's/^/    /' || true
+        echo "    what led to the first failure:"
+        grep -a -m1 -B 25 -E 'FAIL|TIMED' "$SHOTS/$name.log" | cut -c1-200 | sed 's/^/    | /' || true
     done
     return "$((failed > 250 ? 250 : failed))"
 }
