@@ -36,7 +36,7 @@ wait 2
 expect goals == 1
 # A stand-in runs the base until there is an army.
 pilot
-sim 400
+sim 225
 expect goal:refinery == 2
 expect goal:sales == 2
 expect goal:camp == 1

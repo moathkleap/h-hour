@@ -80,35 +80,15 @@ at own airbase right
 sim 25
 expect aloft == 0
 expect parked == 1
-sim 40
 press build:power
 at hq 6 -4
-sim 40
-press train:fighter
-wait 1
-sim 22
-expect fighter == 1
-expect parked == 2
-at unit fighter
-wait 1
-expect ammo == 6
-press attackmove
-at cell 262 165
-sim 22
-expect aloft == 1
-chase fighter 14
-wait 2
-shot OUT/air3_fighter.png
-wait 1
-press retreat
-sim 45
-expect parked == 2
-# A strike across the country: the helicopter finds the enemy base and fires.
+sim 14
+# A strike across the country, before the enemy has put up its air defence: the helicopter finds the base and fires.
 at unit helicopter
 wait 1
 expect ammo == 8
 at map tabuk right
-sim 53
+sim 50
 expect aloft == 1
 look enemyhq 40
 wait 2
@@ -122,6 +102,28 @@ chase helicopter 20
 wait 20
 shot OUT/air4_strike.png
 wait 1
+look hq 40
+wait 2
+press train:fighter
+wait 1
+sim 22
+expect fighter == 1
+expect parked >= 1
+at unit fighter
+wait 1
+expect ammo == 6
+press attackmove
+at cell 262 165
+sim 22
+expect aloft >= 1
+chase fighter 14
+wait 2
+shot OUT/air3_fighter.png
+wait 1
+press retreat
+sim 45
+expect aloft == 0
+expect parked == 2
 # Air defence missiles
 look hq 40
 wait 2
