@@ -10,11 +10,12 @@ Answer in the language of the request, usually Arabic, in plain words for somebo
 make setup     # once in a new session: system packages, compiler, raylib
 make -j4       # game, match server and tests, in bin/
 make check     # builds, then the core tests and the interface scripts
-./test.sh ui sea oil                      # only some interface scripts
+./test.sh ui sea oil                      # only some interface scripts, a minute or two each
 make -j4 windows                          # does the Windows program still compile?
 ```
 
 - After a change that can be seen, look at the pictures the scripts leave in `/tmp/gc-shots` before calling it done. A new feature gets a core test in `tests/tests.cpp` and, if it has a button, steps in a script in `tests/ui/`.
+- All interface scripts take a good ten minutes here, so while working run those that touch the change, and run the core tests (half a minute) always. The workflow spreads the scripts over four computers and is done with everything in about ten minutes.
 - The drawing speed cannot be judged here, because the processor draws. `expect ms` in the scripts counts only on a PC with a graphics card. Say so when a change makes drawing heavier.
 - `.github/workflows/game.yml` runs on every push: the same tests on Linux, the core tests on Windows, the packed Windows program under Wine, and the Android app. The Windows zip and the APK of each run are among its artifacts. This environment cannot build the APK itself.
 - `docs/ARCHITECTURE.md` holds the design, the figures behind the balance and the phases. Read the section you are about to change, and keep it and `README.md` true.
@@ -22,7 +23,7 @@ make -j4 windows                          # does the Windows program still compi
 ## Getting a change to the players
 
 1. Work on the branch of the session. Commit in small finished steps.
-2. When `make check` passes, push the branch and wait until the workflow `game` is green for it.
+2. When the core tests and the scripts near the change pass, push the branch and wait until the workflow `game` is green for it: `gh api "repos/moathkleap/h-hour/actions/runs?branch=<branch>" --jq '.workflow_runs[0]|[.status,.conclusion,.html_url]'`.
 3. Bring it to `main` with an ordinary push, never a forced one. The owner has agreed to this for every finished and tested change, so do not ask again. Never bring a failing or half-done state to `main`; say so instead.
 4. **A new version for the players only when the owner asks for it.** Then set `docs/releases/current.txt`, `android:versionName` and a higher `android:versionCode` in `android/AndroidManifest.xml`, write `docs/releases/<version>.md` in Arabic with a short English part, and bring that to `main`. The workflow publishes it. Check that the release is there, then give the owner this link, which always leads to the newest version: https://github.com/moathkleap/h-hour/releases/latest
 
