@@ -14,7 +14,7 @@
 
 اللعب الجماعي
 من القائمة: لعب جماعي. أحدكم يفتح غرفة، والبقية يكتبون العنوان الذي تعرضه. إذا سأل ويندوز عن الشبكة فاسمح.
-على الشبكة نفسها يعمل هذا مباشرة. من بيوت مختلفة يلزم فتح المنفذ 7420 في جهاز التوجيه عند المضيف.
+على الشبكة نفسها يعمل هذا مباشرة. من بيوت مختلفة يلزم فتح المنفذ 7420 في جهاز التوجيه عند المضيف، أو شبكة خاصة بينكم مثل Tailscale.
 النسخة يجب أن تكون واحدة عند الجميع. الاتصال غير مشفّر.
 
 أهم الأوامر
@@ -43,7 +43,7 @@ Needs Windows 10 or 11 (64-bit) and graphics that support OpenGL 3.3.
 
 Playing together
 In the menu: Play together. One of you opens a room, the others type the address it shows. If Windows asks about the network, allow it.
-On the same network this works at once. From different homes the host has to open port 7420 on the router.
+On the same network this works at once. From different homes the host has to open port 7420 on the router, or you need a private network such as Tailscale.
 Everyone needs the same version. The connection is not encrypted.
 
 Main controls

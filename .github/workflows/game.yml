@@ -1,4 +1,5 @@
 # Builds and tests every change on GitHub's own computers, so nobody's PC has to be on.
+# A change of the file VERSION on main publishes that version, once everything here has passed.
 name: game
 on:
   push:
@@ -25,6 +26,8 @@ jobs:
             ~/.gc-toolchain/raylib-src
           key: linux-${{ hashFiles('tools/linux/setup.sh') }}
       - run: bash tools/linux/setup.sh
+      - name: One version everywhere, with notes for the players
+        run: grep -q "versionName=\"$(cat VERSION)\"" android/AndroidManifest.xml && test -s "docs/releases/$(cat VERSION).md"
       - run: make -j4
       - run: SHOTS=/tmp/shots/core make core
       - run: SHOTS=/tmp/shots/ui make ui
@@ -53,3 +56,80 @@ jobs:
           path: dist/H-Hour-windows.zip
           retention-days: 14
           if-no-files-found: error
+
+  program:
+    name: The downloaded program plays
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: /tmp/download
+      # GitHub's Windows computers cannot draw the game, so the very file that players get runs here under Wine.
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends wine wine64 xvfb libgl1-mesa-dri libglx-mesa0 libgl1 unzip >/dev/null
+          unzip -q /tmp/download/H-Hour-windows.zip -d /tmp/player
+          ls -la /tmp/player/H-Hour
+          xvfb-run -a wineboot -i
+      - run: SHOTS=/tmp/shots GAME="wine /tmp/player/H-Hour/H-Hour.exe" ./test.sh ui army base online graphics
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: program-pictures
+          path: /tmp/shots
+          retention-days: 14
+    env:
+      WINEDEBUG: "-all"
+
+  android:
+    name: Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tools/linux/setup.sh raylib
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;30.0.16248370' </dev/null >/dev/null
+          ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+      - shell: pwsh
+        run: ./android.ps1 -Sdk $env:ANDROID_HOME -Java $env:JAVA_HOME_17_X64 -Ndk "$env:ANDROID_HOME/ndk/30.0.16248370" -Raylib "$HOME/.gc-toolchain/raylib-src/src" -Python /usr/bin/python3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: dist/H-Hour-android.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    name: Publish a new version
+    needs: [linux, windows, program, android]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: |
+          version="$(cat VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh api "repos/$GH_REPO/releases/tags/v$version" --silent 2>/dev/null; then echo "v$version is already out"; else echo "new=$version" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.version.outputs.new
+        with:
+          name: windows
+          path: download
+      - if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.new }}
+        run: |
+          { cat "docs/releases/$VERSION.md"; echo; echo '```'; (cd download && sha256sum H-Hour-windows.zip); echo '```'; } > notes.md
+          gh release create "v$VERSION" download/H-Hour-windows.zip --target "$GITHUB_SHA" --title "ساعة الصفر (H-Hour) $VERSION" --notes-file notes.md --latest
