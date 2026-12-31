@@ -471,24 +471,15 @@ void Renderer::buildCities() {
                     if (unitHash(seed) < 0.55f && length(off) < R * 0.9f) put(off, &models_.palm, unitHash(seed + 9) * 6, 0.62f + 0.2f * unitHash(seed + 5), 0.08f);
                 }
             }
-        const char* const landmarkCities[] = {"riyadh", "jeddah", "dammam", "kharj", "jizan"};
         const float landmarkScales[] = {1.35f, 1.25f, 1.10f, 1.10f, 1.15f};
-        for (size_t landmark = 0; landmark < 5; ++landmark) {
-            if (site.id != landmarkCities[landmark]) continue;
+        for (size_t landmark = 0; landmark < presentation::landmarks.size(); ++landmark) {
+            if (site.id != presentation::landmarks[landmark]) continue;
             const auto plan = std::find_if(townPlans().begin(), townPlans().end(), [](const TownPlan& p) { return p.kind == TownPlan::Landmark; });
             size_t first = static_cast<size_t>(std::distance(townPlans().begin(), plan));
             const size_t model = first + landmark;
             if (model >= models_.town.size()) continue;
             // Keep the flag and roads clear. Never despawn a landmark to make room for traffic.
-            Vec2 anchor = site.pos;
-            for (int n = 0; n < 24; ++n) {
-                const float a = static_cast<float>(n) * 0.2617994f;
-                const Vec2 test = site.pos + Vec2{std::cos(a), std::sin(a)} * 1.55f;
-                if (firm(test) && !onRoad(test) && firm(test + Vec2{0.65f, 0}) && firm(test - Vec2{0.65f, 0})) {
-                    anchor = test;
-                    break;
-                }
-            }
+            const Vec2 anchor = presentation::anchor(site, firm, [&](Vec2 p) { return onRoad(p); });
             std::erase_if(blocks, [&](const CityBlock& b) { return distance(b.pos, anchor) < 1.15f; });
             blocks.push_back({anchor, &models_.town[model], 0, landmarkScales[landmark], true});
         }

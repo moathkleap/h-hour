@@ -106,7 +106,7 @@ void AiPlayer::observe(const World& w) {
         for (size_t s = 0; s < w.map().sites.size() && r == Role::Army; ++s)
             if (const Site& site = w.map().sites[s]; site.sea && !w.allied(self_, w.siteStates()[s].owner) && distance(u.pos, site.pos) < 14 && distance(u.pos, home_) > 20) { r = Role::Capture; captureGoal_[u.id] = static_cast<int>(s); }
         if (r == Role::Capture) { roles_[u.id] = r; continue; }
-        if (u.type == UnitType::Recon && scouts < (difficulty_ == Difficulty::Expert ? 2 : 1)) { r = Role::Scout; ++scouts; }
+        if ((u.type == UnitType::Recon || u.type == UnitType::Scout) && scouts < (difficulty_ == Difficulty::Expert ? 2 : 1)) { r = Role::Scout; ++scouts; }
         else if ((u.type == UnitType::Rifle || u.type == UnitType::Recon) && capturers < wantCapture) { r = Role::Capture; ++capturers; }
         roles_[u.id] = r;
     }
@@ -115,7 +115,7 @@ void AiPlayer::observe(const World& w) {
 std::vector<EntityId> AiPlayer::reserve(const World& w) const {
     std::vector<EntityId> ids;
     for (const auto& [id, r] : roles_)
-        if (r == Role::Army && w.unit(id) && !resting_.count(id) && !strike_.count(id)) ids.push_back(id);
+        if (r == Role::Army && w.unit(id) && w.unit(id)->order.type != OrderType::Board && !resting_.count(id) && !strike_.count(id)) ids.push_back(id);
     return ids;
 }
 
@@ -224,6 +224,7 @@ const Building* AiPlayer::improve(const World& w, bool& pressing) const {
         for (int i = 0; i < kUnitTypes; ++i) {
             const UnitType t = static_cast<UnitType>(i);
             const UnitDef& d = w.data()[t];
+            if (t > UnitType::Extractor && difficulty_ < Difficulty::Hard) continue;
             opens = opens || (d.producer == b.type && d.tech == b.level + 1 && highest[static_cast<int>(b.type)] <= b.level && w.allowed(t) && (t != UnitType::Artillery || tuning().usesArtillery) && (!d.flies() || tuning().wing > 0));
         }
         if (opens) value = b.type == BuildingType::Factory ? 5 : 2;
@@ -651,6 +652,7 @@ void AiPlayer::trainAircraft(World& w) {
         if (difficulty_ == Difficulty::Expert && pick != UnitType::Fighter) {
             const int level = std::min<int>(me.tech, b.level);
             if (level >= 5 && !have[static_cast<int>(UnitType::Drone)]) pick = UnitType::Drone;
+            else if (level >= 3 && troops >= 14 && !have[static_cast<int>(UnitType::Lift)]) pick = UnitType::Lift;
             else if (level >= 6 && have[static_cast<int>(UnitType::Ucav)] <= bombers) pick = UnitType::Ucav;
             else if (level >= 4 && !have[static_cast<int>(UnitType::Watch)]) pick = UnitType::Watch;
         }
@@ -709,6 +711,7 @@ void AiPlayer::airForce(World& w) {
     for (const Unit& u : w.units()) {
         const UnitDef& d = w.def(u);
         if (!u.alive || u.owner != self_ || !d.flies() || !w.data().harmsGround(d.weapon)) continue;
+        if (difficulty_ == Difficulty::Expert && (u.type == UnitType::Drone || u.type == UnitType::Watch || u.type == UnitType::Lift)) continue;
         ++strikers;
         // Over the place it was sent to: attack what now comes into sight there.
         if (u.flight == Flight::Air && u.ammo >= 1 && (u.order.type == OrderType::Idle || u.order.type == OrderType::Move)) {
@@ -724,6 +727,52 @@ void AiPlayer::airForce(World& w) {
         if (u.flight != Flight::Parked || u.order.type != OrderType::Idle || u.hp < d.hp * 0.7f || u.ammo < static_cast<float>(d.ammo) * 0.95f || !w.ready(u)) continue;
         all.push_back(u.id);
         if (d.hovers()) helis.push_back(u.id);
+    }
+    if (difficulty_ == Difficulty::Expert) for (const Unit& u : w.units()) {
+        if (!u.alive || u.owner != self_ || u.plan || u.scripted || u.order.type != OrderType::Idle ||
+            (u.type != UnitType::Drone && u.type != UnitType::Watch && u.type != UnitType::Lift)) continue;
+        const UnitDef& d = w.def(u);
+        if (u.flight == Flight::Parked && !w.ready(u)) continue;
+        if (u.type == UnitType::Lift && u.riders.empty()) {
+            bool loading = false;
+            for (const Unit& r : w.units()) loading |= r.alive && r.order.type == OrderType::Board && r.order.target == u.id;
+            if (loading) continue;
+            Command board;
+            board.type = CommandType::Board;
+            board.target = u.id;
+            for (const auto& [id, role] : roles_) {
+                const Unit* soldier = w.unit(id);
+                if (role == Role::Army && soldier && !soldier->plan && soldier->order.type == OrderType::Idle &&
+                    w.def(*soldier).armor == Armor::Infantry && distance(soldier->pos, u.pos) < 24) board.units.push_back(id);
+                if (board.units.size() == 3) break;
+            }
+            if (!board.units.empty()) send(w, board);
+            else if (u.aloft()) order(w, {u.id}, CommandType::Retreat, {});
+            continue;
+        }
+        const Site* best = nullptr;
+        float limit = u.fuel * d.speed * 0.32f;
+        for (size_t i = 0; i < w.map().sites.size(); ++i) {
+            const Site& city = w.map().sites[i];
+            if (city.isProtected || !w.open(city.pos) || w.allied(self_, w.siteStates()[i].owner)) continue;
+            if (u.type == UnitType::Lift ? knownEnemyStrength(w, city.pos, 14) > 100 : w.vision(self_, city.pos) == 2) continue;
+            const float dist = distance(city.pos, u.pos);
+            if (dist < limit) { best = &city; limit = dist; }
+        }
+        if (!best) { if (u.aloft()) order(w, {u.id}, CommandType::Retreat, {}); continue; }
+        if (u.type == UnitType::Lift) {
+            const bool waiting = std::any_of(w.units().begin(), w.units().end(), [&](const Unit& r) {
+                return r.alive && r.order.type == OrderType::Board && r.order.target == u.id;
+            });
+            if (!waiting) order(w, {u.id}, CommandType::Land, best->pos);
+        } else {
+            Command recon;
+            recon.type = CommandType::SetPlan;
+            recon.what = 1;
+            recon.units = {u.id};
+            recon.stages = {{StageType::Recon, false, 1, best->pos}};
+            send(w, recon);
+        }
     }
     if (all.empty()) return;
     // Troops at the gates come first: helicopters meet them at once.

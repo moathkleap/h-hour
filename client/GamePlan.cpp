@@ -113,7 +113,7 @@ void Game::quickStage(Vec2 at, EntityId enemy, bool attack) {
 
 Rectangle Game::planBox() const {
     const Rectangle r = panelBox();
-    const float high = in_.touch ? 222 : 190;
+    const float high = in_.touch ? 172 : 190;
     return {r.x, ui_.h() - high - 8, r.width, high};
 }
 
@@ -125,8 +125,8 @@ void Game::drawPlanner() {
     if (const Plan* p = world_->plan(world_->unit(d.units[0])->plan); p && d.from < p->now && p->now <= d.stages.size()) d.from = p->now;  // it goes on meanwhile
     const Rectangle r = planBox();
     ui_.panel(r);
-    const float x = r.x + 10, high = in_.touch ? 44.0f : 34.0f;
-    float y = r.y + 10;
+    const float x = r.x + 10, high = in_.touch ? 32.0f : 34.0f;
+    float y = r.y + (in_.touch ? 6 : 10);
     const std::pair<StageType, const char*> tools[] = {{StageType::Move, "plan:move"}, {StageType::Attack, "plan:attack"}, {StageType::Defend, "plan:defend"}, {StageType::Recon, "plan:recon"}};
     for (int i = 0; i < 4; ++i) {
         const Rectangle b{x + 96 * static_cast<float>(i), y, 92, high};
@@ -140,7 +140,7 @@ void Game::drawPlanner() {
     }
     for (size_t i = 0; i < d.stages.size(); ++i) {
         const Stage& s = d.stages[i];
-        const Rectangle b{x + 64 * static_cast<float>(i), y, 60, in_.touch ? 48.0f : 46.0f};
+        const Rectangle b{x + 64 * static_cast<float>(i), y, 60, in_.touch ? 44.0f : 46.0f};
         const std::string name = "stage:" + std::to_string(i + 1);
         const bool past = i < d.from, hover = ui_.hot(name, b);
         ui_.box(b, d.pick == static_cast<int>(i) ? Color{34, 62, 90, 255} : Color{30, 37, 45, 255}, hover ? theme::gold : d.pick == static_cast<int>(i) ? theme::blue : Color{80, 90, 102, 255});
@@ -150,7 +150,7 @@ void Game::drawPlanner() {
         ui_.label(when, b.x + 30, b.y + 25, 12, theme::dim, Ui::Centre);
         if (hover && in_.pressed(Input::Left)) d.pick = static_cast<int>(i);
     }
-    y += (in_.touch ? 48 : 46) + 6;
+    y += (in_.touch ? 44 : 46) + 6;
     d.pick = std::min(d.pick, static_cast<int>(d.stages.size()) - 1);
     if (d.pick >= static_cast<int>(d.from)) {
         Stage& s = d.stages[static_cast<size_t>(d.pick)];
@@ -172,12 +172,15 @@ void Game::drawPlanner() {
         if (d.pick > static_cast<int>(d.from) && ui_.button("stage:earlier", pick("تقديم", "Earlier"), {x, toolsY, 86, high}, 15)) shift(-1);
         if (d.pick + 1 < static_cast<int>(d.stages.size()) && ui_.button("stage:later", pick("تأخير", "Later"), {x + 90, toolsY, 86, high}, 15)) shift(1);
         auto& limit = d.stages[static_cast<size_t>(d.pick)].timeout;
+        auto& support = d.stages[static_cast<size_t>(d.pick)].support;
+        if (ui_.button("stage:support", support ? pick("دعم +", "Allies +") + std::to_string(support) : pick("بلا دعم", "No wait"),
+                       {x + 319, toolsY, 124, high}, 15, support > 0)) support = support == 0 ? 1 : support == 1 ? 3 : support == 3 ? 6 : 0;
         const auto minutes = std::to_string(limit ? limit : 12);
         if (ui_.button("stage:limit", pick("مهلة ", "Limit ") + minutes + pick(" د", " min"), {x + 180, toolsY, 135, high}, 15))
             limit = limit == 0 ? 1 : limit == 1 ? 3 : limit == 3 ? 6 : 0;
     }
     if (const Plan* active = sharedPlan()) {
-        if (ui_.button("plan:pause", active->paused ? pick("استئناف", "Resume") : pick("تعليق", "Pause"), {x + 324, toolsY, 150, high}, 16)) {
+        if (ui_.button("plan:pause", active->paused ? pick("استئناف", "Resume") : pick("تعليق", "Pause"), {x + 447, toolsY, 93, high}, 16)) {
             Command c;
             c.type = CommandType::PausePlan;
             c.target = active->id;
@@ -185,7 +188,7 @@ void Game::drawPlanner() {
             send(c);
             return;
         }
-        if (ui_.button("plan:stop", pick("إيقاف الخطة", "Stop plan"), {x + 480, toolsY, 160, high}, 16)) {
+        if (ui_.button("plan:stop", pick("إيقاف الخطة", "Stop plan"), {x + 544, toolsY, 96, high}, 16)) {
             Command c;
             c.type = CommandType::Stop;
             for (const Unit& u : world_->units()) if (u.alive && u.plan == active->id && u.owner == me_) c.units.push_back(u.id);
@@ -280,6 +283,7 @@ std::string Game::groupLine() const {
 }
 
 std::string Game::planLine(const Plan& p) const {
+    if (p.paused) return pick("الخطة معلّقة", "Plan paused");
     if (p.paused) return pick("الخطة معلّقة", "Plan paused");
     if (p.now >= p.stages.size()) return p.home ? pick("انتهت الخطة: العودة إلى نقطة التجمع", "Plan done: back to the rally point") : pick("انتهت الخطة: الدفاع عن الموقع", "Plan done: holding the place");
     return pick("الخطة ", "Plan ") + std::to_string(p.now + 1) + "/" + std::to_string(p.stages.size()) + ": " + wordOf(p.stages[p.now].type);

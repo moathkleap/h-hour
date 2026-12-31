@@ -116,7 +116,7 @@ void Game::attacked(const Event& e) {
         }
     if (looking(e.pos)) return;  // the player sees it
     for (const auto& [at, until] : shunned_) if (now < until && distance(at, e.pos) < 2 * kReach) return;
-    if (!isBuildingId(e.id)) {  // a scout or two in trouble are worth a message, not a window
+    if (!isBuildingId(e.id)) {
         const Unit* hit = world_->unit(e.id);
         if ((!hit || !data_[hit->type].hold) && defenders(e.pos) < 3) return;
     }
@@ -385,7 +385,7 @@ void Game::drawReports() {
 
     const Rectangle close{x + wide - 30, y + 1, 28, 26};
     if (ui_.button("report:close", "×", close, 17)) {
-        shunned_.push_back({r.at, world_->seconds() + 45});
+        shunned_.push_back({r.at, world_->seconds() + static_cast<float>(alertInterval) + 15});
         reports_.erase(reports_.begin());
         glanced_ = false;
         glanceAge_ = 1;

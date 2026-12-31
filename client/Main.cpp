@@ -264,6 +264,7 @@ int main(int argc, char** argv) {
     audio.effects = settings.effects;
     audio.music = settings.music;
     audio.alerts = settings.alerts;
+    Game::alertInterval = settings.interval;
     Game::reportsMode = settings.reports;
     Game::cinema = in.scripted() ? 0 : settings.camera;  // scripts that want the event camera ask for it
     if (!tape.empty()) audio.record(tape);
@@ -307,7 +308,7 @@ int main(int argc, char** argv) {
     while (!WindowShouldClose() && !in.quit) {
         if (device::kPhone && !IsWindowFocused()) {  // the player left the app, and Android may end it at any time
             if (playing) game.leave();
-            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema, Game::reportsMode});
+            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema, Game::reportsMode, Game::alertInterval});
             device::sound(false);
             PollInputEvents();  // stops here until the app is back
             if (IsWindowFocused()) device::sound(true);
@@ -370,7 +371,7 @@ int main(int argc, char** argv) {
             const Menu::Choice c = choosing || online ? Menu::Choice::None : menu.draw(ui, in, files.when(), stars, screen.most());
             if (ui.presses != pressed) audio.play(synth::Cue::Click);
             audio.update({}, dt);
-            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema, Game::reportsMode});
+            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema, Game::reportsMode, Game::alertInterval});
             if (c == Menu::Choice::Continue) {
                 playing = game.resume(files.load());
                 menu.trouble = playing ? "" : pick("الملف المحفوظ تالف ولا يمكن فتحه", "The saved file is damaged and cannot be opened");

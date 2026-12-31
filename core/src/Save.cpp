@@ -39,6 +39,7 @@ std::string_view content(std::string_view bytes, uint32_t& version) {
 void stage(Archive& a, Stage& s) {
     a(s.type); a(s.clear); a(s.hold); a(s.pos); a(s.target);
     if (a.version >= 11) { a(s.timeout); a.require(s.timeout <= 30); }
+    if (a.version >= 12) { a(s.support); a.require(s.support <= 12); }
     a.require(s.type < StageType::Count && s.hold <= World::kHoldMax);
 }
 

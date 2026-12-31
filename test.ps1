@@ -47,7 +47,9 @@ if ($Ui) {
         @{ name = $s.BaseName; arguments = "--size $Size --script `"$copy`" $((Select-String '^# arguments: (.+)' $s.FullName).Matches.ForEach({ $_.Groups[1].Value }))"; timed = [bool](Select-String -Quiet '^expect ms' $s.FullName) }
     }
     # every running game needs up to 900 MB, so a PC that is short of memory runs fewer of them at once
-    $free = (Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1KB
+    # Restricted Windows sessions can deny CIM queries. Keep the serial fallback.
+    $memory = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $free = if ($memory) { $memory.FreeVirtualMemory / 1KB } else { 900 }
     $Parallel = [math]::Max(1, [math]::Min($Parallel, [math]::Floor($free / 900)))
     Invoke-Parts @($jobs | Where-Object { -not $_.timed }) "$root\bin\H-Hour.exe"
     $all = $done

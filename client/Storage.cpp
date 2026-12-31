@@ -50,9 +50,9 @@ Settings Storage::settings() const {
     Settings s;
     bool ok = false;
     const std::string text = gc::readFile(dir_ + "/settings.txt", ok);
-    int arabic = 1, shadows = 1, effects = 80, music = 50, rich = s.rich, alerts = -1, camera = s.camera, reports = s.reports;  // older files end after the music or the graphics
-    if (ok && std::sscanf(text.c_str(), "arabic %d shadows %d effects %d music %d graphics %d alerts %d camera %d reports %d", &arabic, &shadows, &effects, &music, &rich, &alerts, &camera, &reports) >= 4)
-        s = {arabic != 0, shadows != 0, static_cast<float>(std::clamp(effects, 0, 100)) / 100, static_cast<float>(std::clamp(music, 0, 100)) / 100, rich != 0, static_cast<float>(std::clamp(alerts < 0 ? effects : alerts, 0, 100)) / 100, std::clamp(camera, 0, 2), std::clamp(reports, 0, 2)};
+    int arabic = 1, shadows = 1, effects = 80, music = 50, rich = s.rich, alerts = -1, camera = s.camera, reports = s.reports, interval = s.interval;  // older files end after the music or the graphics
+    if (ok && std::sscanf(text.c_str(), "arabic %d shadows %d effects %d music %d graphics %d alerts %d camera %d reports %d interval %d", &arabic, &shadows, &effects, &music, &rich, &alerts, &camera, &reports, &interval) >= 4)
+        s = {arabic != 0, shadows != 0, static_cast<float>(std::clamp(effects, 0, 100)) / 100, static_cast<float>(std::clamp(music, 0, 100)) / 100, rich != 0, static_cast<float>(std::clamp(alerts < 0 ? effects : alerts, 0, 100)) / 100, std::clamp(camera, 0, 2), std::clamp(reports, 0, 2), std::clamp(interval, 15, 60)};
     return s;
 }
 
@@ -78,7 +78,7 @@ void Storage::keep(const Progress& p) const {
 
 void Storage::keep(const Settings& s) const {
     char text[128];
-    std::snprintf(text, sizeof text, "arabic %d\nshadows %d\neffects %.0f\nmusic %.0f\ngraphics %d\nalerts %.0f\ncamera %d\nreports %d\n", s.arabic, s.shadows, static_cast<double>(s.effects * 100), static_cast<double>(s.music * 100), s.rich, static_cast<double>(s.alerts * 100), s.camera, s.reports);
+    std::snprintf(text, sizeof text, "arabic %d\nshadows %d\neffects %.0f\nmusic %.0f\ngraphics %d\nalerts %.0f\ncamera %d\nreports %d\ninterval %d\n", s.arabic, s.shadows, static_cast<double>(s.effects * 100), static_cast<double>(s.music * 100), s.rich, static_cast<double>(s.alerts * 100), s.camera, s.reports, s.interval);
     write("settings.txt", text);
 }
 

@@ -178,7 +178,7 @@ bool Game::pictureRow(Rectangle r) {
     return shadows != render_.shadows || level != render_.wanted;
 }
 
-void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts, cinema, reportsMode}); }
+void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts, cinema, reportsMode, alertInterval}); }
 
 // ---------------------------------------------------------------- sound
 
@@ -480,7 +480,7 @@ void Game::tick() {
                 const Site* near = nullptr;
                 for (const Site& s : map_.sites) if (!near || distance(s.pos, centre) < distance(near->pos, centre)) near = &s;
                 const Unit* hit = world_->unit(e.id);
-                const bool base = isBuildingId(e.id), rig = hit && data_[hit->type].pump, told = alarmed_.count(near) && world_->seconds() - alarmed_[near] < 30;
+                const bool base = isBuildingId(e.id), rig = hit && data_[hit->type].pump, told = alarmed_.count(near) && !presentation::repeatAlarm(world_->seconds() - alarmed_[near], alertInterval);
                 if (told) { alarm_ = e.pos; lastAlarm_ = world_->seconds(); break; }
                 alarmed_[near] = world_->seconds();
                 audio_.play(base ? synth::Cue::Siren : synth::Cue::Alarm, base ? 0.9f : 0.6f);
@@ -593,7 +593,7 @@ void Game::simulate(float seconds) {
 Command Game::to(CommandType t) const { Command c; c.type = t; c.units = selectedUnits(); return c; }
 void Game::send(const Command& c) {
     const Result r = world_->execute(me_, c);
-    if (r == Result::Ok && !c.units.empty()) confirm(answer(c));
+    if (r == Result::Ok && (!c.units.empty() || c.type == CommandType::PausePlan)) confirm(answer(c));
     fail(r);
 }
 
@@ -1867,8 +1867,8 @@ Game::Exit Game::drawMenus() {
         ui_.label(pick(mission()->nameAr, mission()->nameEn), x + 20, 158, 24, theme::gold, Ui::Start, true);
         goalsHeight_ = drawGoals(x + 20, 202, 380, 16);
     }
-    const float top = in_.touch ? (ui_.h() - 540) / 2 : 146, step = in_.touch ? 47.5f : 49;
-    ui_.panel({cx - 190, top, 380, in_.touch ? 540.0f : 566.0f});
+    const float top = in_.touch ? (ui_.h() - 588) / 2 : 121, step = in_.touch ? 47.5f : 49;
+    ui_.panel({cx - 190, top, 380, in_.touch ? 588.0f : 615.0f});
     ui_.label(pick("إيقاف مؤقت", "Paused"), cx, top + (in_.touch ? 4 : 12), 32, theme::gold, Ui::Centre, true);
     float y = top + (in_.touch ? 56 : 68);
     const auto place = [&] { const Rectangle r{cx - 160, y, 320, step - 6}; y += step; return r; };
@@ -1881,13 +1881,17 @@ Game::Exit Game::drawMenus() {
     bool changed = (a || b || c) && in_.pressed(Input::Left);
     const Rectangle two = place();
     if (cameraButton({two.x, two.y, 126, two.height})) changed = true;
-    const std::string notices[] = {pick("كل الهجمات", "All raids"), pick("المهم فقط", "Major only"), pick("بلا نوافذ", "No popups")};
+    const std::string notices[] = {pick("الاشتباكات", "Battles"), pick("المهم فقط", "Major only"), pick("بلا نوافذ", "No popups")};
     if (ui_.button("reports:mode", notices[reportsMode], {two.x + 130, two.y, 102, two.height}, 15)) {
         reportsMode = (reportsMode + 1) % 3;
         std::erase_if(reports_, [](const Report& r) { return r.what == News::Attack && !presentation::show(reportsMode, r.severity); });
         changed = true;
     }
     if (ui_.button("language", pick("English", "العربية"), {two.x + 236, two.y, 84, two.height}, 18)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
+    if (row("reports:interval", pick("تكرار الإنذار كل ", "Repeat alarm every ") + std::to_string(alertInterval) + pick(" ث", " s"))) {
+        alertInterval = alertInterval == 15 ? 30 : alertInterval == 30 ? 60 : 15;
+        changed = true;
+    }
     if (pictureRow(place())) changed = true;
     if (row("restart", mission() ? pick("بدء المهمة من جديد", "Restart the mission") : pick("بدء المعركة من جديد", "Restart the battle"))) return Exit::Again;
     if (row("tomenu", pick("القائمة الرئيسية", "Main menu"))) { save(true); return Exit::Menu; }
@@ -1956,6 +1960,8 @@ double Game::metric(const std::string& n) const {
     if (n == "planned") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.plan; return c; }
     if (n == "stage" || n == "stages") { for (const Plan& p : world_->plans()) if (p.owner == me_) return n == "stage" ? p.now + 1 : static_cast<double>(p.stages.size()); return 0; }  // of the first plan
     if (n == "paused") return paused_;
+    if (n == "reportsMode") return reportsMode;
+    if (n == "alarmInterval") return alertInterval;
     if (n == "reports") return static_cast<double>(reports_.size());
     if (n == "attackers") return reports_.empty() ? 0 : reports_[0].strength;
     if (n == "live") return glanced_;           // the window has a picture
@@ -2061,7 +2067,13 @@ void Game::command(const std::string& verb, const std::vector<std::string>& a) {
             for (const Event& e : world_->events()) {
                 if (e.type != EventType::Shot) continue;
                 int near[2] = {0, 0};
-                for (const Unit& u : world_->units()) if (u.alive && distance(u.pos, e.pos) < 9) ++near[u.owner == me_ ? 0 : 1];
+                // Include both ends of a visible engagement. A ranged volley may begin
+                // well outside the opposing formation, especially with the new launchers.
+                if (!reveal_ && world_->vision(me_, e.pos) != 2 && world_->vision(me_, e.to) != 2) continue;
+                for (const Unit& u : world_->units()) {
+                    if (!u.alive || (u.owner != me_ && !reveal_ && !world_->sees(me_, u))) continue;
+                    if (std::min(distance(u.pos, e.pos), distance(u.pos, e.to)) < 9) ++near[u.owner == me_ ? 0 : 1];
+                }
                 if (std::min(near[0], near[1]) < num(1, 6)) continue;
                 lookAt((e.pos + e.to) * 0.5f);
                 want_ = rig_.distance = static_cast<float>(num(2, 22));

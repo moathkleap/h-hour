@@ -39,6 +39,7 @@ public:
     double metric(const std::string& name) const;
     static bool compare(double have, const std::string& op, double want);
     int failures = 0;
+    static inline int alertInterval = 30;
     static inline int reportsMode = 0;  // all, major, muted
     static inline int cinema = 2;  // the event camera: 0 off, 1 in the small window, 2 fills the screen for a moment
 

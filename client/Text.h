@@ -100,14 +100,14 @@ inline std::string about(gc::BuildingType t) {
     case BuildingType::Barracks: return pick("تدرب وحدات المشاة", "Trains infantry");
     case BuildingType::Factory: return pick("ينتج المركبات والدبابات والمدفعية", "Builds vehicles, tanks and artillery");
     case BuildingType::Logistics: return pick("دخل ثابت كل ثانية", "Steady income every second");
-    case BuildingType::Radar: return pick("يكشف منطقة واسعة حوله", "Reveals a wide area");
+    case BuildingType::Radar: return pick("كشف واسع وتشويش صاروخي من المستوى 5", "Wide view, missile jamming at level 5");
     case BuildingType::Research: return pick("منه ترتقي إلى المستويات الأعلى حتى السابع", "Takes you to the higher levels, up to the seventh");
     case BuildingType::Repair: return pick("يصلح المركبات القريبة منه", "Repairs vehicles nearby");
     case BuildingType::Turret: return pick("مدفع دفاعي يحتاج إلى الكهرباء", "Defensive gun, needs power");
     case BuildingType::OilPump: return pick("توضع على بئر نفط قربها إحدى وحداتك", "Goes on a well with one of your units near");
     case BuildingType::Refinery: return pick("تبيع النفط، ومعها آلة سحب وصهريج", "Sells oil; an extractor and a tanker free");
     case BuildingType::AirBase: return pick("مدرج وأربعة مواقف للوقود والذخيرة", "Runway and four places to refuel and rearm");
-    case BuildingType::Sam: return pick("تسقط الطائرات من بعيد، تحتاج الكهرباء", "Shoots down aircraft from afar, needs power");
+    case BuildingType::Sam: return pick("دفاع جوي واعتراض صواريخ من المستوى 6", "Air defence, missile interception at level 6");
     case BuildingType::Shipyard: return pick("يبني السفن ويصلحها، على الساحل فقط", "Builds and repairs ships, on the coast only");
     default: return "";
     }

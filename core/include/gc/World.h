@@ -38,7 +38,8 @@ struct Stage {
     Vec2 pos;
     EntityId target = 0;   // Attack: this one, or whatever is hostile there
     uint8_t timeout = 0;  // minutes, zero uses the safety deadline
-    bool operator==(const Stage& o) const { return timeout == o.timeout && type == o.type && clear == o.clear && hold == o.hold && pos.x == o.pos.x && pos.y == o.pos.y && target == o.target; }
+    uint8_t support = 0;  // wait for this many other armed allied units within six cells
+    bool operator==(const Stage& o) const { return support == o.support && timeout == o.timeout && type == o.type && clear == o.clear && hold == o.hold && pos.x == o.pos.x && pos.y == o.pos.y && target == o.target; }
 };
 struct Plan {
     uint16_t id = 0;

@@ -40,7 +40,7 @@ Result World::setPlan(PlayerId owner, const Command& c, std::vector<EntityId> id
 
     std::vector<Stage> stages = c.stages;
     for (Stage& s : stages) {
-        if (!std::isfinite(s.pos.x) || !std::isfinite(s.pos.y) || !map_.inside(s.pos) || s.type >= StageType::Count || s.hold > kHoldMax || s.timeout > 30) return Result::Invalid;
+        if (!std::isfinite(s.pos.x) || !std::isfinite(s.pos.y) || !map_.inside(s.pos) || s.type >= StageType::Count || s.hold > kHoldMax || s.timeout > 30 || s.support > 12) return Result::Invalid;
         if (!open(s.pos)) return Result::NotAllowed;
         if (s.target) {
             const Unit* tu = unit(s.target);
@@ -384,6 +384,15 @@ bool World::review(Plan& p) {
     } else if (p.met) {
         const uint32_t hold = std::max<uint32_t>(s.hold * 10u, s.type == StageType::Recon ? 5 : 0) * kSecond;
         done = tick_ - p.met >= hold && (!s.clear || calm >= 3 * kSecond);
+    }
+    if (done && s.support) {
+        int nearby = 0;
+        for (const Unit& ally : units_) {
+            if (!ally.alive || ally.plan == p.id || !allied(ally.owner, p.owner) || !def(ally).weapon.armed() ||
+                (def(ally).flies() && !ally.aloft()) || distance(ally.pos, s.pos) > 6) continue;
+            if (++nearby == s.support) break;
+        }
+        done = nearby >= s.support;
     }
     // Bound even a permanently contested area or a badly split force.
     if (!done && tick_ - p.since >= (s.timeout ? s.timeout : 12u) * 60 * kSecond) lost = true;

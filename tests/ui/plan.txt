@@ -4,6 +4,7 @@ press start
 wait 3
 press units:page
 wait 1
+shot OUT/plan1_specialists.png
 press units:page
 wait 1
 press build:power
@@ -46,6 +47,8 @@ wait 1
 press stage:earlier
 wait 1
 press stage:later
+wait 1
+press stage:support
 wait 1
 press stage:limit
 wait 1

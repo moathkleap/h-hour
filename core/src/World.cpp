@@ -455,10 +455,10 @@ uint64_t World::hash() const {
     };
     mix(tick_);
     for (const Unit& u : units_)
-        if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.level); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
+        if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.level); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); mix(r.level); } }
     for (const Building& b : buildings_)
         if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.level); mix(b.upgrade); mix(b.progress); mix(b.oil); }
-    for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); mix(p.paused); mix(p.pausedAt); for (const Stage& s : p.stages) mix(s.timeout); }
+    for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); mix(p.paused); mix(p.pausedAt); for (const Stage& s : p.stages) { mix(s.timeout); mix(s.support); } }
     for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); mix(s.ready); }
     for (const Player& p : players_) { const Money m = p.ledger.balance(); mix(m); mix(p.tech); for (uint32_t t : p.peril) mix(t); }
     for (const MissionState::GoalState& g : mission_.goals) { mix(g.status); mix(g.have); }
@@ -651,6 +651,9 @@ Result World::carryOut(PlayerId p, const Command& c) {
                 group.since += delay; group.quiet += delay;
                 if (group.met) group.met += delay;
                 if (group.there) group.there += delay;
+                if (group.home && group.now == group.stages.size()) {
+                    for (Unit& u : units_) if (u.alive && u.plan == group.id && def(u).floats()) dock(u);
+                }
                 group.pausedAt = 0;
             }
             return Result::Ok;
@@ -764,7 +767,8 @@ void World::orderGroup(PlayerId p, const std::vector<EntityId>& ids, OrderType t
         for (const auto* part : {&flying, &rolling, &sailing}) if (!part->empty()) orderGroup(p, *part, type, goal, target);
         return;
     }
-    const float spacing = !flying.empty() ? 2.2f : !sailing.empty() ? 2.4f : 1.3f;
+    float spacing = !flying.empty() ? 2.2f : !sailing.empty() ? 2.4f : 1.3f;
+    for (EntityId id : ids) spacing = std::max(spacing, def(*unit(id)).radius * 2 + 0.08f);
     // Formation: grid points around the goal, nearest first. Units closest to it take the inner places.
     std::vector<Vec2> offsets;
     const int r = static_cast<int>(std::sqrt(static_cast<float>(ids.size()))) + 3;
@@ -1321,7 +1325,10 @@ bool World::follow(Unit& u, Vec2 goal, Vec2 slot) {
         if (out >= 0) drive(u, map_.centre(out), 0);
         return out < 0;
     }
-    if (left < 9 && nav_.lineClear(m, u.pos, slot, 255)) {
+    // A convoy can hang on a diagonal corner. Fall back to the adjacent flow cell
+    // until progress resumes, without allocating a second route for each straggler.
+    const bool stuck = left < 18 && u.stall > 8;
+    if (!stuck && left < 9 && nav_.lineClear(m, u.pos, slot, 255)) {
         drive(u, slot, left);
         return false;
     }
@@ -1336,7 +1343,7 @@ bool World::follow(Unit& u, Vec2 goal, Vec2 slot) {
     // Look a few cells ahead and cut straight across when that is no slower.
     const uint8_t worst = std::max(nav_.cost(m, here), nav_.cost(m, cell));
     Vec2 waypoint = map_.centre(cell);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; !stuck && i < 5; ++i) {
         const int n = field.next(cell);
         if (n == cell || !nav_.lineClear(m, u.pos, map_.centre(n), worst)) break;
         cell = n;
@@ -1367,10 +1374,11 @@ void World::drive(Unit& u, Vec2 waypoint, float stopWithin) {
     const Vec2 dir = left < 0.7f ? to * (1 / left) : direction(u.heading);
     const Vec2 p = u.pos + dir * step;
     const auto ok = [&](Vec2 q) { return map_.inside(q) && (!cost || nav_.passable(d.move, q)); };
+    const Vec2 was = u.pos;
     if (ok(p)) u.pos = p;
     else if (ok({p.x, u.pos.y})) u.pos.x = p.x;
     else if (ok({u.pos.x, p.y})) u.pos.y = p.y;
-    u.moving = step > 0;
+    u.moving = was.x != u.pos.x || was.y != u.pos.y;
 }
 
 void World::separate() {
