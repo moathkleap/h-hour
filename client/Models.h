@@ -29,7 +29,7 @@ const std::vector<ModelPlan>& shipPlans();       // after the aircraft: Ships.cp
 const ModelPlan &helicopterPlan(), &fighterPlan(), &bomberPlan(), &airbasePlan(), &samPlan();  // Aircraft.cpp
 
 struct TownPlan {
-    enum Kind : unsigned char { Villa, OldHouse, Flats, Shop, Office, Tower, Mosque, Warehouse, Count };
+    enum Kind : unsigned char { Villa, OldHouse, Flats, Shop, Office, Tower, Mosque, Warehouse, Landmark, Count };
     void (*body)(Builder&);
     Kind kind;
 };
