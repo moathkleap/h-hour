@@ -155,6 +155,32 @@ void map_sites_reachable_and_holy_cities_closed() {
     CHECK(open == 31 && closed == 2);
 }
 
+void five_saudi_landmark_cities_persist_under_attack() {
+    const struct LandmarkCity { const char* id; Vec2 expected; } cities[] = {
+        {"riyadh", {256.5f, 175.5f}}, {"jeddah", {104.5f, 244.5f}}, {"dammam", {325.5f, 135.5f}},
+        {"kharj", {269.5f, 185.5f}}, {"jizan", {172.5f, 347.5f}},
+    };
+    for (const LandmarkCity& city : cities) {
+        const Site* site = gMap.site(city.id);
+        CHECK(site && distance(site->pos, city.expected) < 0.01f);
+        if (!site) continue;
+        const size_t number = static_cast<size_t>(site - gMap.sites.data());
+        World w(gData, gMap, duel());
+        const EntityId target = w.spawnUnit(0, UnitType::Mbt, site->pos + Vec2{0.4f, 0});
+        const EntityId attacker = w.spawnUnit(1, UnitType::Mbt, site->pos + Vec2{6, 0});
+        run(w, 0.5f);
+        Command attack = on(CommandType::Attack, target);
+        attack.units = {attacker};
+        CHECK(w.execute(1, attack) == Result::Ok);
+        run(w, 5);
+        CHECK(w.siteStates().size() == gMap.sites.size());
+        CHECK(w.siteStates()[number].ready >= World::kLeastReady && w.siteStates()[number].ready <= 1);
+        CHECK(w.siteStates()[number].ready < 1);  // combat disrupts city services, never the geographic landmark
+        CHECK(gMap.site(city.id) == site && gMap.site(city.id)->id == city.id);
+        CHECK(!w.player(0).defeated);
+    }
+}
+
 void map_rejects_damaged_files() {
     CHECK(!Map{}.load("", gSites, gOil).empty());
     CHECK(!Map{}.load(std::string_view(gMapBytes).substr(0, gMapBytes.size() - 1), gSites, gOil).empty());
@@ -3899,7 +3925,7 @@ const Test kTests[] = {
     T(city_under_attack_works_less_but_never_falls_to_ruins), T(city_lost_is_no_defeat_but_headquarters_is), T(city_of_ones_own_gives_land_for_building), T(land_that_slopes_is_levelled_for_money), T(land_has_three_districts_around_every_city), T(land_around_jizan_is_enough_for_large_bases), T(city_state_is_saved_and_sent),
     T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
-    T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
+    T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(five_saudi_landmark_cities_persist_under_attack), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
     T(base_production_cancel_sell_and_queue_limit), T(base_technology_unlocks_tanks),
