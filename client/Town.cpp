@@ -169,6 +169,75 @@ void warehouse(Builder& b) {
     b.container({0.0f, 0, 0.29f}, 0, {178, 72, 44, Corrugated});
 }
 
+// Permanent silhouettes at the centre of the five strategic cities. These are geographic set pieces, not buildings.
+void riyadhLandmark(Builder& b) {
+    b.box({0, -0.1f, 0}, {0.82f, 0.16f, 0.72f}, kStone, 0.012f);
+    for (float x : {-0.24f, 0.24f}) {
+        b.walls({x, 0, 0}, {0.18f, 1.75f, 0.28f}, Glass, {132, 168, 188, Glass}, 12, 0.09f, kRoof, 0.035f);
+        b.box({x, 1.76f, 0}, {0.21f, 0.08f, 0.31f}, kSteel, 0.006f);
+    }
+    b.box({0, 1.38f, 0}, {0.34f, 0.16f, 0.28f}, kSteel, 0.008f);  // the Kingdom Centre bridge and crown
+    b.box({0, 1.47f, 0}, {0.19f, 0.035f, 0.20f}, kGlass, 0.004f);
+    b.tube({0, 1.82f, 0}, {0, 2.20f, 0}, 0.014f, 0.004f, kSteel, 8);
+    b.tube({0.57f, 0, 0.05f}, {0.57f, 1.22f, 0.05f}, 0.15f, 0.10f, {148, 176, 188, Glass}, 12);
+    b.tube({0.57f, 1.22f, 0.05f}, {0.57f, 1.37f, 0.05f}, 0.11f, 0.02f, kSteel, 12);
+}
+
+void jeddahLandmark(Builder& b) {
+    b.slab({0, -0.1f, 0}, {0.75f, 0.15f, 0.62f}, {214, 224, 226, Concrete}, {126, 174, 190, Glass}, 0.01f);
+    // A slender, tapering coastal tower with three wings and a long spire.
+    for (int i = 0; i < 12; ++i) {
+        const float y = 0.08f + i * 0.19f, r = 0.19f - i * 0.010f;
+        b.tube({0, y, 0}, {0, y + 0.17f, 0}, r, r * 0.94f, {142, 184, 196, Glass}, 12, false);
+    }
+    b.tube({0, 2.22f, 0}, {0, 3.05f, 0}, 0.026f, 0.003f, kSteel, 8);
+    for (float a : {0.0f, 2.094f, 4.188f}) {
+        const Vector3 d{std::cos(a), 0, std::sin(a)};
+        b.beam({0, 0.22f, 0}, {d.x * 0.46f, 0.15f, d.z * 0.46f}, 0.018f, kSteel);
+        b.box({d.x * 0.46f, 0.12f, d.z * 0.46f}, {0.30f, 0.08f, 0.28f}, kConcrete, 0.006f);
+    }
+}
+
+void dammamLandmark(Builder& b) {
+    b.slab({0, -0.1f, 0}, {0.88f, 0.16f, 0.72f}, kStone, {206, 222, 224, Concrete}, 0.012f);
+    // Port gantry, storage tanks and a radar dome establish the Gulf industrial skyline.
+    for (float x : {-0.43f, 0.43f}) b.lattice({x, 0, 0}, 1.35f, 0.055f, 0.055f, 10, 0.012f, kRed);
+    b.truss({-0.43f, 1.30f, 0}, {0.43f, 1.30f, 0}, 0.07f, 12, 0.016f, kRed);
+    b.box({-0.17f, 0.62f, 0.12f}, {0.31f, 1.20f, 0.28f}, {142, 176, 188, Glass}, 0.008f);
+    for (float x : {0.17f, 0.42f}) {
+        b.tube({x, 0, -0.22f}, {x, 0.52f, -0.22f}, 0.14f, 0.14f, kWhite, 16);
+        b.tube({x, 0.52f, -0.22f}, {x, 0.59f, -0.22f}, 0.14f, 0.10f, kSteel, 16);
+    }
+    b.box({-0.42f, 0.14f, 0.30f}, {0.25f, 0.26f, 0.22f}, kConcrete, 0.006f);
+    b.tube({-0.42f, 0.27f, 0.30f}, {-0.42f, 0.44f, 0.30f}, 0.085f, 0.085f, {130, 174, 190, Glass}, 16);
+}
+
+void kharjLandmark(Builder& b) {
+    b.slab({0, -0.1f, 0}, {0.84f, 0.16f, 0.72f}, {192, 180, 142, Concrete}, {114, 142, 82, Sand}, 0.01f);
+    // Grain silos, an elevated water tank and irrigated field rows mark the agricultural region.
+    for (float x : {-0.34f, -0.10f, 0.14f}) {
+        b.tube({x, 0, -0.08f}, {x, 0.70f, -0.08f}, 0.105f, 0.105f, kWhite, 16);
+        b.tube({x, 0.70f, -0.08f}, {x, 0.83f, -0.08f}, 0.105f, 0.018f, kSteel, 16);
+    }
+    b.lattice({0.42f, 0, 0.10f}, 0.95f, 0.10f, 0.10f, 8, 0.012f, kSteel);
+    b.tube({0.42f, 0.95f, 0.10f}, {0.42f, 1.25f, 0.10f}, 0.24f, 0.20f, {124, 164, 182, Glass}, 18);
+    b.tube({0.42f, 1.25f, 0.10f}, {0.42f, 1.32f, 0.10f}, 0.20f, 0.12f, kSteel, 18);
+    for (float x : {-0.42f, -0.24f, -0.06f, 0.12f}) b.box({x, 0.015f, 0.33f}, {0.08f, 0.02f, 0.36f}, {84, 118, 58, Sand}, 0);
+}
+
+void jizanLandmark(Builder& b) {
+    b.slab({0, -0.1f, 0}, {0.90f, 0.16f, 0.70f}, {210, 224, 220, Concrete}, {82, 148, 164, Glass}, 0.012f);
+    // A working Red Sea port, with a lighthouse, container stacks and a compact industrial skyline.
+    b.tube({-0.35f, 0, -0.12f}, {-0.35f, 0.92f, -0.12f}, 0.095f, 0.055f, kWhite, 16);
+    b.box({-0.35f, 0.90f, -0.12f}, {0.16f, 0.10f, 0.16f}, kRed, 0.004f);
+    b.ball({-0.35f, 0.98f, -0.12f}, 0.065f, kBeacon, 12);
+    b.lattice({0.12f, 0, -0.02f}, 1.16f, 0.06f, 0.06f, 9, 0.013f, kYellow);
+    b.truss({0.12f, 1.10f, -0.02f}, {0.62f, 1.10f, -0.02f}, 0.05f, 8, 0.014f, kYellow);
+    for (int i = 0; i < 3; ++i) b.container({0.10f + 0.18f * i, 0.12f, 0.30f}, i % 2, i == 1 ? Paint{178, 72, 44, Corrugated} : Paint{56, 108, 132, Corrugated});
+    b.box({-0.10f, 0.43f, -0.36f}, {0.20f, 0.86f, 0.18f}, {142, 180, 192, Glass}, 0.008f);
+    b.tube({0.47f, 0, -0.32f}, {0.47f, 1.20f, -0.32f}, 0.08f, 0.05f, kConcrete, 12);
+}
+
 }  // namespace
 
 const std::vector<TownPlan>& townPlans() {
@@ -177,6 +246,8 @@ const std::vector<TownPlan>& townPlans() {
         {flats4, TownPlan::Flats}, {flats5, TownPlan::Flats}, {flats6, TownPlan::Flats}, {shops, TownPlan::Shop},
         {office, TownPlan::Office}, {office2, TownPlan::Office}, {towerA, TownPlan::Tower}, {towerB, TownPlan::Tower}, {towerC, TownPlan::Tower},
         {mosque, TownPlan::Mosque}, {warehouse, TownPlan::Warehouse},
+        {riyadhLandmark, TownPlan::Landmark}, {jeddahLandmark, TownPlan::Landmark}, {dammamLandmark, TownPlan::Landmark},
+        {kharjLandmark, TownPlan::Landmark}, {jizanLandmark, TownPlan::Landmark},
     };
     return plans;
 }
