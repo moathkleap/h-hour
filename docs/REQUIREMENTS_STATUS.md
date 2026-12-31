@@ -32,6 +32,8 @@ This checklist records the implementation state observed in the 0.5.0 source bef
 - [ ] Reassess the five major cities' strategic protection semantics. Keep their geographic models permanent while preserving the current capture and readiness mechanics unless game rules are explicitly changed.
 - [ ] Build the game and run core/UI/network tests after each implementation phase.
 
-## Validation blocker
+## Validation
 
-The Windows build script's Zig 0.17.1 compiler currently fails to rename its temporary object files into the cache in this sandbox (`failed to rename ... Unexpected`), before linking. The new sources therefore still need a successful build and test run in GitHub Actions or a working local toolchain.
+- [x] GitHub Actions run 37 completed successfully: Linux and Windows builds, Android build, Windows core tests, Linux core tests, all four Linux UI partitions and the downloaded Windows program scenarios under Wine.
+- [x] `git diff --check` passed locally.
+- [ ] The full gameplay specification remains broader than this phase; see the remaining work above.
