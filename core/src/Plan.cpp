@@ -40,7 +40,7 @@ Result World::setPlan(PlayerId owner, const Command& c, std::vector<EntityId> id
 
     std::vector<Stage> stages = c.stages;
     for (Stage& s : stages) {
-        if (!std::isfinite(s.pos.x) || !std::isfinite(s.pos.y) || !map_.inside(s.pos) || s.type >= StageType::Count || s.hold > kHoldMax) return Result::Invalid;
+        if (!std::isfinite(s.pos.x) || !std::isfinite(s.pos.y) || !map_.inside(s.pos) || s.type >= StageType::Count || s.hold > kHoldMax || s.timeout > 30) return Result::Invalid;
         if (!open(s.pos)) return Result::NotAllowed;
         if (s.target) {
             const Unit* tu = unit(s.target);
@@ -65,6 +65,7 @@ Result World::setPlan(PlayerId owner, const Command& c, std::vector<EntityId> id
         Plan& p = plans_[static_cast<size_t>(old - plans_.data())];
         bool goesOn = p.now < stages.size() && !(p.now >= p.stages.size() && p.home);
         for (size_t i = 0; goesOn && i <= p.now && i < p.stages.size(); ++i) goesOn = p.stages[i] == stages[i];
+        if (p.paused && (!goesOn || p.now >= p.stages.size())) return Result::Busy;
         const bool finished = p.now >= p.stages.size();
         p.stages = std::move(stages);
         p.home = c.what & 1;
@@ -174,6 +175,7 @@ bool World::review(Plan& p) {
     std::vector<Unit*> troops, wing;
     for (Unit& u : units_) if (u.alive && u.plan == p.id) (u.flight == Flight::None ? troops : wing).push_back(&u);
     if ((troops.empty() && wing.empty()) || players_[p.owner].defeated) return false;
+    if (p.paused) return true;
     const Stage s = current(p);
     const bool last = p.now >= p.stages.size(), homeward = last && p.home;
     const bool passes = s.type == StageType::Recon && !s.clear;  // looks around and leaves the fighting to others
@@ -366,6 +368,10 @@ bool World::review(Plan& p) {
     if (danger > 0 || airborne || !prey.empty()) p.quiet = tick_;
     if (last && !homeward) return true;  // holds the place until told otherwise
     if (homeward) {
+        if (!p.met && tick_ - p.since > 12 * 60 * kSecond) {
+            emit({EventType::StageLost, s.pos, {}, p.owner, p.now, p.id});
+            return false;
+        }
         if (!p.met) return true;
         emit({EventType::PlanDone, s.pos, {}, p.owner, static_cast<uint8_t>(p.stages.size()), p.id});
         return false;
@@ -379,6 +385,8 @@ bool World::review(Plan& p) {
         const uint32_t hold = std::max<uint32_t>(s.hold * 10u, s.type == StageType::Recon ? 5 : 0) * kSecond;
         done = tick_ - p.met >= hold && (!s.clear || calm >= 3 * kSecond);
     }
+    // Bound even a permanently contested area or a badly split force.
+    if (!done && tick_ - p.since >= (s.timeout ? s.timeout : 12u) * 60 * kSecond) lost = true;
     if (!done && !lost) return true;
     emit({lost ? EventType::StageLost : EventType::StageDone, s.pos, {}, p.owner, p.now, p.id});
     ++p.now;

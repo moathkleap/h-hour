@@ -38,6 +38,7 @@ std::string_view content(std::string_view bytes, uint32_t& version) {
 
 void stage(Archive& a, Stage& s) {
     a(s.type); a(s.clear); a(s.hold); a(s.pos); a(s.target);
+    if (a.version >= 11) { a(s.timeout); a.require(s.timeout <= 30); }
     a.require(s.type < StageType::Count && s.hold <= World::kHoldMax);
 }
 
@@ -55,10 +56,10 @@ void World::io(Archive& a) {
     const auto angle = [&](float& f) { a(f); a.require(std::fabs(f) < 100); };
 
     // The map and rules this battle was played on.
-    for (size_t n : {static_cast<size_t>(map_.w), static_cast<size_t>(map_.h), map_.sites.size(), map_.wells.size(), players_.size(), static_cast<size_t>(kUnitTypes), static_cast<size_t>(kBuildingTypes)}) {
+    for (size_t n : {static_cast<size_t>(map_.w), static_cast<size_t>(map_.h), map_.sites.size(), map_.wells.size(), players_.size(), static_cast<size_t>(a.version < 6 ? 16 : a.version < 11 ? 17 : kUnitTypes), static_cast<size_t>(kBuildingTypes)}) {
         uint32_t v = static_cast<uint32_t>(n);
         a(v);
-        a.require(v == n || (a.version < 6 && n == kUnitTypes && v == n - 1));  // before the oil extractor there was one type less
+        a.require(v == n);
     }
     if (!a.ok()) return;
 
@@ -151,6 +152,10 @@ void World::io(Archive& a) {
             a.list(p.stages, [&](Stage& s) { stage(a, s); a.require(map_.inside(s.pos)); });
             place(p.back);
             for (uint32_t* t : {&p.since, &p.there, &p.met, &p.quiet}) { a(*t); a.require(*t <= tick_); }
+            if (a.version >= 11) {
+                a(p.paused); a(p.pausedAt);
+                a.require(p.paused ? p.pausedAt <= tick_ && p.pausedAt >= std::max({p.since, p.met, p.there, p.quiet}) : !p.pausedAt);
+            }
             a(p.hurt); a(p.pace); a(p.road);
             a.require(p.id != 0 && !p.stages.empty() && p.stages.size() <= static_cast<size_t>(kStagesMax) && p.now <= p.stages.size() && p.pace >= 0 && p.pace < 50 && p.road <= MoveClass::Count);
         });
@@ -192,7 +197,7 @@ void AiPlayer::io(Archive& a) {
     const auto known = [&](Known& k) { a(k.pos); a(k.type); a(k.seen); if (a.version >= 10) { a(k.level); a.require(k.level >= 1 && k.level <= kLevels); } a.require(k.type < std::max(kUnitTypes, kBuildingTypes)); };
     a(self_);
     a(difficulty_);
-    a.require(difficulty_ <= Difficulty::Hard);
+    a.require(difficulty_ <= Difficulty::Expert);
     a(rng_);
     a(home_);
     a(plan_);

@@ -158,7 +158,7 @@ private:
     std::vector<float> fogNow_;
     std::vector<unsigned char> fogPixels_, fogViewPixels_;
     std::vector<Pose> before_, after_;
-    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; };
+    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; bool permanent = false; };
     std::vector<std::vector<CityBlock>> cities_;
     static constexpr int kFine = 4;              // road mask squares per cell side
     std::vector<bool> roadMask_;                  // where roads really run, finer than the map cells

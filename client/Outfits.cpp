@@ -174,6 +174,18 @@ void land(Builder& b, gc::UnitType t, int tier, bool head) {
 void outfit(Builder& b, gc::UnitType t, int tier, bool head) {
     using gc::UnitType;
     if (tier <= 0) return;
+    switch (t) {
+    case UnitType::LightTank: t = UnitType::Ifv; break;
+    case UnitType::HeavyTank: t = UnitType::Mbt; break;
+    case UnitType::Lance: case UnitType::Rockets: t = UnitType::Recon; break;
+    case UnitType::Lift: t = UnitType::Helicopter; break;
+    case UnitType::Watch: t = UnitType::Bomber; break;
+    case UnitType::Sentinel: t = UnitType::Rifle; break;
+    case UnitType::Scout: soldiers(b, {{0.16f, 0, 0.05f}, {-0.03f, 0.17f, 0.25f}}, tier); break;
+    case UnitType::Drone: case UnitType::Ucav: b.ball({0, 0.095f, 0}, 0.02f * tier, kGlow, 8); break;
+    case UnitType::Walker: if (head) shield(b, -0.08f, 0.14f, 0.14f); break;
+    default: break;
+    }
     if (t == UnitType::Rifle) soldiers(b, {{0.16f, 0, 0.05f}, {0, -0.17f, -0.2f}, {-0.03f, 0.17f, 0.25f}, {-0.2f, -0.02f, 0}}, tier);
     else if (t == UnitType::AntiTank) soldiers(b, {{0.12f, -0.1f, 0}, {0.02f, 0.15f, 0.12f}, {-0.18f, 0, -0.1f}}, tier);
     else if (t == UnitType::Helicopter || t == UnitType::Fighter || t == UnitType::Bomber) { if (!head) aircraft(b, t, tier); }

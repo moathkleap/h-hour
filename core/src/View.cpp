@@ -112,7 +112,7 @@ void purse(Archive& a, Player& p, Money& balance) {
 }
 // A player's own plans, as far as they have to be shown.
 void plans(Archive& a, std::vector<Plan>& list) {
-    a.list(list, [&](Plan& p) { a(p.id); a(p.home); a(p.now); a(p.back); a(p.since); a(p.met); a.list(p.stages, [&](Stage& s) { stage(a, s); }); });
+    a.list(list, [&](Plan& p) { a(p.id); a(p.home); a(p.now); a(p.back); a(p.since); a(p.met); a(p.paused); a(p.pausedAt); a.list(p.stages, [&](Stage& s) { stage(a, s); }); });
     a.require(list.size() <= static_cast<size_t>(World::kUnitCap));
 }
 enum : uint8_t { kOwn = 1, kOthers = 2, kExplored = 4, kOver = 8, kPlans = 16 };

@@ -113,7 +113,7 @@ void Game::quickStage(Vec2 at, EntityId enemy, bool attack) {
 
 Rectangle Game::planBox() const {
     const Rectangle r = panelBox();
-    const float high = in_.touch ? 172 : 150;
+    const float high = in_.touch ? 222 : 190;
     return {r.x, ui_.h() - high - 8, r.width, high};
 }
 
@@ -163,6 +163,37 @@ void Game::drawPlanner() {
         }
         if (ui_.button("stage:drop", pick("حذف", "Remove"), {x + 298, y, 84, high}, 15)) { d.stages.erase(d.stages.begin() + d.pick); d.pick = static_cast<int>(d.stages.size()) - 1; }
     } else if (d.pick >= 0) ui_.label(pick("هذه المرحلة انتهت", "This stage is over"), x + 4, y + (high - 18) / 2, 15, theme::dim);
+    const float toolsY = y + high + 6;
+    if (d.pick >= static_cast<int>(d.from)) {
+        const auto shift = [&](int step) {
+            std::swap(d.stages[static_cast<size_t>(d.pick)], d.stages[static_cast<size_t>(d.pick + step)]);
+            d.pick += step;
+        };
+        if (d.pick > static_cast<int>(d.from) && ui_.button("stage:earlier", pick("تقديم", "Earlier"), {x, toolsY, 86, high}, 15)) shift(-1);
+        if (d.pick + 1 < static_cast<int>(d.stages.size()) && ui_.button("stage:later", pick("تأخير", "Later"), {x + 90, toolsY, 86, high}, 15)) shift(1);
+        auto& limit = d.stages[static_cast<size_t>(d.pick)].timeout;
+        const auto minutes = std::to_string(limit ? limit : 12);
+        if (ui_.button("stage:limit", pick("مهلة ", "Limit ") + minutes + pick(" د", " min"), {x + 180, toolsY, 135, high}, 15))
+            limit = limit == 0 ? 1 : limit == 1 ? 3 : limit == 3 ? 6 : 0;
+    }
+    if (const Plan* active = sharedPlan()) {
+        if (ui_.button("plan:pause", active->paused ? pick("استئناف", "Resume") : pick("تعليق", "Pause"), {x + 324, toolsY, 150, high}, 16)) {
+            Command c;
+            c.type = CommandType::PausePlan;
+            c.target = active->id;
+            c.what = !active->paused;
+            send(c);
+            return;
+        }
+        if (ui_.button("plan:stop", pick("إيقاف الخطة", "Stop plan"), {x + 480, toolsY, 160, high}, 16)) {
+            Command c;
+            c.type = CommandType::Stop;
+            for (const Unit& u : world_->units()) if (u.alive && u.plan == active->id && u.owner == me_) c.units.push_back(u.id);
+            send(c);
+            draft_.reset();
+            return;
+        }
+    }
     const bool go = !d.stages.empty() && ui_.button("plan:go", d.from ? pick("نفّذ التعديل", "Apply") : pick("ابدأ الخطة", "Start the plan"), {x + 392, y, 150, high}, 17, true);
     if (ui_.button("plan:cancel", pick("إلغاء", "Cancel"), {x + 546, y, 94, high}, 16)) { draft_.reset(); return; }
     if (go) sendPlan();
@@ -249,6 +280,7 @@ std::string Game::groupLine() const {
 }
 
 std::string Game::planLine(const Plan& p) const {
+    if (p.paused) return pick("الخطة معلّقة", "Plan paused");
     if (p.now >= p.stages.size()) return p.home ? pick("انتهت الخطة: العودة إلى نقطة التجمع", "Plan done: back to the rally point") : pick("انتهت الخطة: الدفاع عن الموقع", "Plan done: holding the place");
     return pick("الخطة ", "Plan ") + std::to_string(p.now + 1) + "/" + std::to_string(p.stages.size()) + ": " + wordOf(p.stages[p.now].type);
 }

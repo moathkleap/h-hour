@@ -29,16 +29,23 @@ std::string Game::placeOf(Vec2 at) const {
 
 void Game::size(Report& r) const {
     r.seen = {};
+    Vec2 centre{};
     PlayerId foe = kNeutral;
     for (const Unit& u : world_->units()) {
         const UnitDef& d = data_[u.type];
         if (!u.alive || !world_->foe(me_, u.owner) || !d.weapon.armed() || distance(u.pos, r.at) > kReach || (!reveal_ && !world_->sees(me_, u))) continue;
+        centre = centre + u.pos;
         foe = u.owner;
-        ++r.seen[d.floats() ? Fleet : d.hovers() ? Rotors : d.flies() ? Jets : u.type == UnitType::Artillery ? Guns : u.type == UnitType::AntiTank || u.type == UnitType::AntiAir ? Rockets
-                 : u.type == UnitType::Mbt ? Tanks : d.move == MoveClass::Foot ? Foot : Wheels];
+        ++r.seen[d.floats() ? Fleet : d.hovers() ? Rotors : d.flies() ? Jets : u.type == UnitType::Artillery || u.type == UnitType::Rockets || u.type == UnitType::Lance ? Guns : u.type == UnitType::AntiTank || u.type == UnitType::AntiAir ? Rockets
+                 : d.armor == Armor::Heavy || u.type == UnitType::LightTank ? Tanks : d.move == MoveClass::Foot ? Foot : Wheels];
     }
     r.strength = 0;
     for (int n : r.seen) r.strength += n;
+    const Vec2 offset = r.strength ? centre * (1.f / static_cast<float>(r.strength)) - r.at : Vec2{};
+    r.bearing = length(offset) < 1 ? pick("غير محدد", "Unclear") :
+        std::abs(offset.x) > std::abs(offset.y) ? (offset.x > 0 ? pick("شرق", "East") : pick("غرب", "West")) :
+        (offset.y > 0 ? pick("جنوب", "South") : pick("شمال", "North"));
+    r.severity = presentation::threat(r.strength, r.base, r.hq);
     const int armour = r.seen[Tanks] + r.seen[Wheels], sky = r.seen[Rotors] + r.seen[Jets], men = r.seen[Foot] + r.seen[Rockets];
     const auto most = [&](int n) { return n * 5 >= r.strength * 3; };
     const std::string place = placeOf(r.at);
@@ -97,9 +104,13 @@ Vec2 Game::middle(Vec2 at) const {
 
 void Game::attacked(const Event& e) {
     const float now = world_->seconds();
+    if (reportsMode == 2) return;
+    const Building* b = world_->building(e.id);
+    const bool hq = b && b->type == BuildingType::Hq;
     for (Report& r : reports_)
         if (r.what == News::Attack && distance(r.at, e.pos) < kReach + 3) {
             r.last = now;
+            if (hq) { r.hq = true; r.victim = nameOf(data_[b->type]); r.severity = 3; }
             r.base = r.base || isBuildingId(e.id);
             return;
         }
@@ -110,11 +121,15 @@ void Game::attacked(const Event& e) {
         if ((!hit || !data_[hit->type].hold) && defenders(e.pos) < 3) return;
     }
     Report r;
+    r.hq = hq;
+    if (b) r.victim = nameOf(data_[b->type]);
+    else if (const Unit* u = world_->unit(e.id)) r.victim = nameOf(data_[u->type]);
     r.at = middle(e.pos);
     r.began = r.last = now;
     r.yaw = static_cast<float>(e.id % 628) / 100;
     r.base = isBuildingId(e.id);
     size(r);
+    if (!presentation::show(reportsMode, r.severity)) return;
     reports_.insert(reports_.begin(), r);
     if (reports_.size() > 3) reports_.pop_back();
     glanceAge_ = 1;
@@ -187,7 +202,7 @@ void Game::watchField() {
         const Report old = r;
         r.at = r.at + (middle(r.at) - r.at) * 0.3f;  // it follows the fight
         size(r);
-        if (r.strength == 0 && old.strength > 0) { r.seen = old.seen; r.strength = old.strength; r.title = old.title; r.text = old.text; }
+        if (r.strength == 0 && old.strength > 0) { r.seen = old.seen; r.strength = old.strength; r.title = old.title; r.text = old.text; r.severity = std::max(r.severity, old.severity); }
         const Site* city = nullptr;
         for (const Site& s : map_.sites) if (s.tier == 1 && distance(s.pos, r.at) < s.radius() + 6) city = &s;
         if (r.big || r.strength < (city ? 5 : 8) || (!r.base && defenders(r.at) < 5)) continue;
@@ -299,7 +314,8 @@ void Game::drawReports() {
     const std::vector<std::string> title = ui_.lines(r.title, letters, wide - 20, true), text = ui_.lines(r.text, letters - 2, wide - 20);
     const float line = letters + 7, more = small ? 30 : 26;
     const float words = line * static_cast<float>(title.size()) + (line - 3) * static_cast<float>(small ? 0 : text.size());
-    const float high = 30 + picture + words + 14 + more * static_cast<float>(reports_.size() - 1);
+    const float actions = r.what == News::Attack ? 60.f : 0.f;
+    const float high = 30 + actions + picture + words + 14 + more * static_cast<float>(reports_.size() - 1);
     const float x = small ? kColumn + 10 : 10, y = small ? panelBox().y - high - 8 : ui_.h() - high - 10;
     const Color tone = bad ? theme::red : theme::gold;
     const float blink = bad && world_->seconds() - r.last < 6 ? 0.55f + 0.45f * std::sin(static_cast<float>(time_) * 6) : 1;
@@ -339,6 +355,34 @@ void Game::drawReports() {
     for (const std::string& l : title) { ui_.label(l, x + 10, ty, letters, theme::text, Ui::Start, true); ty += line; }
     if (!small) for (const std::string& l : text) { ui_.label(l, x + 10, ty, letters - 2, theme::dim, Ui::Start); ty += line - 3; }
 
+    if (r.what == News::Attack) {
+        const bool quiet = world_->seconds() - r.last > 6;
+        const std::string level = quiet ? pick("هدوء", "Quiet") : r.responding ? pick("دعم", "Sent") :
+            r.severity == 3 ? pick("حرج", "Critical") : r.severity == 2 ? pick("خطر", "High") : pick("محدود", "Low");
+        ui_.label(level + " · " + r.bearing + " · " + r.victim, x + 9, ty, small ? 11 : 14, quiet ? theme::dim : theme::gold);
+        ty += 23;
+        const float bw = (wide - 20) / 3;
+        const auto button = [&](int n, const char* id, const std::string& label) {
+            return ui_.button(id, label, {x + 6 + (bw + 4) * static_cast<float>(n), ty, bw, 32}, small ? 13 : 15);
+        };
+        const bool select = button(0, "report:select", pick("تحديد", "Select"));
+        const bool defend = button(1, "report:defend", pick("نجدة", "Assist"));
+        if (select || defend) {
+            Command order;
+            order.type = CommandType::AttackMove;
+            order.pos = r.at;
+            for (const Unit& u : world_->units()) {
+                if (presentation::reserve(u, data_[u.type], me_, r.at)) order.units.push_back(u.id);
+                if (order.units.size() == 24) break;
+            }
+            if (order.units.empty()) say(pick("لا توجد قوات احتياط قريبة", "No idle troops nearby"), theme::amber);
+            else if (select) { selected_.clear(); selected_.insert(order.units.begin(), order.units.end()); greet(); }
+            else { send(order); reports_.front().responding = true; }
+            return;
+        }
+        if (button(2, "report:map", pick("الخريطة", "Map"))) { if (!country_) toggleCountry(); return; }
+    }
+
     const Rectangle close{x + wide - 30, y + 1, 28, 26};
     if (ui_.button("report:close", "×", close, 17)) {
         shunned_.push_back({r.at, world_->seconds() + 45});
@@ -348,7 +392,7 @@ void Game::drawReports() {
         return;
     }
     ui_.hot("report", frame);
-    if (ui_.clicked({x, y + 27, wide, high - 27 - more * static_cast<float>(reports_.size() - 1)})) {
+    if (ui_.clicked({x, y + 27, wide, high - 27 - actions - more * static_cast<float>(reports_.size() - 1)})) {
         goTo(r.at);
         reports_.erase(reports_.begin());
         glanced_ = false;
@@ -386,7 +430,7 @@ void Game::drawShot() {
 
 bool Game::cameraButton(Rectangle r) {
     const std::string words[] = {pick("اللقطات: لا", "Event cam: off"), pick("اللقطات: نافذة", "Event cam: small"), pick("اللقطات: كاملة", "Event cam: full")};
-    if (!ui_.button("camera", words[std::clamp(cinema, 0, 2)], r, 16)) return false;
+    if (!ui_.button("camera", words[std::clamp(cinema, 0, 2)], r, 14)) return false;
     cinema = (cinema + 2) % 3;
     return true;
 }

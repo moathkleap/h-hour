@@ -19,6 +19,7 @@
 #include <thread>
 #include "gc/Ai.h"
 #include "gc/View.h"
+#include "client/Presentation.h"
 #include "client/Pace.h"
 #include "net/Client.h"
 #include "net/Server.h"
@@ -620,6 +621,68 @@ void rally_point_is_shared_by_many_buildings_and_aircraft_fly_there() {
     CHECK(w.execute(0, c) == Result::Ok && distance(w.building(factory)->rally, c.pos) < 0.01f && distance(w.building(base)->rally, meet) < 0.01f);
     c.what = 1;
     CHECK(w.execute(0, c) == Result::Ok && !w.building(factory)->hasRally && w.building(base)->hasRally);
+}
+
+void plan_pause_deadline_and_rally_roundtrip() {
+    World a(gData, gMap, duel()), b(gData, gMap, duel()), m(gData, gMap, duel());
+    const EntityId barracks = give(a, 0, BuildingType::Barracks);
+    const Vec2 dest = at("riyadh") + Vec2{0, 8};
+    Command rally = unitsTo(CommandType::SetRally, {barracks}, dest);
+    CHECK(a.execute(0, rally) == Result::Ok);
+    rally.pos = at("makkah");
+    CHECK(a.execute(0, rally) == Result::Invalid);
+    a.grant(0, 2);
+    CHECK(a.execute(0, on(CommandType::Upgrade, barracks)) == Result::Ok);
+    const auto ids = squad(a, 0, dest, {{UnitType::Ifv, 3}});
+    Stage slow = stageTo(StageType::Defend, dest, false, 18);
+    slow.timeout = 1;
+    CHECK(a.execute(0, planOf(ids, {slow, stageTo(StageType::Move, dest + Vec2{5, 0})})) == Result::Ok);
+    run(a, 6);
+    Command pause = on(CommandType::PausePlan, a.unit(ids[0])->plan, 1);
+    CHECK(a.execute(1, pause) == Result::NotYours);
+    CHECK(a.execute(0, pause) == Result::Ok);
+    run(a, 70);
+    AiPlayer x(1, Difficulty::Expert, 1), y(1, Difficulty::Easy, 3);
+    std::string client;
+    CHECK(loadBattle(saveBattle(a, x, ""), b, y, client));
+    ViewWriter writer(0);
+    ViewReader reader;
+    m.mirror(0, [](const Command&) {});
+    CHECK(reader.apply(writer.tick(b), m));
+    for (const World* w : {&a, &b, &m}) {
+        const Plan* g = w->plan(static_cast<uint16_t>(pause.target));
+        CHECK(g && g->paused && g->now == 0 && g->stages[0].timeout == 1);
+        const Building* house = w->building(barracks);
+        CHECK(house && house->level == 2 && house->hasRally && distance(house->rally, dest) < 0.1f);
+    }
+    pause.what = 0;
+    CHECK(b.execute(0, pause) == Result::Ok);
+    bool lost = false;
+    for (int i = 0; i < 57 * kTicksPerSecond; ++i) {
+        b.tick();
+        for (const Event& e : b.events()) if (e.type == EventType::StageLost) { lost = true; CHECK(i >= 53 * kTicksPerSecond); }
+    }
+    CHECK(lost && !b.plans().empty() && b.plans().front().now >= 1);
+    CHECK(b.execute(0, unitsTo(CommandType::Stop, ids, {})) == Result::Ok);
+    run(b, 2);
+    CHECK(b.plans().empty());
+}
+
+void expert_scouts_and_pays_for_expansion() {
+    World w(gData, gMap, duel());
+    AiPlayer expert(0, Difficulty::Expert, 37);
+    give(w, 0, BuildingType::Barracks);
+    const Money initial = w.player(0).ledger.balance();
+    bool routed = false;
+    for (int i = 0; i < 210 * kTicksPerSecond; ++i) {
+        expert.tick(w);
+        for (const Plan& p : w.plans()) routed |= p.owner == 0 && p.stages.size() == 2 && p.home;
+        w.tick();
+    }
+    const Ledger& book = w.player(0).ledger;
+    CHECK(routed && expert.accepted() > 0 && find(w, 0, BuildingType::Barracks)->hasRally);
+    CHECK(book.total(LedgerReason::StartingFunds) == initial && book.total(LedgerReason::Reward) == 0);
+    CHECK(book.total(LedgerReason::Construction) < 0 && book.total(LedgerReason::Production) < 0 && book.sumOfTotals() == book.balance());
 }
 
 void plan_goes_through_its_stages_and_comes_home() {
@@ -1738,6 +1801,71 @@ void air_aircraft_do_not_hold_cities() {
     run(w, 15);
     const size_t i = static_cast<size_t>(gMap.site("quwayiyah") - gMap.sites.data());
     CHECK(w.unit(heli) && w.siteStates()[i].owner == kNeutral && w.siteStates()[i].progress == 0);
+}
+
+void levels_presentation_and_reserve() {
+    using namespace presentation;
+    const int expected[] = {0, 0, 0, 1, 1, 2, 2, 3};
+    for (int i = 1; i <= kLevels; ++i) CHECK(tier(i) == expected[i]);
+    CHECK(threat(0, true, true) == 3 && threat(1, false, false) == 1 && threat(8, false, false) == 3);
+    CHECK(!show(1, 1) && show(1, 2) && !show(2, 3));
+    CHECK(music(0, true, 0, false) > music(0, false, 0, false));
+    CHECK(music(0, false, 3, false) == 1 && music(1, true, 3, true) == 0);
+    Unit u{};
+    u.alive = true;
+    u.owner = 0;
+    CHECK(reserve(u, gData[UnitType::Rifle], 0, u.pos));
+    CHECK(!reserve(u, gData[UnitType::Rifle], 1, u.pos));
+    u.plan = 1;
+    CHECK(!reserve(u, gData[UnitType::Rifle], 0, u.pos));
+}
+
+void air_lift_preserves_cargo_levels() {
+    World w(gData, gMap, duel());
+    const Vec2 start = at("quwayiyah");
+    const EntityId lift = w.spawnUnit(0, UnitType::Lift, start);
+    const EntityId squad = w.spawnUnit(0, UnitType::Sentinel, start + Vec2{2, 0}, 7);
+    Command board = unitsTo(CommandType::Board, {squad}, {});
+    board.target = lift;
+    CHECK(w.execute(0, board) == Result::Ok);
+    run(w, 12);
+    CHECK(w.unit(lift) && !w.unit(squad) && w.room(*w.unit(lift)) == 5);
+    World copy(gData, gMap, duel()), mirror(gData, gMap, duel());
+    AiPlayer ai(1, Difficulty::Expert, 4);
+    std::string client;
+    CHECK(loadBattle(saveBattle(w, ai, "lift"), copy, ai, client));
+    mirror.mirror(0, [](const Command&) {});
+    ViewWriter writer(0);
+    ViewReader reader;
+    CHECK(reader.apply(writer.tick(copy), mirror));
+    CHECK(mirror.unit(lift) && mirror.unit(lift)->riders.size() == 1 && mirror.unit(lift)->riders.front().level == 7);
+    const Vec2 end = start + Vec2{22, 2};
+    CHECK(copy.execute(0, unitsTo(CommandType::Land, {lift}, end)) == Result::Ok);
+    run(copy, 25);
+    bool arrived = false;
+    for (const Unit& u : copy.units()) arrived |= u.alive && u.type == UnitType::Sentinel && u.level == 7 && distance(u.pos, end) < 6;
+    CHECK(arrived && copy.unit(lift) && copy.unit(lift)->riders.empty());
+}
+
+void levels_interception_and_jamming() {
+    const auto loss = [&](BuildingType defence, int level) {
+        World w(gData, gMap, duel());
+        const Vec2 p = at("quwayiyah");
+        for (int i = 0; i < 4; ++i) give(w, 1, BuildingType::Power);
+        w.spawnBuilding(1, defence, int(p.x) - 4, int(p.y) - 2, true, level);
+        const EntityId target = w.spawnBuilding(1, BuildingType::Factory, int(p.x), int(p.y), true);
+        const EntityId gun = w.spawnUnit(0, UnitType::Lance, p + Vec2{17, 0}, 7);
+        w.spawnUnit(0, UnitType::Scout, p + Vec2{9, 0});
+        const float hp = w.building(target)->hp;
+        run(w, 1);
+        CHECK(w.execute(0, strikeAt({gun}, target)) == Result::Ok);
+        run(w, 6);
+        return hp - w.building(target)->hp;
+    };
+    const float plain = loss(BuildingType::Radar, 4);
+    CHECK(plain > 0);
+    CHECK(std::abs(loss(BuildingType::Radar, 5) - plain * 0.75f) < 1);
+    CHECK(loss(BuildingType::Sam, 6) == 0);
 }
 
 void air_saved_sorties_go_on_exactly() {
@@ -2890,6 +3018,24 @@ void teams_share_sight_and_do_no_harm() {
     CHECK(w.allied(w.siteStates()[arar].owner, 0));
 }
 
+void teams_hq_loss_in_combat() {
+    World w(gData, gMap, party({"riyadh", "tabuk", "hail", "abha"}, {0, 1, 0, 1}));
+    for (PlayerId victim : {1, 0, 3}) {
+        const PlayerId attacker = victim == 0 ? 3 : 2;
+        const Building hq = *find(w, victim, BuildingType::Hq);
+        std::vector<EntityId> ids;
+        for (int i = 0; i < 18; ++i)
+            ids.push_back(w.spawnUnit(attacker, UnitType::Mbt, hq.pos + Vec2{static_cast<float>(i % 6) - 3, 5.f + static_cast<float>(i / 6)}));
+        run(w, 1);
+        Command c = unitsTo(CommandType::Attack, ids, {});
+        c.target = hq.id;
+        CHECK(w.execute(attacker, c) == Result::Ok);
+        for (int i = 0; i < 60 && !w.player(victim).defeated; ++i) run(w, 1);
+        CHECK(w.player(victim).defeated && w.over() == (victim == 3));
+    }
+    CHECK(w.won(0) && w.won(2) && !w.won(1) && !w.won(3));
+}
+
 void teams_last_one_standing_wins() {
     World w(gData, gMap, party({"riyadh", "tabuk", "hail", "abha"}, {0, 1, 0, 1}));
     w.concede(1);
@@ -3331,6 +3477,17 @@ void land_has_three_districts_around_every_city() {
 void land_around_jizan_is_enough_for_large_bases() {
     for (BuildingType type : {BuildingType::Factory, BuildingType::AirBase}) {
         const BuildingDef& d = gData[type];
+        World edge(gData, gMap, party({"jizan", "riyadh"}, {0, 1}));
+        const Site& site = *gMap.site("jizan");
+        int extra = 0;
+        for (int y = int(site.pos.y) - 26; y <= int(site.pos.y) + 24; ++y)
+            for (int x = int(site.pos.x) - 28; x <= int(site.pos.x) + 24; ++x) {
+            const Vec2 c{float(x) + 0.5f * d.w, float(y) + 0.5f * d.h};
+            const float r = distance(c, site.pos);
+            if (r > site.radius() + Site::kZone && r <= site.zone() && edge.ground(type, x, y) == Result::Ok && edge.inReach(0, c)) ++extra;
+        }
+        std::printf("    %s: %d legal footprints in the new belt\n", d.id.c_str(), extra);
+        CHECK(extra >= 10);
         int fits[2] = {};
         for (const bool worked : {false, true}) {
             World w(gData, gMap, party({"jizan", "riyadh"}, {0, 1}));
@@ -3923,7 +4080,7 @@ struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
     T(city_under_attack_works_less_but_never_falls_to_ruins), T(city_lost_is_no_defeat_but_headquarters_is), T(city_of_ones_own_gives_land_for_building), T(land_that_slopes_is_levelled_for_money), T(land_has_three_districts_around_every_city), T(land_around_jizan_is_enough_for_large_bases), T(city_state_is_saved_and_sent),
-    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
+    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_hq_loss_in_combat), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(five_saudi_landmark_cities_persist_under_attack), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
@@ -3943,9 +4100,10 @@ const Test kTests[] = {
     T(oil_low_power_slows_the_pumps), T(ai_lives_from_oil),
     T(air_base_builds_and_parks_aircraft), T(air_strike_takes_off_bombs_returns_and_rearms), T(air_never_crosses_the_holy_cities), T(air_defence_hits_aircraft_and_nothing_else),
     T(air_parked_aircraft_are_targets_for_ground_troops), T(air_helicopter_hovers_and_kills_tanks), T(air_fighters_scramble_against_raiders), T(air_without_a_base_ends_when_the_fuel_does),
-    T(air_patrol_comes_home_before_the_fuel_ends), T(air_aircraft_do_not_hold_cities), T(air_saved_sorties_go_on_exactly),
+    T(air_patrol_comes_home_before_the_fuel_ends), T(air_aircraft_do_not_hold_cities), T(levels_presentation_and_reserve), T(air_lift_preserves_cargo_levels), T(levels_interception_and_jamming), T(air_saved_sorties_go_on_exactly),
     T(sea_has_two_waters_and_eleven_cities_on_them), T(ship_yard_stands_on_the_shore_of_every_coastal_city), T(ship_yard_builds_repairs_and_calls_ships_home), T(ship_sails_only_where_there_is_water),
     T(ship_guns_reach_the_shore_and_the_shore_fires_back), T(ship_submarine_is_hidden_until_sonar_or_its_own_shot), T(ship_carries_troops_across_the_sea), T(ship_that_sinks_takes_its_troops_along), T(ship_does_not_hold_a_city), T(ship_battle_saved_at_sea_goes_on_exactly),
+    T(plan_pause_deadline_and_rally_roundtrip), T(expert_scouts_and_pays_for_expansion),
     T(rally_point_is_shared_by_many_buildings_and_aircraft_fly_there), T(plan_goes_through_its_stages_and_comes_home), T(plan_waits_until_the_target_is_destroyed), T(plan_is_not_stopped_by_one_small_enemy), T(plan_defenders_answer_and_return_to_their_post), T(plan_can_be_changed_and_called_off_and_groups_are_separate), T(plan_brings_aircraft_over_the_troops), T(plan_forged_ones_are_refused), T(plan_saved_half_way_goes_on_exactly_and_shows_only_to_its_owner), T(plan_many_groups_in_a_large_battle_fit_the_tick_budget),
     T(victory_when_headquarters_falls), T(ai_builds_expands_and_fights), T(ai_drives_a_lone_raider_out_of_its_city), T(ai_is_deterministic), T(ai_attacks_a_player_who_never_leaves_the_base), T(ai_hard_attack_comes_from_two_sides_at_once), T(ai_hard_wave_shot_up_on_the_way_turns_back), T(ai_hard_attacks_again_only_with_more), T(ai_goes_to_sea), T(ai_hard_builds_behind_its_headquarters), T(ai_hard_fleet_gathers_before_it_answers), T(ai_saved_naval_war_goes_on_exactly),
     T(balance_start_cities_pay_alike_whoever_holds_them), T(balance_both_sides_find_as_much_oil_near_home), T(balance_the_first_wave_leaves_the_enemy_base_alone), T(performance_240_units_fit_the_tick_budget),

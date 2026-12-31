@@ -479,9 +479,18 @@ void Renderer::buildCities() {
             size_t first = static_cast<size_t>(std::distance(townPlans().begin(), plan));
             const size_t model = first + landmark;
             if (model >= models_.town.size()) continue;
-            // Reserve the city centre for the landmark so ordinary blocks cannot cover its silhouette.
-            std::erase_if(blocks, [&](const CityBlock& b) { return distance(b.pos, site.pos) < 1.15f; });
-            blocks.push_back({site.pos, &models_.town[model], 0, landmarkScales[landmark]});
+            // Keep the flag and roads clear. Never despawn a landmark to make room for traffic.
+            Vec2 anchor = site.pos;
+            for (int n = 0; n < 24; ++n) {
+                const float a = static_cast<float>(n) * 0.2617994f;
+                const Vec2 test = site.pos + Vec2{std::cos(a), std::sin(a)} * 1.55f;
+                if (firm(test) && !onRoad(test) && firm(test + Vec2{0.65f, 0}) && firm(test - Vec2{0.65f, 0})) {
+                    anchor = test;
+                    break;
+                }
+            }
+            std::erase_if(blocks, [&](const CityBlock& b) { return distance(b.pos, anchor) < 1.15f; });
+            blocks.push_back({anchor, &models_.town[model], 0, landmarkScales[landmark], true});
         }
         cities_.push_back(blocks);
     }
@@ -514,7 +523,7 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
         SetTextureFilter(rt.texture, TEXTURE_FILTER_TRILINEAR);
         return rt;
     };
-    const std::array<float, kUnitTypes> unitSize{0.78f, 0.70f, 1.05f, 1.2f, 1.5f, 1.65f, 1.4f, 1.15f, 1.35f, 1.3f, 1.45f, 0.72f, 1.26f, 1.52f, 1.2f, 1.24f, 1.62f};
+    const std::array<float, kUnitTypes> unitSize{0.78f, 0.70f, 1.05f, 1.2f, 1.5f, 1.65f, 1.4f, 1.15f, 1.35f, 1.3f, 1.45f, 0.72f, 1.26f, 1.52f, 1.2f, 1.24f, 1.62f, 0.75f, 1.5f, 1.65f, 1.4f, 1.1f, 1.4f, 0.82f, 1.8f, 1.55f, 1.48f, 1.55f};
     for (size_t i = 0; i < unitIcons_.size(); ++i) unitIcons_[i] = shoot(models_.units[i], unitSize[i], i < 2 ? 0.17f : i == static_cast<size_t>(UnitType::AntiAir) ? 0.33f : GameData::ship(static_cast<UnitType>(i)) ? unitSize[i] * 0.05f : i == static_cast<size_t>(UnitType::Extractor) ? 0.36f : 0.24f, GameData::ship(static_cast<UnitType>(i)));
     told(0.5f);
     const std::array<float, kBuildingTypes> buildingSize{5.0f, 2.7f, 3.4f, 4.5f, 3.7f, 3.0f, 3.6f, 3.5f, 2.5f, 2.5f, 4.7f, 6.3f, 2.4f, 4.9f};
@@ -778,6 +787,10 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         if (!inView(at, 6)) continue;
         if (!site.isProtected) add(models_.flag, w.siteStates()[s].owner, basis(at, Vector3Normalize({1, 0, 0.12f * std::sin(time_ * 1.7f + at.x)}), {0, 1, 0}, 0.8f), {}, kBuildingDetail);
         for (const CityBlock& b : cities_[s]) {
+            if (b.permanent) {
+                add(*b.shape, kNeutral, basis({b.pos.x, ground(b.pos), b.pos.y}, {1, 0, 0}, {0, 1, 0}, b.size), {}, kTownDetail);
+                continue;
+            }
             float room = 1;
             for (Vec2 p : busy) room = std::min(room, std::clamp((distance(p, b.pos) - 0.42f) / 0.30f, 0.0f, 1.0f));
             for (const Building& g : w.buildings())

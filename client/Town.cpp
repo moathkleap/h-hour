@@ -1,4 +1,4 @@
-// City buildings in Gulf and Najdi styles, plants, rocks and small map objects. All generic, no real landmark.
+// City buildings in Gulf and Najdi styles, plants, rocks and small map objects. Includes five stylized regional landmarks.
 #include "Models.h"
 
 namespace {
@@ -176,11 +176,12 @@ void riyadhLandmark(Builder& b) {
         b.walls({x, 0, 0}, {0.18f, 1.75f, 0.28f}, Glass, {132, 168, 188, Glass}, 12, 0.09f, kRoof, 0.035f);
         b.box({x, 1.76f, 0}, {0.21f, 0.08f, 0.31f}, kSteel, 0.006f);
     }
-    b.box({0, 1.38f, 0}, {0.34f, 0.16f, 0.28f}, kSteel, 0.008f);  // the Kingdom Centre bridge and crown
-    b.box({0, 1.47f, 0}, {0.19f, 0.035f, 0.20f}, kGlass, 0.004f);
-    b.tube({0, 1.82f, 0}, {0, 2.20f, 0}, 0.014f, 0.004f, kSteel, 8);
-    b.tube({0.57f, 0, 0.05f}, {0.57f, 1.22f, 0.05f}, 0.15f, 0.10f, {148, 176, 188, Glass}, 12);
-    b.tube({0.57f, 1.22f, 0.05f}, {0.57f, 1.37f, 0.05f}, 0.11f, 0.02f, kSteel, 12);
+    b.walls({0, 0, 0}, {0.33f, 1.14f, 0.28f}, Glass, {132, 168, 188, Glass}, 8, 0.09f, kRoof, 0.035f);
+    b.box({0, 1.76f, 0}, {0.36f, 0.08f, 0.30f}, kSteel, 0.006f);
+    for (float s : {-1.f, 1.f}) b.tube({0, 1.13f, 0}, {s * 0.18f, 1.49f, 0}, 0.11f, 0.055f, kGlass, 8);
+    b.tube({0.57f, 0, 0.05f}, {0.57f, 1.06f, 0.05f}, 0.24f, 0.09f, {148, 176, 188, Glass}, 4);
+    b.ball({0.57f, 1.14f, 0.05f}, 0.105f, kYellow, 12);
+    b.tube({0.57f, 1.23f, 0.05f}, {0.57f, 1.54f, 0.05f}, 0.07f, 0.008f, kSteel, 4);
 }
 
 void jeddahLandmark(Builder& b) {

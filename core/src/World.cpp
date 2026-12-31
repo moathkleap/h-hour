@@ -458,7 +458,7 @@ uint64_t World::hash() const {
         if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.level); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
     for (const Building& b : buildings_)
         if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.level); mix(b.upgrade); mix(b.progress); mix(b.oil); }
-    for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); }
+    for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); mix(p.paused); mix(p.pausedAt); for (const Stage& s : p.stages) mix(s.timeout); }
     for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); mix(s.ready); }
     for (const Player& p : players_) { const Money m = p.ledger.balance(); mix(m); mix(p.tech); for (uint32_t t : p.peril) mix(t); }
     for (const MissionState::GoalState& g : mission_.goals) { mix(g.status); mix(g.have); }
@@ -633,10 +633,34 @@ Result World::carryOut(PlayerId p, const Command& c) {
         if (ids.empty()) return Result::NotYours;
         return goodPos ? land(ids, c.pos) : Result::Invalid;
     }
+    case CommandType::PausePlan: {
+        if (c.what > 1 || !c.target || c.target > 65535) return Result::Invalid;
+        for (Plan& group : plans_) if (group.id == c.target && group.owner == p) {
+            if (group.paused == (c.what != 0)) return Result::Ok;
+            group.paused = c.what != 0;
+            if (group.paused) {
+                group.pausedAt = tick_;
+                for (Unit& u : units_) if (u.alive && u.plan == group.id) {
+                    if (u.flight != Flight::None && u.order.type == OrderType::Retreat) continue;
+                    u.order = {OrderType::Idle, u.pos, u.pos};
+                    u.target = 0;
+                    u.duty = Duty::Wait;
+                }
+            } else {
+                const uint32_t delay = tick_ - group.pausedAt;
+                group.since += delay; group.quiet += delay;
+                if (group.met) group.met += delay;
+                if (group.there) group.there += delay;
+                group.pausedAt = 0;
+            }
+            return Result::Ok;
+        }
+        return Result::NotYours;
+    }
     case CommandType::SetPlan: return setPlan(p, c, ownUnits());
     case CommandType::SetRally: {
         // One point for as many buildings as were chosen.
-        if (c.what != 1 && !goodPos) return Result::Invalid;
+        if (c.what > 1 || (!c.what && (!goodPos || !open(c.pos) || map_.terrain(map_.index(c.pos)) == Terrain::Protected))) return Result::Invalid;
         std::vector<EntityId> ids = c.units;
         if (c.target) ids.push_back(c.target);
         Result why = Result::BadTarget;
@@ -1009,7 +1033,12 @@ void World::updateBuildings() {
                     emit({EventType::UnitBuilt, unit(id)->pos, {}, b.owner, static_cast<uint8_t>(t), id});
                     if (ud.cargo) mutableUnit(id)->order.type = OrderType::Haul;
                     else if (ud.flies()) { if (b.hasRally) orderGroup(b.owner, {id}, data_.harmsAir(ud.weapon) || ud.hovers() ? OrderType::AttackMove : OrderType::Move, b.rally, 0); }  // guards the place until the fuel calls it back
-                    else orderGroup(b.owner, {id}, b.hasRally ? OrderType::AttackMove : OrderType::Move, b.hasRally ? b.rally : door + (d.coast ? direction(bow) * 3.5f : Vec2{0, 2.5f}), 0);
+                    else {
+                        const int region = map_.region(ud.move, map_.index(unit(id)->pos));
+                        const bool reachable = b.hasRally && nav_.nearestPassable(ud.move, b.rally, region, 8) >= 0;
+                        const Vec2 exit = door + (d.coast ? direction(bow) * 3.5f : Vec2{0, 2.5f});
+                        orderGroup(b.owner, {id}, reachable ? OrderType::AttackMove : OrderType::Move, reachable ? b.rally : exit, 0);
+                    }
                 } else {
                     p.ledger.post(tick_, LedgerReason::Refund, ud.cost);
                 }
@@ -1451,6 +1480,15 @@ void World::fire(EntityId source, PlayerId owner, Vec2 from, float high, const W
         p.to = p.to + direction(rng_.unit() * 2 * kPi) * (rng_.unit() * spread);
     }
     p.duration = w.projectileSpeed > 0 ? a.gap / w.projectileSpeed : 0;
+    if (const Unit* launcher = unit(source); launcher && launcher->type == UnitType::Rockets) {
+        // Independent impact points, with ordinary projectile persistence and fog rules.
+        for (float side : {-1.f, 1.f}) {
+            Projectile rocket = p;
+            rocket.to = rocket.to + Vec2{side * 1.2f, -side * 0.55f};
+            rocket.duration += side < 0 ? 0.15f : 0.3f;
+            projectiles_.push_back(rocket);
+        }
+    }
     projectiles_.push_back(p);
 }
 
@@ -1463,6 +1501,26 @@ void World::updateProjectiles() {
         if (!p.arc && tu) { p.to = tu->pos; p.low = tu->aloft() ? tu->alt : 0.5f; }
         if (p.t < p.duration) { projectiles_[keep++] = p; continue; }
 
+        if (p.weapon.warhead == Warhead::Missile || p.weapon.warhead == Warhead::SeaMissile) {
+            // Share the SAM firing cycle with air defence. Radar jamming never stacks.
+            const Building* target = building(p.target);
+            const PlayerId side = tu ? tu->owner : target ? target->owner : kNeutral;
+            bool jam = false, intercepted = false;
+            if (side != kNeutral) for (Building& b : buildings_) {
+                if (!b.alive || b.level < 5 || !b.done() || !allied(side, b.owner) || players_[b.owner].lowPower()) continue;
+                if (b.type == BuildingType::Radar && distance(b.pos, p.to) <= 12) jam = true;
+                if (b.type == BuildingType::Sam && b.level >= 6 && b.cooldown <= 0 && distance(b.pos, p.to) <= 8) {
+                    b.cooldown = 4;
+                    intercepted = true;
+                    break;
+                }
+            }
+            if (intercepted) {
+                emit({EventType::Impact, p.to, p.from, p.owner, 0, p.target, 0, Warhead::AntiAir, 2.5f});
+                continue;
+            }
+            if (jam) p.weapon.damage *= 0.75f;
+        }
         emit({EventType::Impact, p.to, p.from, p.owner, 0, p.target, p.weapon.damage, p.weapon.warhead, p.arc ? 0 : p.low});
         const auto effect = [&](Armor ar) { return p.weapon.damage * data_.effect(p.weapon.warhead, ar); };
         if (p.arc || !tu || !tu->aloft())  // what goes off among the houses stops some of the city's work, whoever was meant

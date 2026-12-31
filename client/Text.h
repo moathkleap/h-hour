@@ -76,6 +76,17 @@ inline std::string about(gc::UnitType t) {
     case UnitType::Frigate: return pick("صواريخ ضد السفن والطائرات والغواصات", "Missiles for ships, aircraft and submarines");
     case UnitType::Destroyer: return pick("مدافع بعيدة تقصف الساحل والسفن", "Long guns for the shore and for ships");
     case UnitType::Submarine: return pick("خفية، طوربيدات ضد السفن فقط", "Unseen, torpedoes against ships only");
+    case UnitType::Scout: return pick("رؤية واسعة وسرعة على الأقدام", "Fast infantry with wide vision");
+    case UnitType::LightTank: return pick("سريعة للمناورة والالتفاف", "Fast flanking tank");
+    case UnitType::HeavyTank: return pick("قوة نيران ودرع ثقيل بطيء", "Slow, heavily armoured assault tank");
+    case UnitType::Rockets: return pick("ثلاث قذائف تغطي منطقة", "Three rockets cover an area");
+    case UnitType::Drone: return pick("تراقب وتحوم وتكشف الغواصات", "Hovering scout with sonar");
+    case UnitType::Ucav: return pick("تضرب بصواريخ من الجو", "Unmanned missile strikes");
+    case UnitType::Sentinel: return pick("مشاة بدروع آلية ومدافع سريعة", "Powered infantry with rapid fire");
+    case UnitType::Walker: return pick("درع ثقيل ومدفع بعيد المدى", "Heavy walker with a long gun");
+    case UnitType::Lance: return pick("تحتاج راصداً وحماية قريبة", "Needs a spotter and close escort");
+    case UnitType::Lift: return pick("تنقل ستة مشاة أو ما يعادلها", "Airlifts six squads or equivalent");
+    case UnitType::Watch: return pick("مراقبة جوية وبحرية بعيدة", "Long-range air and sea patrol");
     case UnitType::Extractor: return pick("تسحب النفط من أي بئر حرة وتبيعه وحدها", "Draws oil at any free well and sells it");
     case UnitType::LandingShip: return pick("تنقل القوات وتنزلها على الساحل", "Carries troops and lands them on a shore");
     default: return "";

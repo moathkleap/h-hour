@@ -35,7 +35,7 @@ using EntityId = uint32_t;
 constexpr bool isBuildingId(EntityId id) { return (id >> 31) != 0; }
 
 // How well the computer plays; in a mission also how large the enemy's scripted forces are.
-enum class Difficulty : uint8_t { Easy, Normal, Hard };
+enum class Difficulty : uint8_t { Easy, Normal, Hard, Expert };
 
 // Money is a whole number of hundredths of a Military Credit, so no value is lost to rounding.
 using Money = int64_t;

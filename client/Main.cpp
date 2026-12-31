@@ -72,14 +72,15 @@ private:
     static void turnLanguage(Ui& ui) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui.rtl = text::lang == text::Lang::Ar; }
 
     void levels(Ui& ui, float x, float y, float wide, float high) {
-        const std::string names[] = {pick("سهل", "Easy"), pick("متوسط", "Normal"), pick("صعب", "Hard")};
-        const char* ids[] = {"easy", "normal", "hard"};
-        const float each = (wide - 24) / 3;
-        for (int i = 0; i < 3; ++i)
+        const std::string names[] = {pick("سهل", "Easy"), pick("متوسط", "Normal"), pick("صعب", "Hard"), pick("خبير", "Expert")};
+        const char* ids[] = {"easy", "normal", "hard", "expert"};
+        const float each = (wide - 36) / 4;
+        for (int i = 0; i < 4; ++i)
             if (ui.button(ids[i], names[i], {x + (each + 12) * static_cast<float>(i), y, each, high}, 19, static_cast<int>(difficulty) == i)) difficulty = static_cast<gc::Difficulty>(i);
         const std::string about[] = {pick("يفكر ببطء ويهاجم بقوات صغيرة", "Thinks slowly, attacks with small forces"),
                                      pick("خصم متوازن يحمي وحداته المتضررة", "Balanced, protects damaged units"),
-                                     pick("سريع القرار ويتوسع بقوة، دون موارد إضافية", "Decides fast, expands hard, gets no extra resources")};
+                                     pick("سريع القرار ويتوسع بقوة، دون موارد إضافية", "Decides fast, expands hard, gets no extra resources"),
+                                     pick("يستطلع بمجموعتين ويختار مضادات لقواتك", "Two scouts, adaptive counters and a wider perimeter")};
         ui.label(about[static_cast<int>(difficulty)], x + wide / 2, y + high + 8, 16, theme::dim, Ui::Centre);
     }
 
@@ -263,6 +264,7 @@ int main(int argc, char** argv) {
     audio.effects = settings.effects;
     audio.music = settings.music;
     audio.alerts = settings.alerts;
+    Game::reportsMode = settings.reports;
     Game::cinema = in.scripted() ? 0 : settings.camera;  // scripts that want the event camera ask for it
     if (!tape.empty()) audio.record(tape);
     if (!automatic || !tape.empty()) audio.open();
@@ -305,7 +307,7 @@ int main(int argc, char** argv) {
     while (!WindowShouldClose() && !in.quit) {
         if (device::kPhone && !IsWindowFocused()) {  // the player left the app, and Android may end it at any time
             if (playing) game.leave();
-            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema});
+            files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema, Game::reportsMode});
             device::sound(false);
             PollInputEvents();  // stops here until the app is back
             if (IsWindowFocused()) device::sound(true);
@@ -368,7 +370,7 @@ int main(int argc, char** argv) {
             const Menu::Choice c = choosing || online ? Menu::Choice::None : menu.draw(ui, in, files.when(), stars, screen.most());
             if (ui.presses != pressed) audio.play(synth::Cue::Click);
             audio.update({}, dt);
-            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema});
+            if (text::lang != spoken) files.keep({text::lang == text::Lang::Ar, renderer.shadows, audio.effects, audio.music, renderer.wanted, audio.alerts, Game::cinema, Game::reportsMode});
             if (c == Menu::Choice::Continue) {
                 playing = game.resume(files.load());
                 menu.trouble = playing ? "" : pick("الملف المحفوظ تالف ولا يمكن فتحه", "The saved file is damaged and cannot be opened");
@@ -377,7 +379,7 @@ int main(int argc, char** argv) {
             if (c == Menu::Choice::Quit) break;
             if (c == Menu::Choice::Online) { lobby.open(); online = true; }
             if (l == Lobby::Choice::Back) { lobby.leave(); online = false; }
-            if (c == Menu::Choice::Campaign) { screen.level = menu.difficulty; screen.open(files.progress()); choosing = true; }
+            if (c == Menu::Choice::Campaign) { screen.level = std::min(menu.difficulty, gc::Difficulty::Hard); screen.open(files.progress()); choosing = true; }
             if (m == CampaignScreen::Choice::Start) { game.begin(screen.chosen(), screen.level, ++seed); playing = true; }
             if (m == CampaignScreen::Choice::Back) choosing = false;
         }

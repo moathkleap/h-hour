@@ -2,6 +2,10 @@
 wait 3
 press start
 wait 3
+press units:page
+wait 1
+press units:page
+wait 1
 press build:power
 at hq 6 0
 wait 1
@@ -39,6 +43,12 @@ press stage:3
 wait 1
 press stage:hold
 wait 1
+press stage:earlier
+wait 1
+press stage:later
+wait 1
+press stage:limit
+wait 1
 press plan:end
 wait 2
 shot OUT/plan3_draft.png
@@ -51,6 +61,16 @@ expect plans == 1
 expect stages == 4
 expect planned >= 4
 expect stage == 1
+key p
+wait 2
+press plan:pause
+wait 2
+sim 3
+expect stage == 1
+press plan:pause
+wait 2
+press plan:cancel
+wait 2
 wait 20
 shot OUT/plan4_under_way.png
 sim 12

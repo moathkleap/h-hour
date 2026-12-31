@@ -66,7 +66,7 @@ void Game::enter(bool restored) {
     cityNews_.clear();
     landX_ = -1;
     fallen_ = {{}, kNeutral};
-    attackMove_ = landing_ = rallying_ = boxing_ = dragging_ = panning_ = paused_ = reveal_ = sellArmed_ = country_ = soldOil_ = levels_ = false;
+    attackMove_ = landing_ = rallying_ = boxing_ = dragging_ = panning_ = paused_ = reveal_ = sellArmed_ = country_ = soldOil_ = levels_ = specialist_ = false;
     speed_ = 1;
     clock_ = 0;
     lastAlarm_ = -100;
@@ -109,7 +109,7 @@ std::string Game::clientState(const std::string* from) {
     auto known = render_.remembered();
     Difficulty d = difficulty_;
     a(d);
-    a.require(d <= Difficulty::Hard);
+    a.require(d <= Difficulty::Expert);
     for (float* f : {&rig.target.x, &rig.target.y, &rig.target.z, &rig.distance, &rig.yaw, &rig.tilt}) a(*f);
     a.require(rig.distance >= kNearest * 0.9f && rig.distance <= kFurthest * 1.1f && std::fabs(rig.tilt) < 2 && std::fabs(rig.yaw) < 1000);
     for (auto& g : groups) a(g);
@@ -178,7 +178,7 @@ bool Game::pictureRow(Rectangle r) {
     return shadows != render_.shadows || level != render_.wanted;
 }
 
-void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts, cinema}); }
+void Game::keepSettings() const { files_.keep({text::lang == text::Lang::Ar, render_.shadows, audio_.effects, audio_.music, render_.wanted, audio_.alerts, cinema, reportsMode}); }
 
 // ---------------------------------------------------------------- sound
 
@@ -204,7 +204,10 @@ void Game::hear(const Event& e) {
     case EventType::UnitDied: if (seen || mine) audio_.at(data_.units[e.what].armor == Armor::Infantry ? Cue::Ricochet : e.high > 1 ? Cue::Hit : Cue::Blast, e.pos); break;  // an aircraft bursts again on the ground
     case EventType::BuildingDestroyed: if (seen || mine) audio_.at(Cue::Collapse, e.pos, 1.2f); break;
     case EventType::BuildingPlaced: if (mine) audio_.play(Cue::Place, 0.8f); break;
-    case EventType::BuildingDone: case EventType::Upgraded: if (mine) audio_.play(Cue::Built); break;
+    case EventType::StageLost: if (mine) audio_.play(Cue::Deny, 0.65f); break;
+    case EventType::Embarked: if (mine) audio_.play(Cue::Ready, 0.55f); break;
+    case EventType::Upgraded: if (mine) audio_.play(Cue::Research, 0.9f); break;
+    case EventType::BuildingDone: if (mine) audio_.play(Cue::Built); break;
     case EventType::UnitBuilt: if (mine) audio_.play(data_.units[e.what].floats() ? Cue::Horn : Cue::Ready); break;
     case EventType::Landed: if (seen || mine) audio_.at(Cue::Splash, e.to, 0.35f); break;
     case EventType::ResearchDone: if (mine) audio_.play(Cue::Research); break;
@@ -263,6 +266,9 @@ synth::Cue Game::answer(const Command& c) const {
     case CommandType::Attack: case CommandType::AttackMove: return synth::Cue::Strike;
     case CommandType::Stop: return synth::Cue::Guard;
     case CommandType::SetRally: return c.what ? synth::Cue::Order : synth::Cue::Rally;
+    case CommandType::Retreat: return synth::Cue::Radio;
+    case CommandType::Board: case CommandType::Land: return synth::Cue::Go;
+    case CommandType::PausePlan: return c.what ? synth::Cue::Guard : synth::Cue::Mission;
     case CommandType::SetPlan: return synth::Cue::Mission;
     default: return synth::Cue::Order;
     }
@@ -274,7 +280,9 @@ Audio::Scene Game::scene() const {
     s.at = {rig.target.x, rig.target.z};
     s.yaw = rig.yaw;
     s.distance = rig.distance;
-    s.battle = fighting_;
+    int danger = 0;
+    for (const Report& r : reports_) if (r.what == News::Attack && world_->seconds() - r.last < 6) danger = std::max(danger, r.severity);
+    s.battle = presentation::music(fighting_, draft_.has_value() || std::any_of(world_->plans().begin(), world_->plans().end(), [&](const Plan& plan) { return plan.owner == me_ && !plan.paused; }), danger, world_->over());
     s.playing = true;
     s.paused = halted();
     if (rig.distance > 150 || halted()) return s;
@@ -352,7 +360,7 @@ std::vector<EntityId> Game::aircraft() const {
 }
 std::vector<EntityId> Game::ships(bool loaded) const {
     std::vector<EntityId> v = selectedUnits();
-    std::erase_if(v, [&](EntityId id) { const Unit* u = world_->unit(id); return !data_[u->type].floats() || (loaded && u->riders.empty()); });
+    std::erase_if(v, [&](EntityId id) { const Unit* u = world_->unit(id); return loaded ? u->riders.empty() : !data_[u->type].floats(); });
     return v;
 }
 std::string Game::activity(const Unit& u) const {
@@ -483,7 +491,7 @@ void Game::tick() {
             break;
         case EventType::BuildingDone: if (mine) say(pick("اكتمل البناء: ", "Construction complete: ") + nameOf(data_.buildings[e.what]), theme::green); break;
         case EventType::StageDone: if (mine) { const Plan* p = world_->plan(static_cast<uint16_t>(e.id)); if (p && e.what + 1u < p->stages.size()) say(pick("الخطة: اكتملت المرحلة ", "Plan: stage ") + std::to_string(e.what + 1) + pick(" من ", " of ") + std::to_string(p->stages.size()) + pick("", " is done"), theme::green); } break;
-        case EventType::StageLost: if (mine) say(pick("الخطة: تعذر الوصول إلى الهدف، والمجموعة تتابع المرحلة التالية", "Plan: the target got away, the group goes on to the next stage"), theme::amber); break;
+        case EventType::StageLost: if (mine) say(pick("الخطة: تعذر الوصول إلى الهدف في الوقت المتاح، وستتابع المجموعة", "Plan: stage incomplete, continuing"), theme::amber); break;
         case EventType::PlanDone: if (mine) say(pick("اكتملت الخطة", "The plan is complete"), theme::gold); break;
         case EventType::ResearchDone: if (mine) say(pick("وصلت إلى المستوى ", "You have reached level ") + std::to_string(e.what) + pick(". طوّر مبانيك لتستفيد منه", ". Upgrade your buildings to use it"), theme::blue); break;
         case EventType::Upgraded: if (mine) say(pick("اكتمل التطوير: ", "Upgrade complete: ") + nameOf(data_.buildings[e.what]) + "، " + text::level(static_cast<int>(e.size)), theme::green); break;
@@ -1537,11 +1545,16 @@ void Game::drawSidebar() {
         techTile(at(i, 269));
     }
 
-    if (base) heading(pick("الوحدات", "Units"), 434);
+    if (base) {
+        heading(pick("الوحدات", "Units"), 434);
+        if (ui_.button("units:page", specialist_ ? pick("الأساسية  ١", "Standard  1") : pick("المتخصصة  ٢", "Specialists  2"),
+                       {x0 + 146, 432, 146, 23}, 15)) specialist_ = !specialist_;
+    }
     i = 0;
     for (int t = 0; base && t < kUnitTypes; ++t) {
         const UnitType type = static_cast<UnitType>(t);
         if (!world_->allowed(type)) continue;
+        if ((type > UnitType::Extractor) != specialist_) continue;
         const Rectangle r = at(i++, 457);
         const int hit = trainTile(type, r);
         if (hit == 1) train(type);
@@ -1867,8 +1880,14 @@ Game::Exit Game::drawMenus() {
     const bool a = ui_.slider("effects", pick("المؤثرات", "Effects"), place(), audio_.effects), b = ui_.slider("alerts", pick("التنبيهات", "Alerts"), place(), audio_.alerts), c = ui_.slider("music", pick("الموسيقى", "Music"), place(), audio_.music);
     bool changed = (a || b || c) && in_.pressed(Input::Left);
     const Rectangle two = place();
-    if (cameraButton({two.x, two.y, two.width / 2 - 4, two.height})) changed = true;
-    if (ui_.button("language", pick("English", "العربية"), {two.x + two.width / 2 + 4, two.y, two.width / 2 - 4, two.height}, 18)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
+    if (cameraButton({two.x, two.y, 126, two.height})) changed = true;
+    const std::string notices[] = {pick("كل الهجمات", "All raids"), pick("المهم فقط", "Major only"), pick("بلا نوافذ", "No popups")};
+    if (ui_.button("reports:mode", notices[reportsMode], {two.x + 130, two.y, 102, two.height}, 15)) {
+        reportsMode = (reportsMode + 1) % 3;
+        std::erase_if(reports_, [](const Report& r) { return r.what == News::Attack && !presentation::show(reportsMode, r.severity); });
+        changed = true;
+    }
+    if (ui_.button("language", pick("English", "العربية"), {two.x + 236, two.y, 84, two.height}, 18)) { text::lang = text::lang == text::Lang::Ar ? text::Lang::En : text::Lang::Ar; ui_.rtl = text::lang == text::Lang::Ar; changed = true; }
     if (pictureRow(place())) changed = true;
     if (row("restart", mission() ? pick("بدء المهمة من جديد", "Restart the mission") : pick("بدء المعركة من جديد", "Restart the battle"))) return Exit::Again;
     if (row("tomenu", pick("القائمة الرئيسية", "Main menu"))) { save(true); return Exit::Menu; }

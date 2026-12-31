@@ -84,7 +84,7 @@ Result World::board(std::vector<EntityId> ids, EntityId shipId) {
     }
     const int start = nav_.nearestPassable(m, middle, 0, 6), land = start < 0 ? 0 : map_.region(m, start);
     const Vec2 lies = awaited && ship.order.type == OrderType::Move ? ship.order.slot : ship.pos;
-    int meet = land ? beach(lies, sea, m, land, 2, {}) : -1;
+    int meet = def(ship).flies() ? start : land ? beach(lies, sea, m, land, 2, {}) : -1;
     if (meet < 0 && land) meet = beach(middle, sea, m, land, 45, {});
     if (meet < 0 && land) meet = beach(lies, sea, m, land, 45, {});  // troops far inland come to the ship
     if (meet < 0) return Result::Unreachable;
@@ -117,7 +117,7 @@ Result World::land(const std::vector<EntityId>& ships, Vec2 pos) {
         for (const Rider& r : u.riders) if (data_[r.type].move == MoveClass::Wheeled || m == MoveClass::Foot) m = data_[r.type].move;
         const int dry = nav_.nearestPassable(m, pos, 0, 6);
         if (dry < 0) continue;
-        const int cell = beach(map_.centre(dry), map_.region(MoveClass::Ship, map_.index(u.pos)), m, map_.region(m, dry), 45, taken);
+        const int cell = def(u).flies() ? dry : beach(map_.centre(dry), map_.region(MoveClass::Ship, map_.index(u.pos)), m, map_.region(m, dry), 45, taken);
         if (cell < 0) continue;
         const Vec2 at = map_.centre(cell);
         u.order = {OrderType::Land, at, at, 0, 0, map_.centre(dry)};
@@ -136,7 +136,7 @@ void World::updateTransports() {
         if (units_[i].order.type == OrderType::Board) {
             Unit& u = units_[i];
             Unit* ship = mutableUnit(u.order.target);
-            if (!ship || ship->moving || ship->cooldown > 0 || distance(u.pos, ship->pos) > kBoardRange || room(*ship) < def(u).berth()) continue;
+            if (!ship || (def(*ship).flies() && ship->flight != Flight::Air && ship->flight != Flight::Parked) || ship->moving || ship->cooldown > 0 || distance(u.pos, ship->pos) > kBoardRange || room(*ship) < def(u).berth()) continue;
             ship->riders.push_back({u.type, u.hp, u.level});
             ship->cooldown = kBoardSeconds;
             emit({EventType::Embarked, u.pos, ship->pos, u.owner, static_cast<uint8_t>(u.type), ship->id});
@@ -144,7 +144,7 @@ void World::updateTransports() {
         } else if (units_[i].order.type == OrderType::Land) {
             Unit& s = units_[i];
             const float left = distance(s.pos, s.order.slot);  // a ship that is still turning towards its goal does not move either
-            if (s.moving || s.cooldown > 0 || left > 4 || (left > 0.2f && s.stall < 1.5f)) continue;
+            if (s.moving || s.cooldown > 0 || (def(s).flies() ? (s.flight != Flight::Air || left > 0.5f) : (left > 4 || (left > 0.2f && s.stall < 1.5f)))) continue;
             if (s.riders.empty()) { s.order.type = OrderType::Idle; continue; }
             const PlayerId owner = s.owner;
             const Vec2 from = s.pos, shore = s.order.shore;
