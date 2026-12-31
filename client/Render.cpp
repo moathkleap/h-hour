@@ -471,6 +471,18 @@ void Renderer::buildCities() {
                     if (unitHash(seed) < 0.55f && length(off) < R * 0.9f) put(off, &models_.palm, unitHash(seed + 9) * 6, 0.62f + 0.2f * unitHash(seed + 5), 0.08f);
                 }
             }
+        const char* const landmarkCities[] = {"riyadh", "jeddah", "dammam", "kharj", "jizan"};
+        const float landmarkScales[] = {1.35f, 1.25f, 1.10f, 1.10f, 1.15f};
+        for (size_t landmark = 0; landmark < 5; ++landmark) {
+            if (site.id != landmarkCities[landmark]) continue;
+            const auto plan = std::find_if(townPlans().begin(), townPlans().end(), [](const TownPlan& p) { return p.kind == TownPlan::Landmark; });
+            size_t first = static_cast<size_t>(std::distance(townPlans().begin(), plan));
+            const size_t model = first + landmark;
+            if (model >= models_.town.size()) continue;
+            // Reserve the city centre for the landmark so ordinary blocks cannot cover its silhouette.
+            std::erase_if(blocks, [&](const CityBlock& b) { return distance(b.pos, site.pos) < 1.15f; });
+            blocks.push_back({site.pos, &models_.town[model], 0, landmarkScales[landmark]});
+        }
         cities_.push_back(blocks);
     }
 }
