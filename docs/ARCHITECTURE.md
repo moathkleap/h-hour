@@ -63,6 +63,7 @@ unreal/      مشروع UE5                                                     
 | الواجهة والإدخال | `client/Game.cpp`, `GameMission.cpp`, `Campaign.cpp`, `Ui.cpp`, `Input.cpp`, `Arabic.h` | منفّذ |
 | الصوت | `client/Synth.cpp` (التوليد)، `Audio.cpp` (المزج والمكان) | منفّذ |
 | نافذة المدينة والأرض عند البناء | `client/GameCity.cpp` | منفّذ |
+| معالم المدن السعودية الخمس | `client/Town.cpp`, `client/Render.cpp`: أشكال ثابتة منخفضة الكلفة، مربوطة بهوية المدينة ومتمركزة فوق عمرانها؛ ليست كيانات قتال أو بناء | منفّذ |
 | نافذة المستويات وتطوير المباني | `client/GameLevel.cpp` | منفّذ |
 | الأخبار وكاميرا الأحداث | `client/GameCinema.cpp`، و`Renderer::glance` (الصورة الثانية) | منفّذ |
 | الحفظ | `core/src/Save.cpp`، و`client/Storage.cpp` للملفات | منفّذ محليًا |
