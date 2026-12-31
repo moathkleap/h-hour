@@ -48,7 +48,8 @@ if ($Ui) {
     }
     # every running game needs up to 900 MB, so a PC that is short of memory runs fewer of them at once
     # Restricted Windows sessions can deny CIM queries. Keep the serial fallback.
-    $memory = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    try { $memory = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop }
+    catch { $memory = $null }
     $free = if ($memory) { $memory.FreeVirtualMemory / 1KB } else { 900 }
     $Parallel = [math]::Max(1, [math]::Min($Parallel, [math]::Floor($free / 900)))
     Invoke-Parts @($jobs | Where-Object { -not $_.timed }) "$root\bin\H-Hour.exe"

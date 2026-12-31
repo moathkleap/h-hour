@@ -1547,7 +1547,7 @@ void Game::drawSidebar() {
 
     if (base) {
         heading(pick("الوحدات", "Units"), 434);
-        if (ui_.button("units:page", specialist_ ? pick("الأساسية  ١", "Standard  1") : pick("المتخصصة  ٢", "Specialists  2"),
+        if (ui_.button("units:page", specialist_ ? pick("الأساسية  1", "Standard  1") : pick("المتخصصة  2", "Specialists  2"),
                        {x0 + 146, 432, 146, 23}, 15)) specialist_ = !specialist_;
     }
     i = 0;

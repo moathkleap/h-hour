@@ -23,7 +23,7 @@
 
 ## Validation evidence
 
-- Built the Windows client, server and test executable with LLVM-MinGW and raylib. All 148 tests in the Windows core suite passed on the revised implementation. The loopback match delivered 11,990 views, averaged 5.5 KB/s per player and recorded a 10.4 ms worst tick. The PR records final results separately so that each CI run is tied to its actual commit.
+- Built the Windows client, server and test executable with LLVM-MinGW and raylib. All 148 tests in the Windows core suite passed on the revised implementation. The loopback match delivered 11,990 views, averaged 5.5 KB/s per player and recorded a 10.4 ms worst tick. All 23 Windows interface scenarios passed with 461 checks, including the original touch coordinates, 23.22 ms in battle and 16.58 ms in the mission benchmark. The final screenshot review identified missing Arabic numeral glyphs in the page selector, now using the digits supported by the existing game font. See the PR for platform results.
 - Ran the five-city test, actual team HQ combat, destruction of five non-HQ building types, loss of all troops and income, and victory by last HQ. The zero-income fixture removes the normal HQ stipend only in its local test rules.
 - Checked 53 factory and 18 airfield footprints in the new belt on the shipping map. These are alternative positions, some overlapping. Existing earthwork and access tests remain enabled.
 - Tested production and mid-queue save/load of each specialist, owner-view replication, level-seven passengers, VTOL loading and unloading, missile jamming, interception, Expert spending and exploration, host selection, reinforcement arrival, stage timeout, paused save and rally retention. Exercised the existing loopback network match.
