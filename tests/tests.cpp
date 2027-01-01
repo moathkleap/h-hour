@@ -2892,6 +2892,29 @@ void teams_last_one_standing_wins() {
 
 // The look of the ground must never cost room: as much of the country can be built on as ever, and from each start city a
 // base can go on growing. Twenty-five large buildings, each as near to the headquarters as the rules allow, with lanes between.
+void map_jizan_expansion_supports_a_mixed_base() {
+    World w(gData, gMap, coast("jizan"));
+    const Vec2 c = at("jizan");
+    w.grant(0, 2);
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    give(w, 0, BuildingType::Factory);
+    give(w, 0, BuildingType::Radar);
+    CHECK(placeYard(w, 0, "jizan"));
+    for (BuildingType t : {BuildingType::AirBase, BuildingType::Factory, BuildingType::Barracks}) {
+        const auto& d = gData[t];
+        bool placed = false;
+        for (int y = int(c.y)-25; y <= int(c.y)+25 && !placed; ++y)
+            for (int x = int(c.x)-25; x <= int(c.x)+25 && !placed; ++x) {
+                const Vec2 mid{x + d.w * 0.5f, y + d.h * 0.5f};
+                if (distance(c, mid) <= gMap.site("jizan")->radius() + Site::kZone + World::reachOf(2)) continue;
+                placed = w.execute(0, placeAt(t, x, y)) == Result::Ok;
+            }
+        CHECK(placed);
+    }
+    run(w, 60);
+    for (const auto& b : w.buildings()) if (b.alive && b.owner == 0) CHECK(b.done());
+}
+
 void map_room_to_build_is_kept() {
     constexpr BuildingType kLarge = BuildingType::Factory;
     const Vec2 middle{static_cast<float>(gData[kLarge].w) * 0.5f, static_cast<float>(gData[kLarge].h) * 0.5f};
@@ -2937,6 +2960,11 @@ void levels_global_research_preserves_orders() {
     const EntityId factory = give(w, 0, BuildingType::Factory);
     const EntityId scout = w.spawnUnit(0, UnitType::Recon, at("hail"), 1);
     const Building original = *w.building(factory);
+    Command rally = on(CommandType::SetRally, factory);
+    rally.pos = at("hail");
+    CHECK(w.execute(0, rally) == Result::Ok);
+    // Fixture: isolate damage retention from the randomness of another attack.
+    const_cast<Building*>(w.building(lab))->hp *= 0.61f;
     run(w, 1);
     for (int level = 2; level <= kLevels; ++level) {
         const Money before = w.player(0).ledger.balance();
@@ -2948,6 +2976,9 @@ void levels_global_research_preserves_orders() {
         CHECK(w.execute(0, order) == Result::Ok);
         run(w, 8);
         CHECK(w.player(0).tech == level);
+        const Building& research = *w.building(lab);
+        CHECK(std::abs(research.hp / w.def(research).hp - 0.61f) < 0.001f);
+        CHECK(w.building(factory)->hasRally && distance(w.building(factory)->rally, rally.pos) < 0.01f);
         const Building* b = w.building(factory);
         CHECK(b && b->level == level && b->cx == original.cx && b->cy == original.cy);
         CHECK(!b->queue.empty() && b->queue.front().level == 1 && b->queue.front().progress > 0);
@@ -2959,6 +2990,15 @@ void levels_global_research_preserves_orders() {
     CHECK(placeNear(w, 0, BuildingType::Barracks));
     CHECK(find(w, 0, BuildingType::Barracks)->level == kLevels);
     CHECK(funds - w.player(0).ledger.balance() == gData.at(BuildingType::Barracks, kLevels).cost);
+    World restored(gData, gMap, s);
+    AiPlayer x(1, Difficulty::Easy, 1), y(1, Difficulty::Easy, 1);
+    std::string client;
+    CHECK(loadBattle(saveBattle(w, x, ""), restored, y, client));
+    CHECK(restored.building(factory)->paidLevel == 1 && restored.building(factory)->level == kLevels);
+    CHECK(restored.building(factory)->hasRally && restored.hash() == w.hash());
+    const Money beforeSale = w.player(0).ledger.balance();
+    CHECK(w.execute(0, on(CommandType::Sell, factory)) == Result::Ok);
+    CHECK(w.player(0).ledger.balance() - beforeSale == gData[BuildingType::Factory].cost / 2);
 }
 
 void levels_scout_drones_launch_at_two() {
@@ -3971,7 +4011,7 @@ struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
     T(city_under_attack_works_less_but_never_falls_to_ruins), T(city_lost_is_no_defeat_but_headquarters_is), T(city_of_ones_own_gives_land_for_building), T(land_that_slopes_is_levelled_for_money), T(land_has_three_districts_around_every_city), T(land_around_jizan_is_enough_for_large_bases), T(city_state_is_saved_and_sent),
-    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
+    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_jizan_expansion_supports_a_mixed_base), T(map_room_to_build_is_kept),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),

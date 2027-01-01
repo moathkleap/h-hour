@@ -138,6 +138,9 @@ void World::io(Archive& a) {
                 b.hp *= def(b).hp / data_[b.type].hp;
             }
         }
+        if (a.version >= 12) a(b.paidLevel);
+        else b.paidLevel = b.level;
+        a.require(b.paidLevel >= 1 && b.paidLevel <= b.level);
         const BuildingDef& d = data_[b.type];
         a.require(b.cx >= 0 && b.cy >= 0 && b.cx + d.w <= map_.w && b.cy + d.h <= map_.h);
         a.require(distance(b.pos, Vec2{static_cast<float>(b.cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(b.cy) + static_cast<float>(d.h) * 0.5f}) < 0.01f);

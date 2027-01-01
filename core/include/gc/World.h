@@ -103,6 +103,7 @@ struct Building {
     Vec2 pos;                           // centre
     float hp = 0, progress = 0;         // progress reaches 1 when construction is done
     uint8_t level = 1;
+    uint8_t paidLevel = 1;  // global research never adds to the cash recovered on sale
     float upgrade = -1;                 // 0..1 while the next level is under way: it does its work, but makes no units
     float turret = 0, cooldown = 0;
     EntityId target = 0;

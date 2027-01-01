@@ -199,6 +199,7 @@ EntityId World::spawnBuilding(PlayerId owner, BuildingType t, int cx, int cy, bo
     b.type = t;
     b.owner = owner;
     b.level = static_cast<uint8_t>(level);
+    b.paidLevel = b.level;
     b.cx = cx;
     b.cy = cy;
     b.pos = {static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f};
@@ -455,7 +456,7 @@ uint64_t World::hash() const {
     for (const Unit& u : units_)
         if (u.alive) { mix(u.id); mix(u.owner); mix(u.pos.x); mix(u.pos.y); mix(u.hp); mix(u.level); mix(u.turret); mix(u.cargo); mix(u.well); mix(u.order.type); mix(u.flight); mix(u.alt); mix(u.ammo); mix(u.fuel); mix(u.spotted); mix(u.surfaced); mix(u.plan); mix(u.duty); for (const Rider& r : u.riders) { mix(r.type); mix(r.hp); } }
     for (const Building& b : buildings_)
-        if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.level); mix(b.upgrade); mix(b.progress); mix(b.oil); }
+        if (b.alive) { mix(b.id); mix(b.owner); mix(b.hp); mix(b.level); mix(b.paidLevel); mix(b.upgrade); mix(b.progress); mix(b.oil); }
     for (const Plan& p : plans_) { mix(p.id); mix(p.now); mix(p.met); mix(p.quiet); }
     for (const SiteState& s : sites_) { mix(s.owner); mix(s.progress); mix(s.ready); }
     for (const Player& p : players_) { const Money m = p.ledger.balance(); mix(m); mix(p.tech); for (uint32_t t : p.peril) mix(t); }
@@ -688,7 +689,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
         const BuildingDef& d = def(*b);
         for (const QueueItem& q : b->queue) me.ledger.post(tick_, LedgerReason::Refund, data_.at(q.type, q.level).cost);
         if (b->upgrading()) me.ledger.post(tick_, LedgerReason::Refund, data_.upgradeCost(b->type, b->level + 1));
-        me.ledger.post(tick_, LedgerReason::Sale, static_cast<Money>(static_cast<double>(d.cost) * 0.5 * static_cast<double>(b->hp / d.hp)));
+        me.ledger.post(tick_, LedgerReason::Sale, static_cast<Money>(static_cast<double>(data_.at(b->type, b->paidLevel).cost) * 0.5 * static_cast<double>(b->hp / d.hp)));
         release(*b);
         updatePower();
         return Result::Ok;
@@ -988,6 +989,7 @@ void World::updateBuildings() {
             if (b.upgrade >= 1) {
                 const float part = b.hp / d.hp;
                 ++b.level;
+                b.paidLevel = b.level;
                 b.upgrade = -1;
                 b.hp = def(b).hp * part;
                 emit({EventType::Upgraded, b.pos, {}, b.owner, static_cast<uint8_t>(b.type), b.id, static_cast<float>(b.level)});

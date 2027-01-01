@@ -21,7 +21,7 @@ struct Site {
     // A player's first city is their seat of government and pays like the largest ones. Its port and airport may stand still.
     Money income(bool seat, bool services = true) const { return ((tier == 1 || seat ? 6 : tier == 2 ? 4 : 2) + (services && port ? 2 : 0) + (services && airport ? 1 : 0)) * kCredit; }
     static constexpr float kZone = 10;   // the land for building goes this far beyond the built-up area
-    float zone() const { return radius() + kZone; }
+    float zone() const { return radius() + kZone + (id == "jizan" ? 7.0f : 0.0f); }
     std::array<float, 3> cuts{};         // directions from the city, rising, where a new district of that land begins
 };
 

@@ -1778,7 +1778,7 @@ void Game::drawSelection() {
             Command c; c.type = CommandType::Repair; c.target = own->id; send(c);
         }
         if (sells) {
-            const std::string worth = text::money(static_cast<Money>(static_cast<float>(d.cost) * 0.5f * own->hp / d.hp));
+            const std::string worth = text::money(static_cast<Money>(static_cast<float>(data_.at(own->type, own->paidLevel).cost) * 0.5f * own->hp / d.hp));
             if (ui_.button("sell", sellArmed_ ? pick("تأكيد البيع", "Confirm sale") : pick("بيع  +", "Sell  +") + worth, {end - (hurt ? 92 : 186), low, hurt ? 92.0f : 186.0f, tall}, hurt ? 14.0f : 16.0f, sellArmed_)) {
                 if (sellArmed_) { Command c; c.type = CommandType::Sell; c.target = own->id; send(c); sellArmed_ = false; selected_.clear(); }
                 else sellArmed_ = true;
