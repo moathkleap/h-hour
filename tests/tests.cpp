@@ -231,7 +231,12 @@ void base_construction_requirements_and_time() {
     CHECK(w.building(id)->done() && w.building(id)->hp > gData[BuildingType::Power].hp * 0.99f);
     CHECK(placeNear(w, 0, BuildingType::Barracks));
     CHECK(placeNear(w, 0, BuildingType::Power));
-    CHECK(!placeNear(w, 0, BuildingType::Power, &why) && why == Result::Busy);  // two at a time
+    for (int i = 0; i < 3; ++i) CHECK(placeNear(w, 0, BuildingType::Power));
+    int sites = 0;
+    for (const Building& b : w.buildings()) sites += b.alive && !b.done() && b.owner == 0;
+    CHECK(sites == 5);
+    run(w, 16);
+    for (const Building& b : w.buildings()) if (b.alive && b.owner == 0) CHECK(b.done());
 }
 
 void base_placement_rules() {
@@ -302,11 +307,18 @@ void base_technology_unlocks_tanks() {
     CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::Busy);
     run(w, 46);
     CHECK(w.player(0).tech == 2);
-    CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::NeedsHq);  // the third level needs headquarters of the second
-    CHECK(w.execute(0, tank) == Result::NeedsTech);                         // and the factory has to be raised first
-    CHECK(w.execute(0, on(CommandType::Upgrade, factory)) == Result::Ok);
-    CHECK(w.execute(0, on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv))) == Result::Busy);
-    run(w, gData.upgradeTime(BuildingType::Factory, 2) + 1);
+    for (const Building& b : w.buildings()) if (b.alive) CHECK(b.level == (b.owner == 0 ? 2 : 1));
+    CHECK(w.canResearch(0) == Result::NoFunds);
+    Command old = on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv));
+    old.cx = 3;
+    CHECK(w.execute(0, old) == Result::NeedsTech);
+    old.cx = 1;
+    const auto cash = w.player(0).ledger.balance();
+    CHECK(w.execute(0, old) == Result::Ok);
+    CHECK(w.building(factory)->queue.back().level == 1);
+    CHECK(w.player(0).ledger.balance() == cash - gData[UnitType::Ifv].cost);
+    CHECK(w.execute(0, on(CommandType::CancelProduction, factory, old.what)) == Result::Ok);
+    CHECK(w.player(0).ledger.balance() == cash);
     CHECK(w.building(factory)->level == 2 && !w.building(factory)->upgrading());
     CHECK(w.execute(0, tank) == Result::Ok);
     run(w, 23);
@@ -2916,6 +2928,39 @@ void map_room_to_build_is_kept() {
 
 // ---------------------------------------------------------------------------------------- levels
 
+void levels_global_research_preserves_orders() {
+    Setup s = duel();
+    s.startingFunds = 500000 * kCredit;
+    World w(gData, gMap, s);
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    const EntityId lab = give(w, 0, BuildingType::Research);
+    const EntityId factory = give(w, 0, BuildingType::Factory);
+    const EntityId scout = w.spawnUnit(0, UnitType::Recon, at("hail"), 1);
+    const Building original = *w.building(factory);
+    run(w, 1);
+    for (int level = 2; level <= kLevels; ++level) {
+        const Money before = w.player(0).ledger.balance();
+        CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::Ok);
+        CHECK(before - w.player(0).ledger.balance() == gData.levels[level].research);
+        for (int n = 0; n < 200 && w.player(0).research < 0.95f; ++n) run(w, 0.5f);
+        Command order = on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv));
+        order.cx = 1;
+        CHECK(w.execute(0, order) == Result::Ok);
+        run(w, 8);
+        CHECK(w.player(0).tech == level);
+        const Building* b = w.building(factory);
+        CHECK(b && b->level == level && b->cx == original.cx && b->cy == original.cy);
+        CHECK(!b->queue.empty() && b->queue.front().level == 1 && b->queue.front().progress > 0);
+        CHECK(w.execute(0, on(CommandType::CancelProduction, factory, order.what)) == Result::Ok);
+        CHECK(w.unit(scout) && w.unit(scout)->level == 1);
+        for (const Building& site : w.buildings()) if (site.alive) CHECK(site.level == (site.owner == 0 ? level : 1));
+    }
+    const Money funds = w.player(0).ledger.balance();
+    CHECK(placeNear(w, 0, BuildingType::Barracks));
+    CHECK(find(w, 0, BuildingType::Barracks)->level == kLevels);
+    CHECK(funds - w.player(0).ledger.balance() == gData.at(BuildingType::Barracks, kLevels).cost);
+}
+
 void levels_cost_more_and_give_more() {
     Money research = 0;
     for (int l = 2; l <= kLevels; ++l) { CHECK(gData.levels[static_cast<size_t>(l)].research > research); research = gData.levels[static_cast<size_t>(l)].research; }
@@ -3903,7 +3948,7 @@ const Test kTests[] = {
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
     T(base_production_cancel_sell_and_queue_limit), T(base_technology_unlocks_tanks),
-    T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
+    T(levels_global_research_preserves_orders), T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
     T(levels_bring_abilities), T(levels_do_not_win_by_themselves), T(levels_are_used_by_the_opponent),
     T(security_forged_commands_are_refused), T(security_stale_ids_do_not_reach_new_units),
     T(move_across_the_country_by_road), T(move_mountains_stop_vehicles_but_not_infantry), T(move_whole_map_search_is_quick), T(move_large_group_arrives_without_overlap), T(move_to_water_goes_to_the_shore),

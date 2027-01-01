@@ -265,12 +265,9 @@ Result World::canPlace(PlayerId p, BuildingType t, int cx, int cy) const {
     if (t == BuildingType::OilPump && map_.wellAt(cx, cy) < 0) return Result::NeedsWell;
     const Money balance = players_[p].ledger.balance();
     if (balance < d.cost) return Result::NoFunds;
-    int active = 0;
-    for (const Building& b : buildings_) active += b.alive && b.owner == p && !b.done();
-    if (active >= kMaxSites) return Result::Busy;
     if (!open({static_cast<float>(cx), static_cast<float>(cy)})) return Result::NotAllowed;
     if (const Result r = ground(t, cx, cy); r != Result::Ok) return r;
-    if (balance < cost(t, cx, cy)) return Result::NoFunds;
+    if (balance < cost(t, cx, cy, players_[p].tech)) return Result::NoFunds;
     const Vec2 c{static_cast<float>(cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(cy) + static_cast<float>(d.h) * 0.5f};
     bool down = false;
     if (inReach(p, c, &down)) return Result::Ok;
@@ -314,8 +311,8 @@ float World::earthworks(BuildingType t, int cx, int cy) const {
     return 0.25f + 0.5f * slope + 0.25f * share;
 }
 
-Money World::cost(BuildingType t, int cx, int cy) const {  // up to three fifths more, in steps of ten
-    const Money plain = data_[t].cost;
+Money World::cost(BuildingType t, int cx, int cy, int level) const {  // up to three fifths more, in steps of ten
+    const Money plain = data_.at(t, level).cost;
     const float work = earthworks(t, cx, cy);
     return work <= 0 ? plain : plain + std::llround(static_cast<double>(plain / kCredit) * static_cast<double>(work) * 0.06) * 10 * kCredit;
 }
@@ -429,9 +426,10 @@ Result World::canResearch(PlayerId p) const {
     return me.ledger.balance() < data_.levels[static_cast<size_t>(me.tech + 1)].research ? Result::NoFunds : Result::Ok;
 }
 
-Result World::canProduce(PlayerId p, const Building& b, UnitType t) const {
+Result World::canProduce(PlayerId p, const Building& b, UnitType t, int model) const {
     if (t >= UnitType::Count) return Result::Invalid;
-    const UnitDef& d = data_.at(t, b.level);
+    if (model && (model < data_[t].tech || model > b.level || model > players_[p].tech)) return Result::NeedsTech;
+    const UnitDef& d = data_.at(t, model ? model : b.level);
     if (b.owner != p) return Result::NotYours;
     if (!allowed(t)) return Result::NotAllowed;
     if (d.producer != b.type || !b.done()) return Result::NeedsBuilding;
@@ -501,7 +499,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
         if (p != mirror_) return Result::NotYours;
         const Building* b = building(c.target);
         const Result r = c.type == CommandType::Place ? canPlace(p, static_cast<BuildingType>(c.what), c.cx, c.cy)
-                       : c.type == CommandType::Produce ? (b ? canProduce(p, *b, static_cast<UnitType>(c.what)) : Result::BadTarget) : Result::Ok;
+                       : c.type == CommandType::Produce ? (b ? canProduce(p, *b, static_cast<UnitType>(c.what), c.cx) : Result::BadTarget) : Result::Ok;
         if (r == Result::Ok) outlet_(c);
         return r;
     }
@@ -656,8 +654,8 @@ Result World::carryOut(PlayerId p, const Command& c) {
         const BuildingType t = static_cast<BuildingType>(c.what);
         const Result r = canPlace(p, t, c.cx, c.cy);
         if (r != Result::Ok) return r;
-        me.ledger.post(tick_, LedgerReason::Construction, -cost(t, c.cx, c.cy));
-        const EntityId id = spawnBuilding(p, t, c.cx, c.cy, false);
+        me.ledger.post(tick_, LedgerReason::Construction, -cost(t, c.cx, c.cy, me.tech));
+        const EntityId id = spawnBuilding(p, t, c.cx, c.cy, false, me.tech);
         pending_.push_back({EventType::BuildingPlaced, building(id)->pos, {}, p, c.what, id});
         return Result::Ok;
     }
@@ -670,10 +668,11 @@ Result World::carryOut(PlayerId p, const Command& c) {
     switch (c.type) {
     case CommandType::Produce: {
         const UnitType t = static_cast<UnitType>(c.what);
-        const Result r = canProduce(p, *b, t);
+        const Result r = canProduce(p, *b, t, c.cx);
         if (r != Result::Ok) return r;
-        me.ledger.post(tick_, LedgerReason::Production, -data_.at(t, b->level).cost);
-        b->queue.push_back({t, 0, std::max(b->level, static_cast<uint8_t>(data_[t].tech))});
+        const auto model = c.cx ? static_cast<uint8_t>(c.cx) : b->level;
+        me.ledger.post(tick_, LedgerReason::Production, -data_.at(t, model).cost);
+        b->queue.push_back({t, 0, model});
         return Result::Ok;
     }
     case CommandType::CancelProduction:
@@ -950,6 +949,17 @@ void World::updateBuildings() {
         if (p.research >= 1) {
             p.research = -1;
             ++p.tech;
+            // Change in place so IDs, orders, rally points and paid queue entries survive.
+            for (Building& b : buildings_) {
+                if (!b.alive || b.owner != i || b.level >= p.tech) continue;
+                const float health = b.hp / def(b).hp;
+                if (b.upgrading()) {
+                    p.ledger.post(tick_, LedgerReason::Refund, data_.upgradeCost(b.type, b.level + 1));
+                    b.upgrade = -1;
+                }
+                b.level = static_cast<uint8_t>(p.tech);
+                b.hp = health * def(b).hp;
+            }
             emit({EventType::ResearchDone, {}, {}, static_cast<PlayerId>(i), static_cast<uint8_t>(p.tech)});
         }
     }
@@ -1448,7 +1458,9 @@ void World::fire(EntityId source, PlayerId owner, Vec2 from, float high, const W
     p.arc = w.warhead == Warhead::Shell || w.warhead == Warhead::Bomb;
     if (p.arc) {  // shells and bombs land near the point they were aimed at
         const float spread = w.warhead == Warhead::Bomb ? 0.3f : 0.25f + 0.05f * a.gap;
-        p.to = p.to + direction(rng_.unit() * 2 * kPi) * (rng_.unit() * spread);
+        // Keep the draw order identical across compilers.
+        const Vec2 heading = direction(rng_.unit() * 2 * kPi);
+        p.to = p.to + heading * (rng_.unit() * spread);
     }
     p.duration = w.projectileSpeed > 0 ? a.gap / w.projectileSpeed : 0;
     projectiles_.push_back(p);

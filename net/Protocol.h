@@ -9,7 +9,7 @@
 namespace net {
 
 constexpr uint32_t kMagic = 0x52484848;  // "HHHR"
-constexpr uint16_t kProtocol = 5, kPort = 7420;
+constexpr uint16_t kProtocol = 6, kPort = 7420;
 // A match has up to five players, each in one of these cities. All other cities are there to be taken.
 constexpr const char* kStartCities[] = {"riyadh", "jeddah", "dammam", "tabuk", "jizan"};
 constexpr size_t kSeats = std::size(kStartCities);
