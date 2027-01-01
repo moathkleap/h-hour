@@ -1331,11 +1331,30 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
             }
         }
         const float hp = b.hp / w.def(b).hp;
-        if (hp < 0.55f) {
-            const Vector3 p = Vector3Add(at, {rnd(-0.6f, 0.6f), 0.7f, rnd(-0.6f, 0.6f)});
-            puff(p, {rnd(0.3f, 0.55f), rnd(0.7f, 1.1f), rnd(-0.18f, 0.02f)}, 2.6f, 0.34f, 0.45f, smokeTone(rnd(56, 108), 140), false);
-            if (hp < 0.3f) shine(p, 2.0f, Vector3Scale({1.8f, 0.8f, 0.25f}, rnd(0.6f, 1.2f)), 0.22f);
-            if (hp < 0.3f) puff(p, {0, 0.6f, 0}, 0.5f, 0.45f, -0.4f, {255, 140, 50, 220}, true);
+        // This pass runs every other tick. Offset work by building to avoid synchronized bursts.
+        const auto phase = w.now() / 2 + b.id;
+        const Vector3 vent = Vector3Add(at, {0.38f, 0.86f, 0.32f});
+        const bool welding = !b.queue.empty() && !b.upgrading() && phase % 12 < 2;
+        const bool shortCircuit = hp < 0.75f && phase % 8 == 0;
+        if ((welding || shortCircuit) && sparks_.size() < 1200) {
+            for (int i = 0; i < 3; ++i)
+                sparks_.push_back({vent, {rnd(-1.1f, 1.1f), rnd(0.6f, 1.7f), rnd(-1.1f, 1.1f)}, 0, 0.32f});
+            shine(vent, 1.2f, welding ? Vector3{0.45f, 0.8f, 1.6f} : Vector3{1.4f, 0.6f, 0.1f}, 0.12f);
+        }
+        if (hp >= 1) continue;
+        if (hp >= 0.75f) {
+            if (phase % 20 == 0) puff(vent, {0.12f, 0.45f, 0}, 1.1f, 0.09f, 0.12f, smokeTone(132, 65), false);
+            continue;
+        }
+        if (hp >= 0.5f && phase % 4) continue;
+        const bool critical = hp < 0.25f;
+        const Vector3 p = Vector3Add(at, {rnd(-0.6f, 0.6f), 0.7f, rnd(-0.6f, 0.6f)});
+        puff(p, {rnd(0.3f, 0.55f), rnd(0.7f, 1.1f), rnd(-0.18f, 0.02f)}, 2.6f,
+             critical ? 0.48f : 0.29f, 0.45f, smokeTone(critical ? 55 : 94, critical ? 170 : 120), false);
+        if (hp < 0.5f) {
+            shine(p, critical ? 2.6f : 1.8f, {1.8f, 0.8f, 0.25f}, 0.22f);
+            puff(p, {0, 0.85f, 0}, 0.5f, critical ? 0.68f : 0.4f, -0.38f, {255, 140, 50, 220}, true);
+            if (critical && phase % 6 == 0) shine(vent, 3.1f, {2.5f, 0.04f, 0.02f}, 0.28f);
         }
     }
 }

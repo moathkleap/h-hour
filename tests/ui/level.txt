@@ -23,11 +23,8 @@ expect barracks == 1
 at own barracks
 wait 1
 expect level == 1
-point upgrade
 wait 2
-shot OUT/level2_refused.png
-wait 1
-press upgrade
+shot OUT/level2_current.png
 wait 1
 expect upgrading == 0
 level 3

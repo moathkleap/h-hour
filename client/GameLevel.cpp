@@ -23,13 +23,13 @@ int Game::mostLevel(BuildingType t) const {
 // The selected building if it can, otherwise the one with the least to do; of those, the best. Without one that can, the
 // best of all and the reason why not.
 const Building* Game::producer(UnitType t, Result* why) const {
-    if (const Building* s = selectedBuilding(); s && s->type == data_[t].producer && world_->canProduce(me_, *s, t) == Result::Ok) { if (why) *why = Result::Ok; return s; }
+    if (const Building* s = selectedBuilding(); s && s->type == data_[t].producer && world_->canProduce(me_, *s, t, modelFor(t)) == Result::Ok) { if (why) *why = Result::Ok; return s; }
     const Building* best = nullptr;
     Result state = Result::NeedsBuilding;
     const auto load = [&](const Building& b) { return static_cast<float>(b.queue.size()) / static_cast<float>(world_->def(b).lines); };
     for (const Building& b : world_->buildings()) {
         if (!b.alive || b.owner != me_ || b.type != data_[t].producer || !b.done()) continue;
-        const Result r = world_->canProduce(me_, b, t);
+        const Result r = world_->canProduce(me_, b, t, modelFor(t));
         const bool can = r == Result::Ok, could = state == Result::Ok;
         if (best && (can != could ? could : can ? load(b) > load(*best) || (load(b) == load(*best) && b.level <= best->level) : b.level <= best->level)) continue;
         best = &b;
@@ -37,6 +37,19 @@ const Building* Game::producer(UnitType t, Result* why) const {
     }
     if (why) *why = state;
     return best;
+}
+
+int Game::modelFor(UnitType type) const {
+    // A type introduced later has no older variant.
+    return model_ ? std::max(model_, data_[type].tech) : 0;
+}
+
+void Game::modelButton(Rectangle r) {
+    const int maxLevel = world_->player(me_).tech;
+    if (maxLevel <= 1) return;
+    const std::string label = model_ ? pick("طراز ", "Model ") + text::level(model_) : pick("أحدث طراز", "Latest model");
+    if (ui_.button("production-model", label, r, 14) && !paused_)
+        model_ = (model_ + 1) % (maxLevel + 1);
 }
 
 void Game::research() {
@@ -223,5 +236,5 @@ void Game::drawLevels() {
                            : r == Result::NeedsBuilding ? pick("للارتقاء ابنِ مركز الأبحاث أولًا", "Build a research centre first to go on")
                            : r == Result::NeedsHq ? pick("للارتقاء طوّر مقر القيادة أولًا إلى المستوى ", "Upgrade headquarters first, to level ") + std::to_string(me.tech) : "";
     ui_.label(hint, box.x + 16, box.y + box.height - 52, 16, named.empty() ? theme::amber : theme::gold, Ui::Start, true);
-    ui_.label(pick("بعد الارتقاء طوّر كل مبنى وحده: حدده ثم اضغط زر التطوير. الوحدة تأخذ مستوى المبنى الذي أنتجها", "After that raise each building by itself: select it and press Upgrade. Units take the level of the building that made them"), box.x + 16, box.y + box.height - 28, in_.touch ? 14.0f : 15.0f, theme::dim);
+    ui_.label(pick("تترقى المباني تلقائيًا. لتصنيع معدات سابقة اختر الطراز من قائمة الوحدات.", "Buildings upgrade automatically. Choose a model in Units to produce earlier equipment."), box.x + 16, box.y + box.height - 28, in_.touch ? 14.0f : 15.0f, theme::dim);
 }

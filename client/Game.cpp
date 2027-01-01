@@ -87,6 +87,7 @@ void Game::enter(bool restored) {
     field_ = carrying_ = false;
     card_.clear();
     tab_ = 0;
+    model_ = 0;
     newBest_ = false;
     lookAt(home() + Vec2{0, 2});
     render_.onTick(*world_, me_, false);
@@ -485,7 +486,7 @@ void Game::tick() {
         case EventType::StageDone: if (mine) { const Plan* p = world_->plan(static_cast<uint16_t>(e.id)); if (p && e.what + 1u < p->stages.size()) say(pick("الخطة: اكتملت المرحلة ", "Plan: stage ") + std::to_string(e.what + 1) + pick(" من ", " of ") + std::to_string(p->stages.size()) + pick("", " is done"), theme::green); } break;
         case EventType::StageLost: if (mine) say(pick("الخطة: تعذر الوصول إلى الهدف، والمجموعة تتابع المرحلة التالية", "Plan: the target got away, the group goes on to the next stage"), theme::amber); break;
         case EventType::PlanDone: if (mine) say(pick("اكتملت الخطة", "The plan is complete"), theme::gold); break;
-        case EventType::ResearchDone: if (mine) say(pick("وصلت إلى المستوى ", "You have reached level ") + std::to_string(e.what) + pick(". طوّر مبانيك لتستفيد منه", ". Upgrade your buildings to use it"), theme::blue); break;
+        case EventType::ResearchDone: if (mine) say(pick("وصلت إلى المستوى ", "You have reached level ") + std::to_string(e.what) + pick(". تم تطوير جميع مبانيك", ". All buildings upgraded"), theme::blue); break;
         case EventType::Upgraded: if (mine) say(pick("اكتمل التطوير: ", "Upgrade complete: ") + nameOf(data_.buildings[e.what]) + "، " + text::level(static_cast<int>(e.size)), theme::green); break;
         case EventType::UnitDied:
             if (data_.units[e.what].floats()) {
@@ -590,7 +591,7 @@ void Game::send(const Command& c) {
 }
 
 void Game::build(BuildingType t) {
-    const BuildingDef& d = data_[t];
+    const BuildingDef& d = data_.at(t, world_->player(me_).tech);
     if (d.hasRequirement && !world_->has(me_, d.requirement)) { say(pick("يتطلب أولًا: ", "First you need: ") + nameOf(data_[d.requirement]), theme::red); return; }
     if (world_->player(me_).ledger.balance() < d.cost) { fail(Result::NoFunds); return; }
     placing_ = t;
@@ -611,6 +612,7 @@ void Game::train(UnitType t) {
     }
     Command c;
     c.type = CommandType::Produce;
+    c.cx = modelFor(t);
     c.target = best->id;
     c.what = static_cast<uint8_t>(t);
     send(c);
@@ -1458,7 +1460,7 @@ int Game::tile(const std::string& name, Rectangle r, const Texture2D& icon, cons
 }
 
 int Game::buildTile(BuildingType type, Rectangle r) {
-    const BuildingDef& d = data_[type];
+    const BuildingDef& d = data_.at(type, world_->player(me_).tech);
     const Player& me = world_->player(me_);
     const bool high = me.tech >= d.level, open = high && (!d.hasRequirement || world_->has(me_, d.requirement));
     float progress = -1;
@@ -1469,7 +1471,7 @@ int Game::buildTile(BuildingType type, Rectangle r) {
 }
 
 void Game::about(BuildingType type) {
-    const BuildingDef& d = data_[type];
+    const BuildingDef& d = data_.at(type, world_->player(me_).tech);
     const bool open = !d.hasRequirement || world_->has(me_, d.requirement);
     infoTitle_ = nameOf(d);
     infoLine_ = text::money(d.cost) + " MC  ·  " + text::seconds(d.buildTime) + "  ·  " + (d.power ? pick("كهرباء ", "Power ") + (d.power > 0 ? "+" : "") + std::to_string(d.power) : "") + (d.income ? pick("  ·  دخل +", "  ·  Income +") + text::money(d.income) : "");
@@ -1482,7 +1484,7 @@ void Game::about(BuildingType type) {
 
 int Game::trainTile(UnitType type, Rectangle r) {
     const Building* from = producer(type);
-    const UnitDef& d = data_.at(type, from ? from->level : 1);
+    const UnitDef& d = data_.at(type, model_ ? modelFor(type) : from ? from->level : 1);
     const Player& me = world_->player(me_);
     const bool high = me.tech >= d.tech && (!from || from->level >= d.tech), open = from && high;
     float progress = -1;
@@ -1497,7 +1499,7 @@ int Game::trainTile(UnitType type, Rectangle r) {
 
 void Game::about(UnitType type) {
     const Building* from = producer(type);
-    const int level = std::max(data_[type].tech, from ? from->level : 1);
+    const int level = std::max(data_[type].tech, model_ ? modelFor(type) : from ? from->level : 1);
     const UnitDef& d = data_.at(type, level);
     const Player& me = world_->player(me_);
     infoTitle_ = nameOf(d) + "  ·  " + text::level(level);
@@ -1537,7 +1539,10 @@ void Game::drawSidebar() {
         techTile(at(i, 269));
     }
 
-    if (base) heading(pick("الوحدات", "Units"), 434);
+    if (base) {
+        heading(pick("الوحدات", "Units"), 434);
+        modelButton({x0 + side() - 146, 433, 138, 22});
+    }
     i = 0;
     for (int t = 0; base && t < kUnitTypes; ++t) {
         const UnitType type = static_cast<UnitType>(t);
@@ -1756,7 +1761,7 @@ void Game::drawSelection() {
             if (own->hasRally && ui_.button("norally", pick("إلغاء التجمع", "No rally"), {end - 92, y + 70, 92, tall}, 14)) { Command c; c.type = CommandType::SetRally; c.target = own->id; c.what = 1; send(c); }
             ui_.label(pick("زر يمين على الأرض: نقطة التجمع  ·  Shift ونقرة: مبنى آخر معه", "Right click the ground: rally point  ·  Shift and click: one more building"), end, y + 107, 13, theme::dim, Ui::End);
         }
-        const bool sells = own->type != BuildingType::Hq, rises = own->done() && own->level < kLevels;
+        const bool sells = own->type != BuildingType::Hq, rises = own->done() && own->level < world_->player(me_).tech;
         if (rally && ui_.button("rally", rises ? pick("التجمع", "Rally") : pick("نقطة التجمع", "Rally point"), {end - (rises ? 92 : 186), y, rises ? 92.0f : 186.0f, tall}, 16, rallying_)) rallying_ = !rallying_;
         if (rises) {
             const Rectangle at{end - 186, y, rally ? 90.0f : 186.0f, tall};
@@ -1927,7 +1932,7 @@ double Game::metric(const std::string& n) const {
     if (n.rfind("ready:", 0) == 0) { const Site* s = map_.site(n.substr(6)); return s ? static_cast<double>(world_->siteStates()[static_cast<size_t>(s - map_.sites.data())].ready) : -1; }
     if (n == "harmed") { int c = 0; for (size_t i = 0; i < map_.sites.size(); ++i) c += world_->siteStates()[i].owner == me_ && world_->siteStates()[i].ready < 0.7f; return c; }  // own cities in a poor state
     if (n == "allowed") return placing_ && placeResult_ == Result::Ok;                          // the building may stand here
-    if (n == "levelling") return placing_ ? static_cast<double>(world_->cost(*placing_, placeX_, placeY_) - data_[*placing_].cost) / kCredit : 0;
+    if (n == "levelling") return placing_ ? static_cast<double>(world_->cost(*placing_, placeX_, placeY_, world_->player(me_).tech) - data_.at(*placing_, world_->player(me_).tech).cost) / kCredit : 0;
     if (n == "queue") { size_t c = 0; for (const Building& b : world_->buildings()) if (b.alive && b.owner == me_) c += b.queue.size(); return static_cast<double>(c); }
     if (n == "moving") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && u.owner == me_ && u.order.type != OrderType::Idle; return c; }
     if (n == "rally") { int c = 0; for (const Building& b : world_->buildings()) c += b.alive && b.owner == me_ && b.hasRally; return c; }

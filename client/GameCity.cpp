@@ -146,11 +146,11 @@ std::vector<std::pair<std::string, Color>> Game::placeWords() const {
     const BuildingType t = *placing_;
     std::vector<std::pair<std::string, Color>> out;
     const float work = world_->earthworks(t, placeX_, placeY_);
-    const Money price = world_->cost(t, placeX_, placeY_);
+    const Money price = world_->cost(t, placeX_, placeY_, world_->player(me_).tech);
     const bool land = placeResult_ == Result::Ok || placeResult_ == Result::NoFunds || placeResult_ == Result::Busy || placeResult_ == Result::TooFar || placeResult_ == Result::CityDown;
     if (!land) return out;
     out.push_back({text::money(price) + " MC  ·  " + text::seconds(world_->buildTime(t, placeX_, placeY_)), price > world_->player(me_).ledger.balance() ? theme::red : theme::text});
-    if (work > 0) out.push_back({pick("تسوية الأرض +", "Levelling the ground +") + text::money(price - data_[t].cost) + " MC", theme::amber});
+    if (work > 0) out.push_back({pick("تسوية الأرض +", "Levelling the ground +") + text::money(price - data_.at(t, world_->player(me_).tech).cost) + " MC", theme::amber});
     const District here = map_.district({static_cast<float>(placeX_) + static_cast<float>(data_[t].w) / 2, static_cast<float>(placeY_) + static_cast<float>(data_[t].h) / 2});
     if (here != District::None) {
         const bool fits = here == World::districtFor(t);
