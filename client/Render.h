@@ -30,6 +30,12 @@ public:
     bool rich() const { return rich_; }
     bool canBeRich() const { return able_; }
     bool wanted = false;
+    float ceremony = 0; // purely visual, never stalls simulation or remote players
+    int landmarkCount() const {
+        int count = 0;
+        for (const auto& city : cities_) for (const auto& block : city) count += block.landmark;
+        return count;
+    }
     std::string change(const std::function<void(float)>& told);
     void reset(const gc::World& world);                                    // for a new match on the same map
     void onTick(const gc::World& world, gc::PlayerId me, bool revealAll);
@@ -158,7 +164,7 @@ private:
     std::vector<float> fogNow_;
     std::vector<unsigned char> fogPixels_, fogViewPixels_;
     std::vector<Pose> before_, after_;
-    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; bool permanent = false; };
+    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; bool landmark = false; };
     std::vector<std::vector<CityBlock>> cities_;
     static constexpr int kFine = 4;              // road mask squares per cell side
     std::vector<bool> roadMask_;                  // where roads really run, finer than the map cells

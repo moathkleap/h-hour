@@ -253,7 +253,8 @@ void Game::drawSmallSide() {
                 rests("train:" + data_[type].id, r);
                 if (card_ == "train:" + data_[type].id) about(type);
             }
-        ui_.label(pick("ضغطة: طلب  ·  ضغطة مطولة: التفاصيل", "Tap: order  ·  Hold: details"), x0 + side() / 2, h - 23, 13, theme::dim, Ui::Centre);
+        if (tab_ && world_->player(me_).tech > 1) modelButton({x0 + 8, h - 26, side() - 16, 26});
+        else ui_.label(pick("ضغطة: طلب  ·  ضغطة مطولة: التفاصيل", "Tap: order  ·  Hold: details"), x0 + side() / 2, h - 23, 13, theme::dim, Ui::Centre);
     }
     if (!card_.empty() && !infoTitle_.empty()) drawCard({x0 - 356, y, 350, 0});
 }

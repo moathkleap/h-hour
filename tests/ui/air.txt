@@ -104,6 +104,9 @@ shot OUT/air4_strike.png
 wait 1
 look hq 40
 wait 2
+# Level-two construction now costs more. Wait for earned credits, without granting money.
+watchnews 60 money 1500
+expect money >= 1500
 press train:fighter
 wait 1
 sim 22
@@ -127,6 +130,8 @@ expect parked == 2
 # Air defence missiles
 look hq 40
 wait 2
+watchnews 60 money 1000
+expect money >= 1000
 press build:sam
 wait 2
 point cell 262 184

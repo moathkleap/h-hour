@@ -1,3 +1,4 @@
+#include "Architecture.h"
 // What a building gains with every level: works of defence, power, signals, production and optics around and on top of it.
 // The pieces look for free ground and flat roofs of the finished building by themselves, so none stands in a wall, on a
 // runway or in the way out.
@@ -261,6 +262,7 @@ const std::vector<Piece>& pieces(gc::BuildingType t) {
 }  // namespace
 
 void extension(Builder& b, gc::BuildingType t, int level) {
+    architecture::build(b, t, level);
     for (const Piece& p : pieces(t)) {
         if (p.from > level) continue;
         const size_t first = b.v.size();

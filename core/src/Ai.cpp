@@ -243,7 +243,7 @@ void AiPlayer::build(World& w) {
     const Player& me = w.player(self_);
     const Money cash = me.ledger.balance();
     const auto have = [&](BuildingType t) { return w.allowed(t) ? w.count(self_, t, true) : 99; };  // what the mission rules out is never the next thing to build
-    const auto afford = [&](BuildingType t) { return cash >= w.data()[t].cost; };
+    const auto afford = [&](BuildingType t) { return cash >= w.data().at(t, me.tech).cost; };
 
     int powerSoon = me.powerMade - me.powerUsed;
     for (const Building& b : w.buildings())
@@ -298,7 +298,7 @@ void AiPlayer::build(World& w) {
     else if (cash > 6000 * kCredit && have(BuildingType::Barracks) < 2) next = BuildingType::Barracks;
     else if (cash > 6000 * kCredit && have(BuildingType::Factory) < 4 && difficulty_ != Difficulty::Easy) next = BuildingType::Factory;
     else if (have(BuildingType::Logistics) < 4 && difficulty_ != Difficulty::Easy) next = BuildingType::Logistics;
-    saving_ = next == BuildingType::Count ? 0 : w.data()[next].cost;
+    saving_ = next == BuildingType::Count ? 0 : w.data().at(next, me.tech).cost;
     // The first step of research comes before everything else. The later ones, and the levels of the buildings, when the income
     // carries them: what costs more than some minutes of it would only leave the base without an army.
     const Result study = me.tech < top(w) && w.has(self_, BuildingType::Research) ? w.canResearch(self_) : Result::Busy;
@@ -476,7 +476,7 @@ void AiPlayer::drill(World& w) {
 
     // Build wherever a well is within reach. A later station waits until there is a refinery to serve it.
     const Money keep = pumps == 0 ? 0 : saving_ / 2;
-    if (pumps < want && (pumps < 2 || w.count(self_, BuildingType::Refinery, true) > 0) && w.player(self_).ledger.balance() >= w.data()[BuildingType::OilPump].cost + keep)
+    if (pumps < want && (pumps < 2 || w.count(self_, BuildingType::Refinery, true) > 0) && w.player(self_).ledger.balance() >= w.data().at(BuildingType::OilPump, w.player(self_).tech).cost + keep)
         for (size_t i = 0; i < wells.size(); ++i) {
             if (taken(i) || distance(wells[i].pos(), home_) > kFieldReach || shunned(w, wells[i].pos()) || w.canPlace(self_, BuildingType::OilPump, wells[i].cx, wells[i].cy) != Result::Ok) continue;
             Command c;

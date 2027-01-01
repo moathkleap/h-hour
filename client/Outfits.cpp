@@ -171,7 +171,60 @@ void land(Builder& b, gc::UnitType t, int tier, bool head) {
 
 }  // namespace
 
-void outfit(Builder& b, gc::UnitType t, int tier, bool head) {
+// Even generations have separate silhouettes between the established odd generations.
+static void intermediateFrame(Builder& b, gc::UnitType t, int mark, bool head) {
+    using T=gc::UnitType;
+    const Paint shell=mark==3?Paint{205,217,226,Armour}:own(kSteel);
+    if (t==T::Rifle || t==T::AntiTank) {
+        const float x=t==T::Rifle?.16f:.12f,z=t==T::Rifle?.05f:-.1f;
+        b.box({x-.07f,.14f,z},{.042f,.113f,.083f},shell,.007f);
+        b.tube({x-.07f,.25f,z},{x-.06f,.35f+mark*.042f,z},.005f,.003f,kSteelDark,6);
+        for(float s:{-1.f,1.f}) b.box({x,.208f,z+s*.054f},{.065f,.055f,.032f},shell,.006f);
+        return;
+    }
+    if (t==T::Fighter || t==T::Bomber) {
+        const float span=(t==T::Bomber?.58f:.5f)+.05f*mark;
+        for (float s:{-1.f,1.f}) {
+            b.sheet({.17f,.225f,s*.075f},{-.31f,.225f,s*span},{-.55f,.23f,s*span},{-.3f,.224f,s*.08f},shell);
+            b.beam({-.55f,.23f,s*span},{-.34f,.23f,s*span},.022f,kLamp);
+        }
+        return;
+    }
+    if (head && t!=T::Mbt && t!=T::Ifv && t!=T::Recon) return;
+    if (head) {
+        for(float s:{-1.f,1.f}){
+            const float z=s*(t==T::Mbt?.196f:.117f);
+            b.box({-.07f,.04f,z},{.26f,.09f,.08f},shell,.02f);
+            for(int j=0;j<mark;++j)b.tube({0,.102f,z+s*.026f*j},{.16f,.16f,z+s*.026f*j},.022f,.021f,kSteelDark,8);
+        }
+        return;
+    }
+    if (gc::GameData::ship(t)) {
+        const float span=t==T::SeaDrone?.142f:t==T::PatrolBoat?.114f:.17f;
+        for(float s:{-1.f,1.f}){
+            b.tube({-.28f,.028f,s*span},{.21f,.028f,s*span},.047f,.026f,shell,10);
+            b.beam({-.16f,.07f,0},{-.19f,.064f,s*span},.048f,kSteelDark);
+        }
+    } else if(t==T::Helicopter || t==T::ScoutDrone){
+        const float span=t==T::ScoutDrone?.18f:.296f;
+        for(float s:{-1.f,1.f}) {
+            b.beam({0,.167f,0},{-.06f,.153f,s*span},.046f,shell);
+            b.tube({-.13f,.155f,s*span},{.07f,.155f,s*span},.042f,.029f,kSteelDark);
+            b.ball({.072f,.155f,s*span},.023f,kGlass);
+        }
+    } else {
+        const float z=t==T::Mbt?.40f:t==T::Recon?.24f:.31f;
+        for(float s:{-1.f,1.f}) for(int i=0;i<mark+1;i++){
+            float x=-.4f+.8f*(i+.5f)/(mark+1);
+            b.box({x,.15f,s*z},{.74f/(mark+1),.08f+.027f*mark,.078f},shell,.017f);
+            b.beam({x,.22f,s*z},{x+.06f,.3f,s*z*.74f},.025f,kSteelDark);
+        }
+    }
+}
+
+void outfit(Builder& b, gc::UnitType t, int variant, bool head) {
+    if (variant % 2) intermediateFrame(b,t,1+variant/2,head);
+    const int tier=variant/2;
     using gc::UnitType;
     if (tier <= 0) return;
     switch (t) {
@@ -185,6 +238,14 @@ void outfit(Builder& b, gc::UnitType t, int tier, bool head) {
     case UnitType::Drone: case UnitType::Ucav: b.ball({0, 0.095f, 0}, 0.02f * tier, kGlow, 8); break;
     case UnitType::Walker: if (head) shield(b, -0.08f, 0.14f, 0.14f); break;
     default: break;
+    }
+    if (t == UnitType::ScoutDrone || t == UnitType::SeaDrone) {
+        if (!head) for (int i = 0; i < tier; ++i) {
+            const float x = -0.1f + 0.05f * static_cast<float>(i);
+            const float y = t == UnitType::ScoutDrone ? 0.21f : 0.11f;
+            for (float side : {-1.f, 1.f}) b.box({x,y,side*0.079f}, {0.035f,0.03f,0.045f}, own(kSteel),0.005f);
+        }
+        return;
     }
     if (t == UnitType::Rifle) soldiers(b, {{0.16f, 0, 0.05f}, {0, -0.17f, -0.2f}, {-0.03f, 0.17f, 0.25f}, {-0.2f, -0.02f, 0}}, tier);
     else if (t == UnitType::AntiTank) soldiers(b, {{0.12f, -0.1f, 0}, {0.02f, 0.15f, 0.12f}, {-0.18f, 0, -0.1f}}, tier);

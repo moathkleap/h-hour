@@ -22,19 +22,35 @@ press build:research
 at hq 11 -3
 sim 45
 expect research == 1
-sim 80
+sim 115
 press research
 wait 2
 sim 50
 expect tech == 2
+wait 2
+expect ceremony > 0
+shot OUT/global_rise.png
+wait 1
+press skip-upgrade
+wait 1
+expect ceremony == 0
 at own factory
 wait 1
 expect selected == 1
-press upgrade
-wait 1
-expect upgrading == 1
-sim 27
+expect upgrading == 0
 expect level == 2
+press production-model
+wait 1
+press train:ifv
+expect queue == 1
+sim 17
+expect ifv == 1
+shot OUT/tech_legacy.png
+wait 1
+press production-model
+wait 1
+press production-model
+sim 40
 sim 20
 press train:mbt
 wait 1

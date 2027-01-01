@@ -27,3 +27,5 @@ walker,Atlas Walker,روبوت أطلس المدرع,7,3900,46,1450,heavy,tracke
 lance,Sky Lance,منصة الرمح بعيدة المدى,7,4400,52,380,light,wheeled,1.65,2,0.62,10,32,9,370,12,2,44,missile,0,0,11,factory,0,0,0,0,0,0
 lift,Transport VTOL,ناقلة جوية,3,1700,26,390,helicopter,air,4,2.8,0.64,10,4,0,8,1,0,0,bullet,0,0,4,airbase,0,24,190,0,6,0
 watch,Surveillance Plane,طائرة مراقبة,4,1850,24,235,jet,air,8.2,2.5,0.5,21,5,0,30,2,0,22,antiair,0,0,4.6,airbase,0,4,185,10,0,0
+scoutdrone,Scout Drone,درون استطلاع,2,420,10,120,helicopter,air,5.2,3.6,0.32,16,0,0,0,0,0,0,,0,0,1,airbase,0,0,180,0,0,0
+seadrone,Survey USV,درون استطلاع بحرية,2,380,9,160,ship,ship,4.8,3.2,0.4,14,0,0,0,0,0,0,,0,0,1,shipyard,0,0,0,9,0,0

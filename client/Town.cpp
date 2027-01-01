@@ -1,4 +1,5 @@
-// City buildings in Gulf and Najdi styles, plants, rocks and small map objects. Includes five stylized regional landmarks.
+// Gulf and Najdi neighbourhoods with protected skyline features.
+#include "Landmarks.h"
 #include "Models.h"
 
 namespace {
@@ -242,7 +243,7 @@ void jizanLandmark(Builder& b) {
 }  // namespace
 
 const std::vector<TownPlan>& townPlans() {
-    static const std::vector<TownPlan> plans = {
+    static const std::vector<TownPlan> plans = [] { std::vector<TownPlan> result = {
         {villa1, TownPlan::Villa}, {villa2, TownPlan::Villa}, {villa3, TownPlan::Villa}, {oldHouse, TownPlan::OldHouse},
         {flats4, TownPlan::Flats}, {flats5, TownPlan::Flats}, {flats6, TownPlan::Flats}, {shops, TownPlan::Shop},
         {office, TownPlan::Office}, {office2, TownPlan::Office}, {towerA, TownPlan::Tower}, {towerB, TownPlan::Tower}, {towerC, TownPlan::Tower},
@@ -250,6 +251,8 @@ const std::vector<TownPlan>& townPlans() {
         {riyadhLandmark, TownPlan::Landmark}, {jeddahLandmark, TownPlan::Landmark}, {dammamLandmark, TownPlan::Landmark},
         {kharjLandmark, TownPlan::Landmark}, {jizanLandmark, TownPlan::Landmark},
     };
+    for (auto f : skyline::features) result.push_back({f.build, TownPlan::Landmark});
+    return result; }();
     return plans;
 }
 

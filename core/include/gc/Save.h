@@ -24,7 +24,8 @@ public:
     explicit Archive(std::string_view bytes, uint32_t version = kVersion) : version(version), in_(bytes), loading_(true) {}  // reads
 
     // 2: aircraft, 3: start cities, the opponent remembers lost outposts, 4: ships, 5: missions, 6: oil extractors, 7: attacks from two sides, groups on one road, 8: plans
-    static constexpr uint32_t kVersion = 12, kOldest = 5;
+    static constexpr uint32_t kVersion = 13, kOldest = 5;
+    bool legacyScouts = false;  // 19-type technology branch, versions 11 and 12
     const uint32_t version = kVersion;  // of the file that is read
 
     bool loading() const { return loading_; }

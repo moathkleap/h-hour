@@ -266,7 +266,12 @@ void base_construction_requirements_and_time() {
     CHECK(w.building(id)->done() && w.building(id)->hp > gData[BuildingType::Power].hp * 0.99f);
     CHECK(placeNear(w, 0, BuildingType::Barracks));
     CHECK(placeNear(w, 0, BuildingType::Power));
-    CHECK(!placeNear(w, 0, BuildingType::Power, &why) && why == Result::Busy);  // two at a time
+    for (int i = 0; i < 3; ++i) CHECK(placeNear(w, 0, BuildingType::Power));
+    int sites = 0;
+    for (const Building& b : w.buildings()) sites += b.alive && !b.done() && b.owner == 0;
+    CHECK(sites == 5);
+    run(w, 16);
+    for (const Building& b : w.buildings()) if (b.alive && b.owner == 0) CHECK(b.done());
 }
 
 void base_placement_rules() {
@@ -337,11 +342,18 @@ void base_technology_unlocks_tanks() {
     CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::Busy);
     run(w, 46);
     CHECK(w.player(0).tech == 2);
-    CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::NeedsHq);  // the third level needs headquarters of the second
-    CHECK(w.execute(0, tank) == Result::NeedsTech);                         // and the factory has to be raised first
-    CHECK(w.execute(0, on(CommandType::Upgrade, factory)) == Result::Ok);
-    CHECK(w.execute(0, on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv))) == Result::Busy);
-    run(w, gData.upgradeTime(BuildingType::Factory, 2) + 1);
+    for (const Building& b : w.buildings()) if (b.alive) CHECK(b.level == (b.owner == 0 ? 2 : 1));
+    CHECK(w.canResearch(0) == Result::NoFunds);
+    Command old = on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv));
+    old.cx = 3;
+    CHECK(w.execute(0, old) == Result::NeedsTech);
+    old.cx = 1;
+    const auto cash = w.player(0).ledger.balance();
+    CHECK(w.execute(0, old) == Result::Ok);
+    CHECK(w.building(factory)->queue.back().level == 1);
+    CHECK(w.player(0).ledger.balance() == cash - gData[UnitType::Ifv].cost);
+    CHECK(w.execute(0, on(CommandType::CancelProduction, factory, old.what)) == Result::Ok);
+    CHECK(w.player(0).ledger.balance() == cash);
     CHECK(w.building(factory)->level == 2 && !w.building(factory)->upgrading());
     CHECK(w.execute(0, tank) == Result::Ok);
     run(w, 23);
@@ -1839,7 +1851,9 @@ void levels_specialists_leave_the_production_line() {
         World w(gData, gMap, setup), mirror(gData, gMap, setup);
         const UnitDef& unit = gData[type];
         w.grant(0, unit.tech);
-        const EntityId house = w.spawnBuilding(0, unit.producer, 246, 189, true, unit.tech);
+        // A shipyard must touch the sea to pass save validation and launch its vessel.
+        const EntityId house = unit.floats() ? w.spawnBuilding(0, unit.producer, 330, 139, true, unit.tech)
+                                             : w.spawnBuilding(0, unit.producer, 246, 189, true, unit.tech);
         CHECK(w.execute(0, on(CommandType::Produce, house, static_cast<uint8_t>(type))) == Result::Ok);
         CHECK(w.player(0).ledger.balance() == setup.startingFunds - unit.cost);
         run(w, 2);
@@ -3146,6 +3160,29 @@ void teams_last_one_standing_wins() {
 
 // The look of the ground must never cost room: as much of the country can be built on as ever, and from each start city a
 // base can go on growing. Twenty-five large buildings, each as near to the headquarters as the rules allow, with lanes between.
+void map_jizan_expansion_supports_a_mixed_base() {
+    World w(gData, gMap, coast("jizan"));
+    const Vec2 c = at("jizan");
+    w.grant(0, 2);
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    give(w, 0, BuildingType::Factory);
+    give(w, 0, BuildingType::Radar);
+    CHECK(placeYard(w, 0, "jizan"));
+    for (BuildingType t : {BuildingType::AirBase, BuildingType::Factory, BuildingType::Barracks}) {
+        const auto& d = gData[t];
+        bool placed = false;
+        for (int y = int(c.y)-25; y <= int(c.y)+25 && !placed; ++y)
+            for (int x = int(c.x)-25; x <= int(c.x)+25 && !placed; ++x) {
+                const Vec2 mid{x + d.w * 0.5f, y + d.h * 0.5f};
+                if (distance(c, mid) <= gMap.site("jizan")->radius() + Site::kZone + World::reachOf(2)) continue;
+                placed = w.execute(0, placeAt(t, x, y)) == Result::Ok;
+            }
+        CHECK(placed);
+    }
+    run(w, 60);
+    for (const auto& b : w.buildings()) if (b.alive && b.owner == 0) CHECK(b.done());
+}
+
 void map_room_to_build_is_kept() {
     constexpr BuildingType kLarge = BuildingType::Factory;
     const Vec2 middle{static_cast<float>(gData[kLarge].w) * 0.5f, static_cast<float>(gData[kLarge].h) * 0.5f};
@@ -3181,6 +3218,116 @@ void map_room_to_build_is_kept() {
 // ------------------------------------------------------------------------------------ cities and land for building
 
 // ---------------------------------------------------------------------------------------- levels
+
+void levels_global_research_preserves_orders() {
+    Setup s = duel();
+    s.startingFunds = 500000 * kCredit;
+    World w(gData, gMap, s);
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    const EntityId lab = give(w, 0, BuildingType::Research);
+    const EntityId factory = give(w, 0, BuildingType::Factory);
+    const EntityId scout = w.spawnUnit(0, UnitType::Recon, at("hail"), 1);
+    const Building original = *w.building(factory);
+    Command rally = on(CommandType::SetRally, factory);
+    rally.pos = at("hail");
+    CHECK(w.execute(0, rally) == Result::Ok);
+    // Fixture: isolate damage retention from the randomness of another attack.
+    const_cast<Building*>(w.building(lab))->hp *= 0.61f;
+    run(w, 1);
+    for (int level = 2; level <= kLevels; ++level) {
+        const Money before = w.player(0).ledger.balance();
+        CHECK(w.execute(0, on(CommandType::Research, lab)) == Result::Ok);
+        CHECK(before - w.player(0).ledger.balance() == gData.levels[level].research);
+        for (int n = 0; n < 200 && w.player(0).research < 0.95f; ++n) run(w, 0.5f);
+        Command order = on(CommandType::Produce, factory, static_cast<uint8_t>(UnitType::Ifv));
+        order.cx = 1;
+        CHECK(w.execute(0, order) == Result::Ok);
+        run(w, 8);
+        CHECK(w.player(0).tech == level);
+        const Building& research = *w.building(lab);
+        CHECK(std::abs(research.hp / w.def(research).hp - 0.61f) < 0.001f);
+        CHECK(w.building(factory)->hasRally && distance(w.building(factory)->rally, rally.pos) < 0.01f);
+        const Building* b = w.building(factory);
+        CHECK(b && b->level == level && b->cx == original.cx && b->cy == original.cy);
+        CHECK(!b->queue.empty() && b->queue.front().level == 1 && b->queue.front().progress > 0);
+        CHECK(w.execute(0, on(CommandType::CancelProduction, factory, order.what)) == Result::Ok);
+        CHECK(w.unit(scout) && w.unit(scout)->level == 1);
+        for (const Building& site : w.buildings()) if (site.alive) CHECK(site.level == (site.owner == 0 ? level : 1));
+    }
+    const Money funds = w.player(0).ledger.balance();
+    CHECK(placeNear(w, 0, BuildingType::Barracks));
+    CHECK(find(w, 0, BuildingType::Barracks)->level == kLevels);
+    CHECK(funds - w.player(0).ledger.balance() == gData.at(BuildingType::Barracks, kLevels).cost);
+    World restored(gData, gMap, s);
+    AiPlayer x(1, Difficulty::Easy, 1), y(1, Difficulty::Easy, 1);
+    std::string client;
+    CHECK(loadBattle(saveBattle(w, x, ""), restored, y, client));
+    CHECK(restored.building(factory)->paidLevel == 1 && restored.building(factory)->level == kLevels);
+    CHECK(restored.building(factory)->hasRally && restored.hash() == w.hash());
+    const Money beforeSale = w.player(0).ledger.balance();
+    CHECK(w.execute(0, on(CommandType::Sell, factory)) == Result::Ok);
+    CHECK(w.player(0).ledger.balance() - beforeSale == gData[BuildingType::Factory].cost / 2);
+}
+
+void levels_scout_drones_launch_at_two() {
+    World w(gData, gMap, coast("jeddah", "riyadh", 50000 * kCredit));
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    give(w, 0, BuildingType::Factory);
+    const auto air = give(w, 0, BuildingType::AirBase);
+    const auto fly = on(CommandType::Produce, air, static_cast<uint8_t>(UnitType::ScoutDrone));
+    CHECK(w.execute(0, fly) == Result::NeedsTech);
+    CHECK(gData[UnitType::SeaDrone].tech == 2 && gData[UnitType::PatrolBoat].tech == 2);
+    w.grant(0, 2);
+    CHECK(placeYard(w, 0, "jeddah"));
+    run(w, 27);
+    const auto port = find(w, 0, BuildingType::Shipyard)->id;
+    CHECK(w.execute(0, on(CommandType::Produce, port, static_cast<uint8_t>(UnitType::SeaDrone))) == Result::Ok);
+    CHECK(w.execute(0, fly) == Result::Ok);
+    run(w, 16);
+    EntityId drone = 0, boat = 0;
+    for (const Unit& u : w.units()) if (u.alive && u.owner == 0) {
+        if (u.type == UnitType::ScoutDrone) drone = u.id;
+        if (u.type == UnitType::SeaDrone) boat = u.id;
+    }
+    CHECK(drone && boat);
+    CHECK(!w.def(*w.unit(drone)).weapon.armed() && !w.def(*w.unit(boat)).weapon.armed());
+    CHECK(w.execute(0, unitsTo(CommandType::Move, {drone}, kOffJeddah)) == Result::Ok);
+    CHECK(w.execute(0, unitsTo(CommandType::Move, {boat}, kOffJeddah)) == Result::Ok);
+    run(w, 12);
+    CHECK(w.unit(drone)->aloft() && w.unit(drone)->fuel < gData[UnitType::ScoutDrone].fuel);
+    CHECK(gMap.region(MoveClass::Ship, gMap.index(w.unit(boat)->pos)) != 0);
+}
+
+void production_batch_is_atomic_and_cancel_matches_model() {
+    World w(gData,gMap,duel());
+    w.grant(0,3);
+    const auto hq = *find(w,0,BuildingType::Hq);
+    auto a = w.spawnBuilding(0,BuildingType::Barracks,hq.cx+7,hq.cy,true,3);
+    auto b = w.spawnBuilding(0,BuildingType::Barracks,hq.cx-7,hq.cy,true,3);
+    Command order = on(CommandType::Produce,a,static_cast<uint8_t>(UnitType::Rifle));
+    const Money start=w.player(0).ledger.balance(), old=gData[UnitType::Rifle].cost;
+    order.cx=1; order.cy=3;
+    CHECK(w.execute(0,order)==Result::Ok && w.building(a)->queue.size()==3);
+    CHECK(w.execute(0,order)==Result::QueueFull && w.player(0).ledger.balance()==start-3*old);
+    order.cy=-1;
+    CHECK(w.execute(0,order)==Result::Invalid);
+    order.cy=2; order.cx=3;
+    CHECK(w.execute(0,order)==Result::Ok);
+    order.target=b;
+    CHECK(w.execute(0,order)==Result::Ok && w.building(b)->queue.size()==2);
+    order.target=a; order.type=CommandType::CancelProduction; order.cx=1;
+    CHECK(w.execute(0,order)==Result::Ok && w.building(a)->queue.size()==4);
+    CHECK(w.building(a)->queue.back().level==3);
+    CHECK(w.player(0).ledger.balance()==start-2*old-4*gData.at(UnitType::Rifle,3).cost);
+    order.cx=2;
+    CHECK(w.execute(0,order)==Result::BadTarget);
+    Setup s=duel(); s.startingFunds=old*2;
+    World poor(gData,gMap,s);
+    order=on(CommandType::Produce,give(poor,0,BuildingType::Barracks),static_cast<uint8_t>(UnitType::Rifle));
+    order.cy=3;
+    CHECK(poor.execute(0,order)==Result::NoFunds && poor.building(order.target)->queue.empty());
+    CHECK(poor.player(0).ledger.balance()==2*old);
+}
 
 void levels_cost_more_and_give_more() {
     Money research = 0;
@@ -4174,13 +4321,13 @@ struct Test { const char* name; void (*fn)(); };
 #define T(f) {#f, f}
 const Test kTests[] = {
     T(city_under_attack_works_less_but_never_falls_to_ruins), T(city_lost_is_no_defeat_but_headquarters_is), T(city_of_ones_own_gives_land_for_building), T(land_that_slopes_is_levelled_for_money), T(land_has_three_districts_around_every_city), T(land_around_jizan_is_enough_for_large_bases), T(city_state_is_saved_and_sent),
-    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_hq_loss_in_combat), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_room_to_build_is_kept),
+    T(pace_finds_the_right_picture_size), T(teams_share_sight_and_do_no_harm), T(teams_hq_loss_in_combat), T(teams_last_one_standing_wins), T(teams_every_start_city_can_live), T(map_jizan_expansion_supports_a_mixed_base), T(map_room_to_build_is_kept),
     T(net_view_tells_what_is_seen_and_no_more), T(net_view_survives_damaged_messages), T(net_names_are_tidied), T(net_a_room_holds_five_each_in_a_city_of_their_own), T(net_room_rules), T(net_strangers_do_no_harm), T(net_a_false_server_does_no_harm), T(net_a_slow_greeting_is_cut), T(net_match_over_a_real_connection),
     T(data_rules_reject_bad_input), T(map_matches_the_real_country), T(map_sites_reachable_and_holy_cities_closed), T(five_saudi_landmark_cities_persist_under_attack), T(map_rejects_damaged_files),
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
     T(base_production_cancel_sell_and_queue_limit), T(base_technology_unlocks_tanks),
-    T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
+    T(levels_global_research_preserves_orders), T(levels_scout_drones_launch_at_two), T(production_batch_is_atomic_and_cancel_matches_model), T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
     T(levels_bring_abilities), T(levels_do_not_win_by_themselves), T(levels_are_used_by_the_opponent),
     T(security_forged_commands_are_refused), T(security_stale_ids_do_not_reach_new_units),
     T(move_across_the_country_by_road), T(move_mountains_stop_vehicles_but_not_infantry), T(move_whole_map_search_is_quick), T(move_large_group_arrives_without_overlap), T(move_to_water_goes_to_the_shore),

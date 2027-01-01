@@ -40,8 +40,8 @@ void palm(Builder& b), shrub(Builder& b), rock(Builder& b, int kind), siteFlag(B
 void extension(Builder& b, gc::BuildingType t, int level);  // what a building has gained up to this level: Extensions.cpp
 void outfit(Builder& b, gc::UnitType t, int tier, bool head);  // what a unit of a higher level carries on top: Outfits.cpp
 void shipOutfit(Builder& b, gc::UnitType t, int tier);         // Ships.cpp
-inline constexpr int kTiers = 3;                               // looks above the first one: levels 3 and 4, 5 and 6, 7
-inline int tierOf(int level) { return presentation::tier(level); }
+inline constexpr int kTiers = gc::kLevels - 1;
+inline int tierOf(int level) { return level > gc::kLevels ? gc::kLevels - 1 : level > 1 ? level - 1 : 0; }
 
 struct Models {
     struct Shape { Mesh fine{}, coarse{}; };  // coarse is drawn from far away
