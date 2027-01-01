@@ -58,6 +58,12 @@ expect sound:guard == 1
 key esc
 wait 2
 expect paused == 1
+press reports:mode
+wait 1
+expect reportsMode == 1
+press reports:interval
+wait 1
+expect alarmInterval == 60
 share 1
 wait 2
 shot OUT/sound1_menu.png

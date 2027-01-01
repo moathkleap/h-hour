@@ -37,7 +37,9 @@ struct Stage {
     uint8_t hold = 0;      // stay for so many times ten seconds
     Vec2 pos;
     EntityId target = 0;   // Attack: this one, or whatever is hostile there
-    bool operator==(const Stage& o) const { return type == o.type && clear == o.clear && hold == o.hold && pos.x == o.pos.x && pos.y == o.pos.y && target == o.target; }
+    uint8_t timeout = 0;  // minutes, zero uses the safety deadline
+    uint8_t support = 0;  // wait for this many other armed allied units within six cells
+    bool operator==(const Stage& o) const { return support == o.support && timeout == o.timeout && type == o.type && clear == o.clear && hold == o.hold && pos.x == o.pos.x && pos.y == o.pos.y && target == o.target; }
 };
 struct Plan {
     uint16_t id = 0;
@@ -46,6 +48,8 @@ struct Plan {
     uint8_t now = 0;       // the stage they are at; behind the last one: all done
     std::vector<Stage> stages;
     Vec2 back;             // where home is, once they are on their way there
+    bool paused = false;
+    uint32_t pausedAt = 0;
     uint32_t since = 0, there = 0, met = 0, quiet = 0;  // when the stage began, half of them and enough of them were there (0: not yet), the last enemy was seen
     float hurt = 0, pace = 0;                           // health the target was last seen with; speed at which all of them keep up
     MoveClass road = MoveClass::Count;
@@ -174,7 +178,7 @@ struct Player {
     bool lowPower() const { return powerUsed > powerMade; }
 };
 
-enum class CommandType : uint8_t { Stop, Move, AttackMove, Attack, Retreat, Place, Produce, CancelProduction, SetRally, Sell, Repair, Research, Haul, Board, Land, SetPlan, Upgrade };
+enum class CommandType : uint8_t { Stop, Move, AttackMove, Attack, Retreat, Place, Produce, CancelProduction, SetRally, Sell, Repair, Research, Haul, Board, Land, SetPlan, Upgrade, PausePlan };
 
 struct Command {
     CommandType type = CommandType::Stop;

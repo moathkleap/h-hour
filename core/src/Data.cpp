@@ -10,7 +10,8 @@ constexpr const char* kArmorNames[] = {"infantry", "light", "heavy", "building",
 constexpr const char* kWarheadNames[] = {"bullet", "autocannon", "cannon", "missile", "shell", "antiair", "bomb", "torpedo", "seamissile"};
 constexpr const char* kMoveNames[] = {"foot", "wheeled", "tracked", "air", "ship"};
 constexpr const char* kUnitNames[] = {"rifle", "antitank", "recon", "ifv", "mbt", "artillery", "tanker", "antiair", "helicopter", "fighter", "bomber",
-                                      "patrolboat", "frigate", "destroyer", "submarine", "landingship", "extractor"};
+                                      "patrolboat", "frigate", "destroyer", "submarine", "landingship", "extractor",
+                                      "scout", "lighttank", "heavytank", "rockets", "drone", "ucav", "sentinel", "walker", "lance", "lift", "watch"};
 constexpr const char* kBuildingNames[] = {"hq", "power", "barracks", "factory", "logistics",
                                           "radar", "research", "repair", "turret", "oilpump", "refinery", "airbase", "sam", "shipyard"};
 
@@ -159,7 +160,7 @@ std::string GameData::load(std::string_view unitsCsv, std::string_view buildings
         if (d.flies() != (d.armor == Armor::Helicopter || d.armor == Armor::Jet)) r.fail("armor", "helicopter and jet are for aircraft, and only for them");
         if (d.flies() && (d.ammo < 1 || d.fuel <= 0 || d.turnRate <= 0 || !d.weapon.armed())) r.fail("ammo", "an aircraft needs a weapon, ammunition and fuel");
         if (d.floats() != (d.armor == Armor::Ship || d.armor == Armor::Submarine)) r.fail("armor", "ship and submarine are for vessels, and only for them");
-        if (d.hold < 0 || d.hold > 16 || (d.hold > 0 && (!d.floats() || d.weapon.armed()))) r.fail("hold", "only an unarmed ship carries troops, 16 at most");
+        if (d.hold < 0 || d.hold > 16 || (d.hold > 0 && !(d.hovers() || (d.floats() && !d.weapon.armed())))) r.fail("hold", "only a hovering aircraft or unarmed ship carries troops, 16 at most");
         if (d.sonar < 0 || d.sonar > 30) r.fail("sonar", "out of range");
         if (d.pump < 0 || (d.pump > 0 && (d.cargo <= 0 || !d.walks() || d.weapon.armed()))) r.fail("pump", "only an unarmed land vehicle with a tank of its own draws oil");
         if (d.cost <= 0 || d.buildTime <= 0 || d.hp <= 0 || d.speed <= 0) r.fail("cost", "cost, time, hp and speed must be positive");

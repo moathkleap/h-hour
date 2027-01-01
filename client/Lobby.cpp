@@ -12,7 +12,7 @@ using text::pick;
 
 namespace {
 const std::string& nameOf(const Site& s) { return pick(s.nameAr, s.nameEn); }
-std::string levelName(Who w) { return w == Who::Easy ? pick("حاسوب: سهل", "Computer: easy") : w == Who::Normal ? pick("حاسوب: متوسط", "Computer: normal") : pick("حاسوب: صعب", "Computer: hard"); }
+std::string levelName(Who w) { return w == Who::Expert ? pick("حاسوب خبير", "Expert AI") : w == Who::Easy ? pick("حاسوب: سهل", "Computer: easy") : w == Who::Normal ? pick("حاسوب: متوسط", "Computer: normal") : pick("حاسوب: صعب", "Computer: hard"); }
 std::string words(net::Error e) {
     using net::Error;
     switch (e) {
@@ -215,7 +215,7 @@ Lobby::Choice Lobby::drawRoom(Ui& ui, Input& in, const Texture2D& country, float
         } else if (host) {
             const std::string say = s.who == Who::Open ? pick("ضع حاسوبًا", "Add computer") : s.who == Who::Closed ? pick("افتح", "Open") : pick("المستوى", "Level");
             if (ui.button("who:" + n, say, low ? Rectangle{bx - 216, r.y + 3, 118, r.height - 6} : Rectangle{bx - 246, mid - 19, 126, 38}, low ? 15.0f : 16.0f)) {
-                const Who next = s.who == Who::Open ? Who::Normal : s.who == Who::Normal ? Who::Hard : s.who == Who::Hard ? Who::Easy : s.who == Who::Easy ? Who::Closed : Who::Open;
+                const Who next = s.who == Who::Open ? Who::Normal : s.who == Who::Normal ? Who::Hard : s.who == Who::Hard ? Who::Expert : s.who == Who::Expert ? Who::Easy : s.who == Who::Easy ? Who::Closed : Who::Open;
                 line.slot(i, next, 0xFF, s.team);
                 if (next == Who::Normal) wish_ = i;
             }

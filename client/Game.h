@@ -39,6 +39,8 @@ public:
     double metric(const std::string& name) const;
     static bool compare(double have, const std::string& op, double want);
     int failures = 0;
+    static inline int alertInterval = 30;
+    static inline int reportsMode = 0;  // all, major, muted
     static inline int cinema = 2;  // the event camera: 0 off, 1 in the small window, 2 fills the screen for a moment
 
 private:
@@ -132,7 +134,7 @@ private:
     void drawUpgrade(const gc::Building& b, Rectangle above);     // the card over the button
     void drawLevels();                                           // the window with all seven
     Rectangle levelsBox() const;
-    bool levels_ = false;
+    bool levels_ = false, specialist_ = false;
     gc::EntityId upgradeArmed_ = 0;         // touch: the first tap explains, the second one orders
 
     // phones and tablets (GameTouch.cpp)
@@ -175,6 +177,9 @@ private:
         gc::Vec2 at;
         std::string title, text;
         std::array<int, kForces> seen{};     // attackers in sight
+        int severity = 1;
+        bool hq = false, responding = false;
+        std::string bearing, victim;
         int strength = 0;
         float began = 0, last = 0, looked = 0;  // battle time; how long the player has been looking there
         float yaw = 0;

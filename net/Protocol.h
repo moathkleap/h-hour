@@ -9,7 +9,7 @@
 namespace net {
 
 constexpr uint32_t kMagic = 0x52484848;  // "HHHR"
-constexpr uint16_t kProtocol = 5, kPort = 7420;
+constexpr uint16_t kProtocol = 7, kPort = 7420;
 // A match has up to five players, each in one of these cities. All other cities are there to be taken.
 constexpr const char* kStartCities[] = {"riyadh", "jeddah", "dammam", "tabuk", "jizan"};
 constexpr size_t kSeats = std::size(kStartCities);
@@ -23,7 +23,7 @@ enum class Tell : uint8_t { Welcome = 1, Error, Room, Start, View, Refused, Pong
 enum class Error : uint8_t { OldVersion, OtherData, Full, NoRoom, RoomFull, Started, NotAllowed, BadCity, OneTeam, NotReady, Kicked, TooFast, Closed, Count };
 enum class News : uint8_t { Lost, Back, Stand, Left };  // a player's connection is gone, is back, a computer commands instead, has left for good
 
-enum class Who : uint8_t { Open, Closed, Person, Easy, Normal, Hard, Count };  // the last three: a computer
+enum class Who : uint8_t { Open, Closed, Person, Easy, Normal, Hard, Expert, Count };  // the last four: a computer
 struct Slot {
     Who who = Who::Open;
     std::string name;
@@ -59,7 +59,7 @@ struct Opening {
 inline void io(gc::Archive& a, gc::Command& c) {
     a(c.type); a(c.units); a(c.pos); a(c.target); a(c.what); a(c.cx); a(c.cy);
     a.list(c.stages, [&](gc::Stage& s) { gc::stage(a, s); });
-    a.require(c.type <= gc::CommandType::Upgrade && c.stages.size() <= static_cast<size_t>(gc::World::kStagesMax) && c.units.size() <= static_cast<size_t>(gc::World::kUnitCap));
+    a.require(c.type <= gc::CommandType::PausePlan && c.stages.size() <= static_cast<size_t>(gc::World::kStagesMax) && c.units.size() <= static_cast<size_t>(gc::World::kUnitCap));
 }
 
 // A name as it may appear on other people's screens: up to 16 letters, no control characters, no direction marks.

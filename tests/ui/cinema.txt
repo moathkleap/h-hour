@@ -22,6 +22,9 @@ shot OUT/cinema1_window.png
 wait 1
 share 0.3
 # A click on the picture leads there and closes it
+press report:select
+wait 1
+expect reports == 1
 press report
 wait 3
 expect reports == 0

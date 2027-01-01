@@ -511,6 +511,69 @@ void antiairHead(Builder& b) {
     b.tube({-0.18f, 0.2f, 0.09f}, {-0.23f, 0.62f, 0.1f}, 0.004f, 0.002f, kBlack, 6);
 }
 
+void pathfinders(Builder& b) {
+    soldier(b, 0.16f, 0, 0.05f, {});
+    soldier(b, -0.03f, 0.17f, 0.25f, {0, true});
+    b.tube({0.11f, 0.2f, 0}, {0.09f, 0.42f, 0}, 0.006f, 0.003f, kBlack, 6);
+}
+void sentinel(Builder& b) {
+    rifle(b);
+    for (Vector2 p : {Vector2{0.16f, 0}, {0, -0.17f}, {-0.03f, 0.17f}, {-0.2f, -0.02f}}) {
+        b.box({p.x - 0.03f, 0.21f, p.y}, {0.07f, 0.11f, 0.125f}, kSteelDark, 0.015f);
+        b.box({p.x + 0.03f, 0.28f, p.y}, {0.025f, 0.022f, 0.064f}, kLamp, 0.005f);
+    }
+}
+void siege(Builder& b) {
+    mbt(b);
+    for (float s : {-1.f, 1.f}) b.box({0, 0.21f, s * 0.38f}, {1.08f, 0.2f, 0.07f}, kSteelDark, 0.025f);
+}
+void walker(Builder& b) {
+    for (float x : {-0.28f, 0.28f}) for (float s : {-1.f, 1.f}) {
+        b.motion(x, 0.56f, 18 * s * (x > 0 ? 1 : -1), 0.5f);
+        b.tube({x, 0.56f, s * 0.2f}, {x, 0.29f, s * 0.38f}, 0.12f, 0.085f, kOlive, 8);
+        b.tube({x, 0.29f, s * 0.38f}, {1.3f * x, 0.08f, s * 0.38f}, 0.065f, 0.09f, kSteel, 8);
+        b.box({1.3f * x, 0.05f, s * 0.38f}, {0.28f, 0.1f, 0.18f}, kSteelDark, 0.02f);
+        b.still();
+    }
+    b.box({0, 0.54f, 0}, {0.84f, 0.32f, 0.52f}, kUniform, 0.065f);
+    b.box({0.42f, 0.56f, 0}, {0.03f, 0.065f, 0.3f}, kLamp, 0.01f);
+}
+void battery(Builder& b) {
+    recon(b);
+    for (int i = -2; i <= 2; ++i)
+        b.tube({-0.44f, 0.46f, 0.09f * i}, {0.24f, 0.75f, 0.09f * i}, 0.05f, 0.05f, kSteelDark, 8);
+}
+void lance(Builder& b) {
+    recon(b);
+    b.tube({-0.53f, 0.42f, 0}, {0.35f, 0.83f, 0}, 0.14f, 0.14f, kOlive, 12);
+    b.tube({0.35f, 0.83f, 0}, {0.62f, 0.96f, 0}, 0.14f, 0.005f, kYellow, 12);
+}
+void quad(Builder& b) {
+    b.box({0, 0, 0}, {0.44f, 0.17f, 0.26f}, kUniform, 0.045f);
+    b.ball({0.16f, -0.09f, 0}, 0.085f, kDarkGlass, 10);
+    for (float x : {-0.28f, 0.28f}) for (float z : {-0.29f, 0.29f}) {
+        b.tube({0, 0, 0}, {x, 0.065f, z}, 0.035f, 0.025f, kSteel, 8);
+        b.tube({x, 0.06f, z}, {x, 0.09f, z}, 0.17f, 0.17f, kSteelDark, 12);
+    }
+}
+void strikeDrone(Builder& b) {
+    b.tube({-0.55f, 0, 0}, {0.6f, 0, 0}, 0.06f, 0.115f, kUniform, 10);
+    for (float s : {-1.f, 1.f}) {
+        b.sheet({0.42f, 0, 0}, {-0.29f, 0, s * 0.7f}, {-0.38f, 0, s * 0.7f}, {-0.3f, 0.04f, 0}, kOlive);
+        b.tube({-0.29f, -0.045f, s * 0.26f}, {0.18f, -0.045f, s * 0.26f}, 0.05f, 0.018f, kSteel, 8);
+    }
+}
+void lift(Builder& b) {
+    helicopterPlan().body(b);
+    b.box({0, 0.12f, 0}, {0.8f, 0.32f, 0.43f}, kOlive, 0.05f);
+    for (float s : {-1.f, 1.f}) b.box({0, 0.15f, s * 0.215f}, {0.38f, 0.22f, 0.02f}, kSteelDark, 0.008f);
+}
+void watch(Builder& b) {
+    bomberPlan().body(b);
+    b.tube({0, 0.14f, 0}, {0, 0.36f, 0}, 0.06f, 0.045f, kSteel, 8);
+    b.tube({0, 0.36f, 0}, {0, 0.415f, 0}, 0.36f, 0.31f, kDarkGlass, 16);
+}
+
 }  // namespace
 
 const std::vector<ModelPlan>& vehiclePlans() {
@@ -528,6 +591,19 @@ const std::vector<ModelPlan>& vehiclePlans() {
         };
         p.insert(p.end(), shipPlans().begin(), shipPlans().end());
         p.push_back({extractor, extractorHead, kPumpX, kPumpY, 1.0f, {{{-0.3f, 0.46f, -0.12f}, Vent::Smoke}}});
+        p.push_back({pathfinders, nullptr, 0, 0, 0.4f, {}});
+        p.push_back({ifv, mbtHead, 0, 0.36f, 0.64f, {}, {1.06f, 0.46f}});
+        p.push_back({siege, mbtHead, 0.02f, 0.305f, 0.6f, {}, {1.06f, 0.405f}});
+        p.push_back({battery, nullptr, 0, 0, 0.8f, {}, {0.24f, 0.75f}});
+        p.push_back({quad, nullptr, 0, 0, 0.2f, {}});
+        p.push_back({strikeDrone, nullptr, 0, 0, 0.2f, {}});
+        p.push_back({sentinel, nullptr, 0, 0, 0.35f, {}});
+        p.push_back({walker, mbtHead, 0, 0.7f, 1.f, {}, {1.06f, 0.8f}});
+        p.push_back({lance, nullptr, 0, 0, 0.98f, {}, {0.62f, 0.96f}});
+        p.push_back(helicopterPlan());
+        p.back().body = lift;
+        p.push_back(bomberPlan());
+        p.back().body = watch;
         return p;
     }();
     return plans;

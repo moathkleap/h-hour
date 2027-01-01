@@ -10,9 +10,10 @@ AiPlayer::AiPlayer(PlayerId self, Difficulty difficulty, uint64_t seed) : self_(
 
 const AiPlayer::Tuning& AiPlayer::tuning() const {
     //                              interval army peace first step  courage save  arty  turrets capturers upkeep share, pumps, extractors, air bases, aircraft, missile sites, warships, cunning: see campaign(), highest level
-    static constexpr Tuning k[3] = {{80, 18, 480, 2600, 900, 1.5f, false, false, 1, 2, 1.0f, 1, 1, 0, 0, 1, 0, false, 3},
+    static constexpr Tuning k[4] = {{80, 18, 480, 2600, 900, 1.5f, false, false, 1, 2, 1.0f, 1, 1, 0, 0, 1, 0, false, 3},
                                     {40, 36, 360, 4500, 1800, 1.1f, true, true, 2, 2, 0.6f, 3, 2, 1, 4, 2, 4, false, 6},
-                                    {20, 60, 330, 6500, 3500, 0.9f, true, true, 3, 8, 0.65f, 4, 3, 2, 8, 4, 7, true, 7}};
+                                    {20, 60, 330, 6500, 3500, 0.9f, true, true, 3, 8, 0.65f, 4, 3, 2, 8, 4, 7, true, 7},
+                                    {15, 68, 310, 6400, 3400, 0.95f, true, true, 4, 8, 0.62f, 5, 4, 3, 10, 5, 8, true, 7}};
     return k[static_cast<int>(difficulty_)];
 }
 
@@ -105,7 +106,7 @@ void AiPlayer::observe(const World& w) {
         for (size_t s = 0; s < w.map().sites.size() && r == Role::Army; ++s)
             if (const Site& site = w.map().sites[s]; site.sea && !w.allied(self_, w.siteStates()[s].owner) && distance(u.pos, site.pos) < 14 && distance(u.pos, home_) > 20) { r = Role::Capture; captureGoal_[u.id] = static_cast<int>(s); }
         if (r == Role::Capture) { roles_[u.id] = r; continue; }
-        if (u.type == UnitType::Recon && scouts < 1) { r = Role::Scout; ++scouts; }
+        if ((u.type == UnitType::Recon || u.type == UnitType::Scout) && scouts < (difficulty_ == Difficulty::Expert ? 2 : 1)) { r = Role::Scout; ++scouts; }
         else if ((u.type == UnitType::Rifle || u.type == UnitType::Recon) && capturers < wantCapture) { r = Role::Capture; ++capturers; }
         roles_[u.id] = r;
     }
@@ -114,7 +115,7 @@ void AiPlayer::observe(const World& w) {
 std::vector<EntityId> AiPlayer::reserve(const World& w) const {
     std::vector<EntityId> ids;
     for (const auto& [id, r] : roles_)
-        if (r == Role::Army && w.unit(id) && !resting_.count(id) && !strike_.count(id)) ids.push_back(id);
+        if (r == Role::Army && w.unit(id) && w.unit(id)->order.type != OrderType::Board && !resting_.count(id) && !strike_.count(id)) ids.push_back(id);
     return ids;
 }
 
@@ -223,6 +224,7 @@ const Building* AiPlayer::improve(const World& w, bool& pressing) const {
         for (int i = 0; i < kUnitTypes; ++i) {
             const UnitType t = static_cast<UnitType>(i);
             const UnitDef& d = w.data()[t];
+            if (t > UnitType::Extractor && difficulty_ < Difficulty::Hard) continue;
             opens = opens || (d.producer == b.type && d.tech == b.level + 1 && highest[static_cast<int>(b.type)] <= b.level && w.allowed(t) && (t != UnitType::Artillery || tuning().usesArtillery) && (!d.flies() || tuning().wing > 0));
         }
         if (opens) value = b.type == BuildingType::Factory ? 5 : 2;
@@ -364,7 +366,7 @@ void AiPlayer::train(World& w) {
         if (b.alive && b.owner == self_)
             for (const QueueItem& q : b.queue) { ++have[static_cast<int>(q.type)]; total += w.data()[q.type].weapon.armed() && !w.data()[q.type].floats(); }
     // Machines that draw oil, and enough tankers for the stations, come before more troops.
-    const int rigs = std::min(tuning().rigs, 1 + static_cast<int>(w.seconds() / (difficulty_ == Difficulty::Hard ? 50.0f : 100.0f)));
+    const int rigs = std::min(tuning().rigs, 1 + static_cast<int>(w.seconds() / (tuning().cunning ? 50.0f : 100.0f)));
     const bool drills = w.allowed(UnitType::Extractor) && have[static_cast<int>(UnitType::Extractor)] < rigs;
     const UnitType carrier = drills ? UnitType::Extractor : UnitType::Tanker;
     if (drills || (w.allowed(UnitType::Tanker) && have[static_cast<int>(UnitType::Tanker)] < (w.count(self_, BuildingType::OilPump, false) * 2 + 2) / 3))
@@ -401,6 +403,7 @@ void AiPlayer::train(World& w) {
             const UnitType t = static_cast<UnitType>(i);
             const UnitDef& d = w.data().at(t, b.level);
             if (d.producer != b.type || d.tech > std::min<int>(me.tech, b.level) || !w.allowed(t) || (t == UnitType::Artillery && !tuning().usesArtillery)) continue;
+            if (t > UnitType::Extractor && difficulty_ != Difficulty::Expert && difficulty_ != Difficulty::Hard) continue;
             float value = 0;
             for (int a = 0; a < static_cast<int>(Armor::Count); ++a) value += seen[a] * w.data().damage[static_cast<int>(d.weapon.warhead)][a];
             value *= d.weapon.damage / d.weapon.reload;                                    // useful damage per second
@@ -409,7 +412,14 @@ void AiPlayer::train(World& w) {
             if (t == UnitType::Recon) value = have[i] < 2 ? 1e6f : 0;
             if (t == UnitType::Rifle && have[i] < 2 + tuning().capturers) value = 1e6f;                         // needed to take cities
             else if (crowded && d.armor == Armor::Infantry) continue;
-            value *= 0.85f + 0.3f * rng_.unit();
+            if (difficulty_ == Difficulty::Expert) {
+                // Weight dedicated counters by the recent contact mix, including queued replacements.
+                const float armour = seen[static_cast<int>(Armor::Heavy)];
+                const float air = seen[jet] + seen[static_cast<int>(Armor::Helicopter)];
+                if (t == UnitType::AntiTank && armour > 2 + have[i]) value *= 3;
+                if (t == UnitType::AntiAir && air > 1 + have[i]) value *= 4;
+                value /= 1 + static_cast<float>(d.upkeep * 90) / static_cast<float>(d.cost);
+            } else value *= 0.85f + 0.3f * rng_.unit();
             if (value > best) { best = value; pick = t; }
         }
         if (pick == UnitType::Count || me.ledger.balance() - w.data().at(pick, b.level).cost < (pick == UnitType::Rifle ? 0 : keep)) continue;
@@ -462,7 +472,7 @@ void AiPlayer::drill(World& w) {
     int most = tuning().pumps;
     if (w.mission() && self_ == 0)  // a stand-in for the player also builds what the mission asks for
         for (const Goal& g : w.mission()->goals) if (g.kind == Goal::Kind::Build && g.type == static_cast<int>(BuildingType::OilPump)) most = std::max(most, g.count);
-    const int want = std::min(most, 1 + static_cast<int>(w.seconds() / (difficulty_ == Difficulty::Hard ? 45.0f : 80.0f)));
+    const int want = std::min(most, 1 + static_cast<int>(w.seconds() / (tuning().cunning ? 45.0f : 80.0f)));
 
     // Build wherever a well is within reach. A later station waits until there is a refinery to serve it.
     const Money keep = pumps == 0 ? 0 : saving_ / 2;
@@ -538,7 +548,16 @@ void AiPlayer::scout(World& w) {
             const float score = (v == 0 ? 60.0f : 0.0f) + (w.foe(self_, o) ? 80.0f : 0.0f) - distance(u->pos, site.pos) * 0.5f + rng_.unit() * 40;
             if (score > bestScore) { bestScore = score; best = &site; }
         }
-        if (best) order(w, {id}, CommandType::Move, best->pos);
+        if (best && difficulty_ == Difficulty::Expert) {
+            if (u->plan) continue;
+            Command c;
+            c.type = CommandType::SetPlan;
+            c.units = {id};
+            c.what = 1;
+            c.stages = {{StageType::Recon, false, 0, (u->pos + best->pos) * 0.5f},
+                        {StageType::Recon, false, 0, best->pos}};
+            if (!send(w, c)) order(w, {id}, CommandType::Move, best->pos);
+        } else if (best) order(w, {id}, CommandType::Move, best->pos);
     }
 }
 
@@ -573,7 +592,7 @@ int AiPlayer::armyLimit(const World& w) const {
 
 bool AiPlayer::defend(World& w) {
     const Known* threat = nullptr;
-    float nearest = 20;
+    float nearest = difficulty_ == Difficulty::Expert ? 29 : 20;
     for (const auto& [id, k] : enemyUnits_) {
         if (w.now() - k.seen > 5 * kTicksPerSecond || !w.data().units[k.type].weapon.armed() || !w.data().units[k.type].walks()) continue;
         if (static_cast<UnitType>(k.type) == UnitType::Recon) {  // a passing scout is no attack, one that takes a city is
@@ -629,7 +648,14 @@ void AiPlayer::trainAircraft(World& w) {
         if (!b.alive || b.owner != self_ || b.type != BuildingType::AirBase || !b.done() || !b.queue.empty()) continue;
         // Fighters answer aircraft that were seen; the rest of the places go to those that strike.
         const int fighters = have[static_cast<int>(UnitType::Fighter)], helis = have[static_cast<int>(UnitType::Helicopter)], bombers = have[static_cast<int>(UnitType::Bomber)];
-        const UnitType pick = fighters < std::min(airThreat_, tuning().wing / 2) ? UnitType::Fighter : std::min<int>(me.tech, b.level) >= w.data()[UnitType::Bomber].tech && bombers <= helis + 1 ? UnitType::Bomber : UnitType::Helicopter;
+        UnitType pick = fighters < std::min(airThreat_, tuning().wing / 2) ? UnitType::Fighter : std::min<int>(me.tech, b.level) >= w.data()[UnitType::Bomber].tech && bombers <= helis + 1 ? UnitType::Bomber : UnitType::Helicopter;
+        if (difficulty_ == Difficulty::Expert && pick != UnitType::Fighter) {
+            const int level = std::min<int>(me.tech, b.level);
+            if (level >= 5 && !have[static_cast<int>(UnitType::Drone)]) pick = UnitType::Drone;
+            else if (level >= 3 && troops >= 14 && !have[static_cast<int>(UnitType::Lift)]) pick = UnitType::Lift;
+            else if (level >= 6 && have[static_cast<int>(UnitType::Ucav)] <= bombers) pick = UnitType::Ucav;
+            else if (level >= 4 && !have[static_cast<int>(UnitType::Watch)]) pick = UnitType::Watch;
+        }
         if (w.freePads(b) <= 0) continue;
         if (wing < 1 + troops / 8) wingSaving_ = w.data().at(pick, b.level).cost;  // the army waits until this one is paid for
         if (me.ledger.balance() - w.data().at(pick, b.level).cost < (wingSaving_ ? 0 : saving_ / 2) || w.canProduce(self_, b, pick) != Result::Ok) continue;
@@ -685,6 +711,7 @@ void AiPlayer::airForce(World& w) {
     for (const Unit& u : w.units()) {
         const UnitDef& d = w.def(u);
         if (!u.alive || u.owner != self_ || !d.flies() || !w.data().harmsGround(d.weapon)) continue;
+        if (difficulty_ == Difficulty::Expert && (u.type == UnitType::Drone || u.type == UnitType::Watch || u.type == UnitType::Lift)) continue;
         ++strikers;
         // Over the place it was sent to: attack what now comes into sight there.
         if (u.flight == Flight::Air && u.ammo >= 1 && (u.order.type == OrderType::Idle || u.order.type == OrderType::Move)) {
@@ -700,6 +727,52 @@ void AiPlayer::airForce(World& w) {
         if (u.flight != Flight::Parked || u.order.type != OrderType::Idle || u.hp < d.hp * 0.7f || u.ammo < static_cast<float>(d.ammo) * 0.95f || !w.ready(u)) continue;
         all.push_back(u.id);
         if (d.hovers()) helis.push_back(u.id);
+    }
+    if (difficulty_ == Difficulty::Expert) for (const Unit& u : w.units()) {
+        if (!u.alive || u.owner != self_ || u.plan || u.scripted || u.order.type != OrderType::Idle ||
+            (u.type != UnitType::Drone && u.type != UnitType::Watch && u.type != UnitType::Lift)) continue;
+        const UnitDef& d = w.def(u);
+        if (u.flight == Flight::Parked && !w.ready(u)) continue;
+        if (u.type == UnitType::Lift && u.riders.empty()) {
+            bool loading = false;
+            for (const Unit& r : w.units()) loading |= r.alive && r.order.type == OrderType::Board && r.order.target == u.id;
+            if (loading) continue;
+            Command board;
+            board.type = CommandType::Board;
+            board.target = u.id;
+            for (const auto& [id, role] : roles_) {
+                const Unit* soldier = w.unit(id);
+                if (role == Role::Army && soldier && !soldier->plan && soldier->order.type == OrderType::Idle &&
+                    w.def(*soldier).armor == Armor::Infantry && distance(soldier->pos, u.pos) < 24) board.units.push_back(id);
+                if (board.units.size() == 3) break;
+            }
+            if (!board.units.empty()) send(w, board);
+            else if (u.aloft()) order(w, {u.id}, CommandType::Retreat, {});
+            continue;
+        }
+        const Site* best = nullptr;
+        float limit = u.fuel * d.speed * 0.32f;
+        for (size_t i = 0; i < w.map().sites.size(); ++i) {
+            const Site& city = w.map().sites[i];
+            if (city.isProtected || !w.open(city.pos) || w.allied(self_, w.siteStates()[i].owner)) continue;
+            if (u.type == UnitType::Lift ? knownEnemyStrength(w, city.pos, 14) > 100 : w.vision(self_, city.pos) == 2) continue;
+            const float dist = distance(city.pos, u.pos);
+            if (dist < limit) { best = &city; limit = dist; }
+        }
+        if (!best) { if (u.aloft()) order(w, {u.id}, CommandType::Retreat, {}); continue; }
+        if (u.type == UnitType::Lift) {
+            const bool waiting = std::any_of(w.units().begin(), w.units().end(), [&](const Unit& r) {
+                return r.alive && r.order.type == OrderType::Board && r.order.target == u.id;
+            });
+            if (!waiting) order(w, {u.id}, CommandType::Land, best->pos);
+        } else {
+            Command recon;
+            recon.type = CommandType::SetPlan;
+            recon.what = 1;
+            recon.units = {u.id};
+            recon.stages = {{StageType::Recon, false, 1, best->pos}};
+            send(w, recon);
+        }
     }
     if (all.empty()) return;
     // Troops at the gates come first: helicopters meet them at once.
@@ -854,6 +927,15 @@ void AiPlayer::campaign(World& w) {
 
     // New units wait at the rally point for the next wave.
     const Vec2 rally = front(w);
+    if (difficulty_ == Difficulty::Expert && w.open(rally) && w.map().inside(rally)) {
+        Command c;
+        c.type = CommandType::SetRally;
+        c.pos = rally;
+        for (const Building& b : w.buildings())
+            if (b.alive && b.owner == self_ && b.done() && (b.type == BuildingType::Factory || b.type == BuildingType::Barracks)
+                && (!b.hasRally || distance(b.rally, rally) > 5)) c.units.push_back(b.id);
+        if (!c.units.empty()) send(w, c);
+    }
     std::vector<EntityId> home = reserve(w);
     std::vector<EntityId> stray;
     for (EntityId id : home)

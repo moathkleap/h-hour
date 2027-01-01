@@ -9,7 +9,7 @@
 
 namespace gc {
 
-enum class UnitType : uint8_t { Rifle, AntiTank, Recon, Ifv, Mbt, Artillery, Tanker, AntiAir, Helicopter, Fighter, Bomber, PatrolBoat, Frigate, Destroyer, Submarine, LandingShip, Extractor, Count };  // new ones go to the end: saved battles store the number
+enum class UnitType : uint8_t { Rifle, AntiTank, Recon, Ifv, Mbt, Artillery, Tanker, AntiAir, Helicopter, Fighter, Bomber, PatrolBoat, Frigate, Destroyer, Submarine, LandingShip, Extractor, Scout, LightTank, HeavyTank, Rockets, Drone, Ucav, Sentinel, Walker, Lance, Lift, Watch, Count };  // new ones go to the end: saved battles store the number
 enum class BuildingType : uint8_t { Hq, Power, Barracks, Factory, Logistics, Radar, Research, Repair, Turret, OilPump, Refinery, AirBase, Sam, Shipyard, Count };
 enum class Armor : uint8_t { Infantry, Light, Heavy, Building, Helicopter, Jet, Ship, Submarine, Count };  // Helicopter and Jet only while in the air
 enum class Warhead : uint8_t { Bullet, Autocannon, Cannon, Missile, Shell, AntiAir, Bomb, Torpedo, SeaMissile, Count };

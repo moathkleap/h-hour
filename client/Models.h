@@ -1,5 +1,6 @@
 // Every 3D model of the game. They are described in code (Structures, Vehicles, Aircraft, Ships, Town) and built at start-up.
 #pragma once
+#include "Presentation.h"
 #include <array>
 #include <functional>
 #include <string>
@@ -29,7 +30,7 @@ const std::vector<ModelPlan>& shipPlans();       // after the aircraft: Ships.cp
 const ModelPlan &helicopterPlan(), &fighterPlan(), &bomberPlan(), &airbasePlan(), &samPlan();  // Aircraft.cpp
 
 struct TownPlan {
-    enum Kind : unsigned char { Villa, OldHouse, Flats, Shop, Office, Tower, Mosque, Warehouse, Count };
+    enum Kind : unsigned char { Villa, OldHouse, Flats, Shop, Office, Tower, Mosque, Warehouse, Landmark, Count };
     void (*body)(Builder&);
     Kind kind;
 };
@@ -40,7 +41,7 @@ void extension(Builder& b, gc::BuildingType t, int level);  // what a building h
 void outfit(Builder& b, gc::UnitType t, int tier, bool head);  // what a unit of a higher level carries on top: Outfits.cpp
 void shipOutfit(Builder& b, gc::UnitType t, int tier);         // Ships.cpp
 inline constexpr int kTiers = 3;                               // looks above the first one: levels 3 and 4, 5 and 6, 7
-inline int tierOf(int level) { return (level - 1) / 2; }
+inline int tierOf(int level) { return presentation::tier(level); }
 
 struct Models {
     struct Shape { Mesh fine{}, coarse{}; };  // coarse is drawn from far away

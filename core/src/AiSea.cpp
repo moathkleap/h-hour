@@ -31,7 +31,7 @@ float AiPlayer::fleetBudget(const World& w, int sea) const {
     float army = 0;
     for (const Unit& u : w.units())
         if (const UnitDef& d = w.def(u); u.alive && u.owner == self_ && d.walks() && d.weapon.armed()) army += static_cast<float>(d.cost) / kCredit;
-    return army * (difficulty_ == Difficulty::Hard ? 0.4f : 0.25f) + knownFleetStrength(w, sea, home_, 1e9f) * 0.8f;
+    return army * (tuning().cunning ? 0.4f : 0.25f) + knownFleetStrength(w, sea, home_, 1e9f) * 0.8f;
 }
 
 // A yard belongs on the sea where the enemy has most: without a city there it waits for one, rather than
@@ -226,7 +226,7 @@ int AiPlayer::landingSite(const World& w, int sea, Vec2 from) const {
 
 void AiPlayer::invade(World& w, int sea) {
     const auto dismiss = [&] { std::erase_if(roles_, [](const auto& r) { return r.second == Role::Marine; }); landSite_ = -1; };
-    const auto usable = [&](const Unit& u) { return u.alive && u.owner == self_ && !u.scripted && w.def(u).hold > 0 && w.map().region(MoveClass::Ship, w.map().index(u.pos)) == sea; };
+    const auto usable = [&](const Unit& u) { return u.alive && u.owner == self_ && !u.scripted && w.def(u).floats() && w.def(u).hold > 0 && w.map().region(MoveClass::Ship, w.map().index(u.pos)) == sea; };
     const Unit* ship = w.unit(lander_);
     if (ship && !usable(*ship)) ship = nullptr;
     if (!ship) {

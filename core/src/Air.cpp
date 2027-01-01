@@ -161,7 +161,11 @@ void World::flyMission(Unit& u) {
     case OrderType::Haul:
     case OrderType::Board:
     case OrderType::Land:
+        u.target = 0;
+        flyTo(u, u.order.slot, 0);
+        break;
     case OrderType::Idle:
+        if (d.hold) { u.target = 0; loiter(u, u.order.slot); break; }
         // Fighters guard the sky around the place, helicopters what comes near. Bombs fall only on order.
         if (data_.harmsAir(w)) hunt(8);
         else if (d.hovers()) hunt(1.5f);

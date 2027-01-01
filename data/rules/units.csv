@@ -16,3 +16,14 @@ destroyer,Destroyer,مدمرة,4,2600,34,1300,ship,ship,2.5,1.1,0.95,13,14,0,120
 submarine,Submarine,غواصة,3,2000,28,420,submarine,ship,2.3,1.2,0.8,9,8.5,0,240,5.5,0,7,torpedo,0,0,4,shipyard,0,0,0,8,0,0
 landingship,Landing Ship,سفينة إنزال,2,900,18,900,ship,ship,2.6,1.3,0.9,9,0,0,0,0,0,0,,0,0,1.5,shipyard,0,0,0,0,8,0
 extractor,Oil Extractor,آلة سحب النفط,1,900,14,520,light,wheeled,2.6,2.4,0.62,7,0,0,0,0,0,0,,0,0,1,refinery,1000,0,0,0,0,40
+scout,Pathfinders,مشاة استطلاع,2,260,8,48,infantry,foot,2,12,0.26,18,4,0,5,0.7,0,0,bullet,0,0,0.65,barracks,0,0,0,0,0,0
+lighttank,Light Tank,دبابة خفيفة,2,840,16,350,light,tracked,3.35,3.8,0.48,12,6,0,52,2,0.3,33,cannon,1,3,2,factory,0,0,0,0,0,0
+heavytank,Siege Tank,دبابة ثقيلة,4,2250,32,990,heavy,tracked,1.6,1.8,0.65,10,7,0,155,3.8,0.8,28,cannon,1,1.6,5.6,factory,0,0,0,0,0,0
+rockets,Rocket Battery,راجمة صواريخ,4,2100,31,260,light,wheeled,2.4,2.2,0.58,10,18,6,58,8,1.8,13,shell,0,0,4.5,factory,0,0,0,0,0,0
+drone,Recon Drone,مسيّرة استطلاع,5,1450,21,160,helicopter,air,5.8,4,0.42,24,4,0,6,1.5,0,0,bullet,0,0,3.8,airbase,0,12,215,11,0,0
+ucav,Strike Drone,مسيّرة قتالية,6,2500,30,310,jet,air,8,2.6,0.5,16,8.5,0,110,1.5,0.7,22,missile,0,0,6,airbase,0,6,155,0,0,0
+sentinel,Sentinel Exosquad,فرقة الحارس المعززة,6,1150,21,275,infantry,foot,2.15,10,0.34,12,6.5,0,32,0.65,0,26,autocannon,0,0,3,barracks,0,0,0,0,0,0
+walker,Atlas Walker,روبوت أطلس المدرع,7,3900,46,1450,heavy,tracked,1.9,2.8,0.7,13,8,0,210,3,0.9,35,cannon,1,3,10,factory,0,0,0,0,0,0
+lance,Sky Lance,منصة الرمح بعيدة المدى,7,4400,52,380,light,wheeled,1.65,2,0.62,10,32,9,370,12,2,44,missile,0,0,11,factory,0,0,0,0,0,0
+lift,Transport VTOL,ناقلة جوية,3,1700,26,390,helicopter,air,4,2.8,0.64,10,4,0,8,1,0,0,bullet,0,0,4,airbase,0,24,190,0,6,0
+watch,Surveillance Plane,طائرة مراقبة,4,1850,24,235,jet,air,8.2,2.5,0.5,21,5,0,30,2,0,22,antiair,0,0,4.6,airbase,0,4,185,10,0,0
