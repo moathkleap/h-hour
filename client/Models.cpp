@@ -14,9 +14,9 @@ void Models::build(const gc::GameData& data, const std::string& dir, const std::
     struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach, edge; Builder b; };
     std::vector<Job> jobs;
     jobs.reserve(640);
-    const auto want = [&](Shape& s, std::function<void(Builder&)> make, float reach, bool ground, float least = 0.11f, float edge = 0) {
+    const auto want = [&](Shape& s, std::function<void(Builder&)> make, float reach, bool ground, float least = 0.11f, float edge = 0, float farEdge = .6f) {
         jobs.push_back({make, &s.fine, 0, ground, reach, std::max({0.09f, reach * .62f, edge}), {}});
-        jobs.push_back({make, &s.coarse, least, ground, reach, .6f, {}});
+        jobs.push_back({make, &s.coarse, least, ground, reach, farEdge, {}});
     };
     const auto pair = [&](Pair& p, const ModelPlan& plan, float reach, float least, gc::UnitType type = {}, int tier = 0) {
         const auto dressed = [type, tier](void (*make)(Builder&), bool head) -> std::function<void(Builder&)> {
@@ -47,9 +47,30 @@ void Models::build(const gc::GameData& data, const std::string& dir, const std::
             pair(slot, plan, reach, least, t, tier);
         }
     }
-    for (size_t i = 0; i < buildings.size(); ++i) pair(buildings[i], structurePlans()[i], 0.5f, 0.11f);
-    for (size_t i = 0; i < buildings.size(); ++i)
-        for (int l = 2; l <= gc::kLevels; ++l) want(extensions[i][static_cast<size_t>(l)], [i, l](Builder& b) { extension(b, static_cast<gc::BuildingType>(i), l); }, 0.3f, true, 0.11f);
+    for (size_t i = 0; i < buildings.size(); ++i) {
+        const auto type = static_cast<gc::BuildingType>(i);
+        const auto& plan = structurePlans()[i];
+        const bool campus = replacesBody(type);
+        if (campus) {
+            buildings[i].height = plan.height;
+            buildings[i].vents = plan.vents;
+            want(buildings[i].body,plan.body,.5f,true,.11f,.52f,.94f);
+        } else {
+            pair(buildings[i],plan,.5f,.11f);
+        }
+        heights[i][1] = plan.height;
+        for (int l = 2; l <= gc::kLevels; ++l) {
+            want(extensions[i][l], [this,i,l,type](Builder& b) {
+                if (replacesBody(type)) buildCampus(b,type,l);
+                else extension(b,type,l);
+                if (!b.coarse) {
+                    float h = replacesBody(type) ? 0 : buildings[i].height;
+                    for (const auto& v : b.v) h = std::max(h,v.p.y);
+                    heights[i][l] = h;
+                }
+            }, campus ? .5f : .3f, true, .11f, campus ? .52f : .34f, campus ? .94f : .6f);
+        }
+    }
     town.resize(townPlans().size());
     for (size_t i = 0; i < town.size(); ++i) want(town[i], townPlans()[i].body, 0.3f, true, 0.09f);
     for (int i = 0; i < 3; ++i) want(rocks[static_cast<size_t>(i)], [i](Builder& b) { rock(b, i); }, 0.15f, true, 0.05f);

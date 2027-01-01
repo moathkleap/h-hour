@@ -136,6 +136,10 @@ private:
     Rectangle levelsBox() const;
     bool levels_ = false, specialist_ = false;
     bool arsenal_ = false, inspecting_ = false, spin_ = true;
+    bool facilities_ = false;
+    gc::BuildingType facility_ = gc::BuildingType::Hq;
+    int facilityLevel_ = 1;
+    void drawFacilities(Rectangle box);
     float previewYaw_ = 0;
     void drawInspection(Rectangle box);
     int firstRow_ = 0, batch_ = 1, choiceLevel_ = 1;

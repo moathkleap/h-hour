@@ -513,7 +513,9 @@ void Renderer::buildCities() {
 
 void Renderer::makeIcons(const std::function<void(float)>& told) {
     // Finished pictures, so drawn with the program that writes finished colours.
-    const Shader plain = makeShader(kObjectVs, kObjectFs, true, false);
+    const Shader plain = makeShader(kObjectVs, kObjectFs, true, false, "#define PREVIEW\n");
+    const float noClip = -1000.f;
+    SetShaderValue(plain,GetShaderLocation(plain,"previewFloor"),&noClip,SHADER_UNIFORM_FLOAT);
     materials_.attach(plain);
     const std::array<Shader, 2> usual = objectShader_;
     objectShader_ = {plain, plain};
@@ -551,16 +553,6 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
 
 // Draw the selected production model using the same mesh and material as the field.
 void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle, bool large) {
-    const int width = large ? 768 : 384;
-    if (preview_.id && preview_.texture.width != width) {
-        UnloadRenderTexture(preview_);
-        preview_ = {};
-    }
-    if (!preview_.id) {
-        preview_ = LoadRenderTexture(width, width * 5 / 8);
-        if (preview_.texture.id) SetTextureFilter(preview_.texture, TEXTURE_FILTER_BILINEAR);
-    }
-    if (!IsRenderTextureValid(preview_)) return;
     const auto& p = models_.unit(type, level);
     const bool ship = GameData::ship(type);
     const bool squad = type == UnitType::Rifle || type == UnitType::AntiTank || type == UnitType::Scout || type == UnitType::Sentinel;
@@ -573,6 +565,33 @@ void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle, 
         cam.target = Vector3Add(cam.target, shift);
         cam.position = Vector3Add(cam.position, shift);
     }
+    drawPreview(cam,size,large,[&] {
+        addPair(p, owner, {0,0,0}, angle, angle, false, {0, ship ? 2000.f : 1000.f, 0, 0});
+    });
+}
+
+void Renderer::buildingPreview(BuildingType t, int level, PlayerId owner, float angle) {
+    constexpr float distance[] = {4.55f,2.34f,2.91f,4.08f,3.44f,2.58f,3.28f,3.13f,2.22f,2.21f,4.14f,5.53f,2.42f,4.48f};
+    static_assert(std::size(distance)==kBuildingTypes);
+    const float size=distance[static_cast<size_t>(t)];
+    if (t==BuildingType::AirBase) angle+=PI;
+    Camera3D cam{{size*1.05f,size*1.24f,size*1.27f},{0,size*.154f,0},{0,1,0},34,CAMERA_PERSPECTIVE};
+    drawPreview(cam,size,true,[&] {
+        addBuilding(t,level,owner,{0,0,0},angle,angle+.78f,{0,1000,0,time_},1e9f);
+    },true);
+}
+
+void Renderer::drawPreview(Camera3D cam, float size, bool large, const std::function<void()>& draw, bool groundClip) {
+    const int width = large ? 768 : 384;
+    if (preview_.id && preview_.texture.width != width) {
+        UnloadRenderTexture(preview_);
+        preview_ = {};
+    }
+    if (!preview_.id) {
+        preview_ = LoadRenderTexture(width, width * 5 / 8);
+        if (preview_.texture.id) SetTextureFilter(preview_.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    if (!IsRenderTextureValid(preview_)) return;
     const auto saved = objectShader_;
     objectShader_ = {previewShader_, previewShader_};
     materials_.attach(previewShader_);
@@ -581,8 +600,10 @@ void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle, 
     ClearBackground(BLANK);
     BeginMode3D(cam);
     setUniforms(previewShader_, cam.position, size, false, false);
+    const float floor = groundClip ? -.025f : -1000.f;
+    SetShaderValue(previewShader_,GetShaderLocation(previewShader_,"previewFloor"),&floor,SHADER_UNIFORM_FLOAT);
     batches_.clear();
-    addPair(p, owner, {0,0,0}, angle, angle, false, {0, ship ? 2000.f : 1000.f, 0, 0});
+    draw();
     flush();
     batches_.clear();
     EndMode3D();
@@ -640,6 +661,17 @@ void Renderer::add(const Models::Shape& shape, PlayerId owner, Matrix m, Extra e
     for (Batch& b : batches_)
         if (b.shape == &shape && b.coarse == coarse && b.unfinished == unfinished && b.owner == owner) { b.at.push_back(m); return; }
     batches_.push_back({&shape, coarse, unfinished, owner, {m}});
+}
+
+// The map, fog memory, placement ghost, gallery and scripted views use the same level.
+void Renderer::addBuilding(BuildingType t, int level, PlayerId owner, Vector3 at, float yaw, float turn,
+                           Extra e, float detail, float reveal) {
+    const auto index=static_cast<size_t>(t);
+    const bool replace=level>1 && replacesBody(t);
+    if (!replace) addPair(models_.buildings[index],owner,at,yaw,turn,false,e,detail);
+    if (level<=1 || (!replace && e.cut<500)) return;
+    e.cut=std::min(e.cut,reveal);
+    add(models_.extensions[index][level],owner,basis(at,{std::cos(yaw),0,std::sin(yaw)},{0,1,0},1),e,detail);
 }
 
 void Renderer::addPair(const Models::Pair& p, PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange, float pitch, float roll) {
@@ -722,7 +754,6 @@ float Renderer::unitHeight(const Unit& u, float alpha) const {
 void Renderer::collect(const World& w, const CameraRig& rig, float alpha, PlayerId me, bool all) {
     for (Batch& b : batches_) b.at.clear();
     discs_.clear();
-    const auto height = [&](BuildingType t) { return models_.buildings[static_cast<size_t>(t)].height; };
     std::vector<Vec2> busy;  // city blocks make room for units
 
     for (const Unit& u : w.units()) {
@@ -800,13 +831,13 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         const float y = floorHeight(w, t, pos, &low);
         const Vector3 at{pos.x, y, pos.y};
         if (low < 1e8f) foundation(pos, d.w, d.h, y, low);
-        addPair(models_.buildings[static_cast<size_t>(t)], owner, at, yardTurn(t, w.data(), pos), turn, false, {hurt, progress >= 1 ? 1000 : 0.06f + progress * height(t), 0, phase}, kBuildingDetail);
-        const float yaw = yardTurn(t, w.data(), pos);
+        const float height = models_.heights[static_cast<size_t>(t)][level];
         const bool rising = owner == me && ceremony > 0 && progress >= 1 && level > 1;
-        const float cut = rising ? std::clamp(1.f - ceremony / 3.f, 0.f, 1.f) * 5.f : 1000.f;
-        if (level > 1 && progress >= 1) add(models_.extensions[static_cast<size_t>(t)][static_cast<size_t>(level)], owner, basis(at, {std::cos(yaw), 0, std::sin(yaw)}, {0, 1, 0}, 1), {hurt, cut, 0, phase}, kBuildingDetail);
+        const float reveal = rising ? std::clamp(1.f-ceremony/3.f,0.f,1.f)*height : 1000.f;
+        addBuilding(t,level,owner,at,yardTurn(t,w.data(),pos),turn,
+                    {hurt,progress>=1 ? 1000.f : .06f+progress*height,0,phase},kBuildingDetail,reveal);
         if (progress < 1 || rising) {
-            const float a = 2.4f + std::sin(time_ * 0.35f + pos.x) * 1.1f, size = 0.55f + 0.16f * height(t);
+            const float a = 2.4f + std::sin(time_ * 0.35f + pos.x) * 1.1f, size = 0.55f + 0.16f * height;
             add(models_.crane, kNeutral, basis({pos.x + hw - 0.05f, y + 0.05f, pos.y - hh + 0.05f}, {std::cos(a), 0, std::sin(a)}, {0, 1, 0}, size), {}, kBuildingDetail);
         }
     };
@@ -825,8 +856,16 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
     for (const Exhibit& x : exhibits) {
         const Vector3 at{x.pos.x, ground(x.pos), x.pos.y};
         if (x.town >= 0 && x.town < static_cast<int>(models_.town.size())) add(models_.town[static_cast<size_t>(x.town)], kNeutral, basis(at, {std::cos(x.yaw), 0, std::sin(x.yaw)}, {0, 1, 0}, 1), {});
-        if (x.building >= 0) addPair(models_.buildings[static_cast<size_t>(x.building)], x.owner, at, x.yaw, x.yaw, false, {x.damage, x.done < 1 ? x.done * models_.buildings[static_cast<size_t>(x.building)].height : 1000, 0, time_});
-        if (x.building >= 0 && x.level > 1) add(models_.extensions[static_cast<size_t>(x.building)][static_cast<size_t>(x.level)], x.owner, basis(at, {std::cos(x.yaw), 0, std::sin(x.yaw)}, {0, 1, 0}, 1), {x.damage, 1000, 0, time_});
+        if (x.building >= 0) {
+            const auto type=static_cast<BuildingType>(x.building);
+            const auto& d=w.data()[type];
+            Vector3 floor=at;
+            const Vec2 forward=direction(x.yaw), side{-forward.y,forward.x};
+            for (int i=-d.w; i<=d.w; ++i) for (int j=-d.h; j<=d.h; ++j)
+                floor.y=std::max(floor.y,ground(x.pos+forward*(i*.5f)+side*(j*.5f)));
+            addBuilding(type,x.level,x.owner,floor,x.yaw,x.yaw,
+                        {x.damage,x.done<1 ? x.done*models_.heights[x.building][x.level] : 1000,0,time_},kBuildingDetail);
+        }
         if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].flies()) addAircraft(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, 0, 0, true, w.data().units[static_cast<size_t>(x.unit)].hovers() ? 0.6f : 0, {x.damage, 1000, 0, 0});
         else if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].floats()) addAircraft(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, 0, 0, true, 0, {x.damage, kShip, 0, 0});
         else if (x.unit >= 0) addPair(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, x.yaw, true, {x.damage, 1000, 0, 0});
@@ -1049,7 +1088,8 @@ void Renderer::ghost(const World& w, BuildingType t, int cx, int cy, bool ok, Pl
     const BuildingDef& d = w.data()[t];
     const Vec2 pos{static_cast<float>(cx) + static_cast<float>(d.w) / 2, static_cast<float>(cy) + static_cast<float>(d.h) / 2};
     for (Batch& b : batches_) b.at.clear();
-    addPair(models_.buildings[static_cast<size_t>(t)], me, {pos.x, floorHeight(w, t, pos) + 0.03f, pos.y}, yardTurn(t, w.data(), pos), 0, false, {0, 1000, ok ? 1.0f : 2.0f});
+    addBuilding(t,w.player(me).tech,me,{pos.x,floorHeight(w,t,pos)+.03f,pos.y},yardTurn(t,w.data(),pos),0,
+                {0,1000,ok ? 1.f : 2.f},kBuildingDetail);
     flush();
     if (d.weapon.armed()) ring(pos, d.weapon.range, {255, 196, 70, 170});
 }

@@ -98,69 +98,6 @@ void lorry(Builder& b, float x, float z, float yaw, Paint load) {
     b.leave();
 }
 
-// ---------------------------------------------------------------- headquarters, 4 x 4
-
-void hq(Builder& b) {
-    pad(b, 4, 4);
-    // Office wing, command block, and the control room above it.
-    b.walls({0.95f, kPadTop, -0.35f}, {1.45f, 0.86f, 2.3f}, Office, kWallPale, 3, 0.145f, own(kRoofPale), 0.06f);
-    b.walls({-0.75f, kPadTop, -0.55f}, {1.95f, 1.15f, 1.9f}, Office, kWall, 4, 0.145f, own(kRoof), 0.06f);
-    b.box({-0.75f, 1.12f, -0.55f}, {2.02f, 0.075f, 1.97f}, kTeam, 0.008f);
-    b.walls({-1.0f, 1.21f, -0.75f}, {1.05f, 0.42f, 1.05f}, Facade, kWallPale, 1, 0.21f, own(kRoof), 0);
-    const auto ring = [](float r) { return std::vector<Vector2>{{-1.0f - r, -0.75f - r * 0.6f}, {-1.0f - r * 0.6f, -0.75f - r}, {-1.0f + r * 0.6f, -0.75f - r}, {-1.0f + r, -0.75f - r * 0.6f}, {-1.0f + r, -0.75f + r * 0.6f}, {-1.0f + r * 0.6f, -0.75f + r}, {-1.0f - r * 0.6f, -0.75f + r}, {-1.0f - r, -0.75f + r * 0.6f}}; };
-    b.loft(ring(0.60f), ring(0.64f), 1.62f, 1.68f, kConcrete, kConcrete);
-    b.loft(ring(0.55f), ring(0.66f), 1.68f, 1.93f, {120, 150, 168, Glass}, kSteelDark);
-    b.loft(ring(0.72f), ring(0.68f), 1.93f, 2.0f, kTeam, own(kRoofPale));
-    for (int i = 0; i < 8; ++i) {
-        const auto lo = ring(0.555f), hi = ring(0.665f);
-        b.beam({lo[static_cast<size_t>(i)].x, 1.68f, lo[static_cast<size_t>(i)].y}, {hi[static_cast<size_t>(i)].x, 1.93f, hi[static_cast<size_t>(i)].y}, 0.022f, kSteelDark);
-    }
-    mast(b, {-1.25f, 2.0f, -1.0f}, 0.95f, 0.17f);
-    b.dish({-0.72f, 2.0f, -0.55f}, 0.19f, 0.8f, 0.6f);
-    antenna(b, {-0.7f, 2.0f, -1.1f}, 0.45f);
-    antenna(b, {-1.35f, 2.0f, -0.4f}, 0.35f);
-    b.dish({-0.1f, 1.21f, -1.2f}, 0.24f, 2.4f, 0.7f);
-    roofClutter(b, -0.2f, 0.1f, -0.7f, 0.1f, 1.21f, 3, 5);
-    // Helipad on the office wing.
-    b.tube({0.95f, 0.92f, -0.85f}, {0.95f, 0.965f, -0.85f}, 0.6f, 0.6f, {96, 98, 100, Apron}, 28);
-    b.tube({0.95f, 0.955f, -0.85f}, {0.95f, 0.972f, -0.85f}, 0.5f, 0.5f, kYellow, 28);
-    b.tube({0.95f, 0.957f, -0.85f}, {0.95f, 0.976f, -0.85f}, 0.465f, 0.465f, {96, 98, 100, Apron}, 28);
-    for (float s : {-1.0f, 1.0f}) b.box({0.95f + s * 0.13f, 0.975f, -0.85f}, {0.055f, 0.018f, 0.4f}, kWhite, 0);
-    b.box({0.95f, 0.975f, -0.85f}, {0.22f, 0.018f, 0.055f}, kWhite, 0);
-    for (int i = 0; i < 12; ++i) { const float a = PI / 6 * static_cast<float>(i); b.ball({0.95f + std::cos(a) * 0.57f, 0.975f, -0.85f + std::sin(a) * 0.57f}, 0.014f, kLamp, 6); }
-    roofClutter(b, 0.45f, 1.45f, 0.05f, 0.65f, 0.92f, 9, 7);
-    // Entrance hall with a colonnade.
-    b.walls({-0.75f, kPadTop, 0.62f}, {1.2f, 0.42f, 0.5f}, Glass, {168, 190, 200, Glass}, 2, 0.15f, own(kRoofPale), 0.05f);
-    b.box({-0.75f, 0.5f, 0.95f}, {1.45f, 0.05f, 0.42f}, kConcrete, 0.012f);
-    for (int i = 0; i < 5; ++i) b.tube({-1.38f + 0.315f * static_cast<float>(i), kPadTop, 1.1f}, {-1.38f + 0.315f * static_cast<float>(i), 0.5f, 1.1f}, 0.034f, 0.03f, kConcrete, 14);
-    for (int i = 0; i < 3; ++i) b.box({-0.75f, kPadTop + 0.02f * static_cast<float>(i) - 0.005f, 1.22f - 0.06f * static_cast<float>(i)}, {1.4f, 0.025f, 0.14f}, kConcrete, 0.004f);
-    b.box({-0.75f, 0.552f, 1.12f}, {0.62f, 0.13f, 0.03f}, kTeam, 0.004f);
-    for (float x : {-0.98f, -0.75f, -0.52f}) b.box({x, 0.58f, 1.137f}, {0.075f, 0.075f, 0.012f}, kYellow, 0.003f);
-    flagpole(b, -1.72f, kPadTop, 1.35f, 0.95f);
-    flagpole(b, 0.18f, kPadTop, 1.35f, 0.95f);
-    // Plinth, generators, blast walls and gate.
-    b.box({0.95f, kPadTop, -0.35f}, {1.5f, 0.06f, 2.35f}, kConcreteDark, 0.01f);
-    b.box({-0.75f, kPadTop, -0.55f}, {2.0f, 0.06f, 1.95f}, kConcreteDark, 0.01f);
-    door(b, 0.95f, kPadTop, 0.81f, 0.16f);
-    for (float x : {0.55f, 1.35f}) b.lamp({x, kPadTop, 1.2f}, 0.5f);
-    for (int i = 0; i < 2; ++i) {
-        const float x = -1.45f + 0.62f * static_cast<float>(i);
-        b.box({x, kPadTop, -1.73f}, {0.46f, 0.21f, 0.2f}, {150, 160, 140, Louver}, 0.01f);
-        b.tube({x + 0.15f, 0.27f, -1.73f}, {x + 0.15f, 0.4f, -1.73f}, 0.018f, 0.018f, kSteelDark, 8);
-    }
-    for (int i = 0; i < 6; ++i) {
-        b.enter({0, 0, -1.4f + 0.42f * static_cast<float>(i)});
-        b.hull({{-1.93f, kPadTop}, {-1.77f, kPadTop}, {-1.82f, 0.12f}, {-1.83f, 0.31f}, {-1.87f, 0.31f}, {-1.88f, 0.12f}}, 0.2f, kConcrete);
-        b.leave();
-    }
-    line(b, 1.35f, 1.45f, 0.7f, 0.016f, kWhite);
-    for (float x : {1.0f, 1.35f, 1.7f}) line(b, x, 1.3f, 0.016f, 0.3f, kWhite);
-    lorry(b, 1.18f, 1.62f, 0.05f, kCanvas);
-    b.sandbags({-0.35f, kPadTop, 1.75f}, {0.1f, kPadTop, 1.75f}, 3);
-    b.sandbags({0.1f, kPadTop, 1.75f}, {0.1f, kPadTop, 1.52f}, 3);
-    for (float x : {-1.55f, -1.25f}) b.barrel({x, kPadTop, 1.72f}, kSteelDark);
-}
-
 // ---------------------------------------------------------------- power station, 2 x 2
 
 // Inner face of something hollow, seen from above.
@@ -224,55 +161,6 @@ void power(Builder& b) {
     door(b, 0.02f, kPadTop, 0.945f, 0.07f, 0.14f);
 }
 
-// ---------------------------------------------------------------- barracks, 3 x 2
-
-void tent(Builder& b, float x, float z, float len) {
-    b.enter({x, kPadTop, z});
-    b.hull({{-len / 2, 0}, {len / 2, 0}, {len / 2, 0.13f}, {len / 2, 0.2f}, {-len / 2, 0.2f}, {-len / 2, 0.13f}}, 0.17f, kCanvas, 0.15f, 0.12f);
-    b.box({len / 2 + 0.004f, 0, 0}, {0.006f, 0.15f, 0.12f}, {70, 62, 46, Cloth}, 0);
-    for (float s : {-1.0f, 1.0f}) for (float k : {-0.4f, 0.0f, 0.4f}) b.beam({k * len, 0.13f, s * 0.165f}, {k * len, 0, s * 0.24f}, 0.004f, kWhite);
-    b.leave();
-}
-
-void barracks(Builder& b) {
-    pad(b, 3, 2);
-    b.walls({-0.25f, kPadTop, -0.52f}, {2.2f, 0.62f, 0.74f}, Facade, kWall, 3, 0.2f, own(kRoofPale), 0.05f);
-    b.box({-0.25f, kPadTop, -0.52f}, {2.24f, 0.07f, 0.78f}, kConcreteDark, 0.008f);
-    b.box({-0.25f, 0.6f, -0.52f}, {2.25f, 0.045f, 0.79f}, kTeam, 0.006f);
-    b.walls({-0.25f, kPadTop, -0.1f}, {0.42f, 0.78f, 0.24f}, Plaster, kWallPale, 1, 0.2f, own(kRoofPale), 0.04f);  // stair tower
-    b.box({-0.25f, 0.34f, 0.025f}, {0.12f, 0.36f, 0.01f}, {96, 122, 136, Glass}, 0);
-    door(b, -0.25f, kPadTop, 0.025f, 0.15f, 0.2f);
-    b.box({-0.25f, 0.3f, 0.12f}, {0.4f, 0.025f, 0.2f}, kConcrete, 0.005f);
-    for (float x : {-0.42f, -0.08f}) b.tube({x, kPadTop, 0.2f}, {x, 0.3f, 0.2f}, 0.014f, 0.014f, kSteelDark, 8);
-    roofClutter(b, -1.2f, 0.7f, -0.75f, -0.35f, 0.69f, 5, 9);
-    waterTank(b, {0.62f, 0.69f, -0.6f}, 1.1f);
-    waterTank(b, {-1.15f, 0.69f, -0.45f}, 1);
-    antenna(b, {-0.25f, 0.84f, -0.1f}, 0.35f);
-    tent(b, -1.0f, 0.42f, 0.5f);
-    tent(b, -1.0f, 0.78f, 0.5f);
-    // Guard tower
-    b.lattice({1.22f, kPadTop, -0.62f}, 0.62f, 0.3f, 0.26f, 3, 0.02f, {128, 110, 82, Painted});
-    b.box({1.22f, 0.68f, -0.62f}, {0.36f, 0.025f, 0.36f}, {140, 118, 88, Painted}, 0.005f);
-    for (float s : {-1.0f, 1.0f}) {
-        b.box({1.22f + s * 0.165f, 0.7f, -0.62f}, {0.018f, 0.12f, 0.35f}, {150, 130, 98, Corrugated}, 0.003f);
-        b.box({1.22f, 0.7f, -0.62f + s * 0.165f}, {0.35f, 0.12f, 0.018f}, {150, 130, 98, Corrugated}, 0.003f);
-        for (float t : {-1.0f, 1.0f}) b.beam({1.22f + s * 0.16f, 0.7f, -0.62f + t * 0.16f}, {1.22f + s * 0.16f, 0.98f, -0.62f + t * 0.16f}, 0.014f, kSteelDark);
-    }
-    b.loft({{0.99f, -0.85f}, {1.45f, -0.85f}, {1.45f, -0.39f}, {0.99f, -0.39f}}, {{1.17f, -0.67f}, {1.27f, -0.67f}, {1.27f, -0.57f}, {1.17f, -0.57f}}, 0.97f, 1.07f, own(kSheetTan), own(kSheetTan));
-    b.tube({1.22f, 0.86f, -0.45f}, {1.3f, 0.85f, -0.4f}, 0.035f, 0.045f, kLamp, 10);
-    b.ladder({1.05f, kPadTop, -0.42f}, 0.62f, 0.5f, kSteelDark);
-    // Parade ground with obstacles, sandbag post at the gate
-    for (int i = 0; i < 4; ++i) line(b, 0.42f + 0.22f * static_cast<float>(i), 0.45f, 0.012f, 0.5f, kWhite);
-    for (float x : {0.3f, 0.62f}) { b.beam({x, kPadTop, 0.18f}, {x, 0.26f, 0.18f}, 0.018f, {128, 100, 70, Painted}); b.beam({x, 0.25f, 0.18f}, {x + 0.32f, 0.25f, 0.18f}, 0.016f, {128, 100, 70, Painted}); }
-    b.beam({0.94f, kPadTop, 0.18f}, {0.94f, 0.26f, 0.18f}, 0.018f, {128, 100, 70, Painted});
-    flagpole(b, 1.25f, kPadTop, 0.15f, 0.72f);
-    b.sandbags({0.95f, kPadTop, 0.78f}, {1.35f, kPadTop, 0.78f}, 3);
-    b.sandbags({1.35f, kPadTop, 0.78f}, {1.35f, kPadTop, 0.5f}, 3);
-    b.lamp({-0.62f, kPadTop, 0.86f}, 0.45f);
-    for (int i = 0; i < 3; ++i) b.box({-0.42f + 0.13f * static_cast<float>(i), kPadTop, 0.62f}, {0.11f, 0.075f, 0.08f}, {104, 112, 76, Painted}, 0.006f);
-}
-
-// ---------------------------------------------------------------- tank factory, 4 x 3
 
 // The slipway opens to the sea at +X; the renderer turns the whole yard that way.
 void shipyard(Builder& b) {
@@ -357,57 +245,6 @@ void shipyard(Builder& b) {
     flagpole(b, -0.72f, y, 1.8f, 0.9f);
     for (float s : {-1.0f, 1.0f}) b.lamp({0.12f, y, s * 1.2f}, 0.6f);
     b.lamp({1.62f, y, 1.66f}, 0.55f);
-}
-
-void factory(Builder& b) {
-    pad(b, 4, 3);
-    // Assembly hall: concrete plinth, sheet walls, saw-tooth roof with skylights to the north
-    b.box({-0.35f, kPadTop, -0.4f}, {2.75f, 0.16f, 1.75f}, kConcrete, 0.01f);
-    b.box({-0.35f, 0.2f, -0.4f}, {2.7f, 0.72f, 1.7f}, own(kSheetTan), 0.008f);
-    b.box({-0.35f, 0.84f, -0.4f}, {2.74f, 0.1f, 1.74f}, kTeamSheet, 0.006f);
-    for (int i = 0; i < 5; ++i) {
-        const float x0 = -1.7f + 0.54f * static_cast<float>(i), x1 = x0 + 0.54f, y = 0.94f, h = 0.27f, z0 = -1.25f, z1 = 0.45f;
-        const Vector3 in{x0 + 0.2f, y + 0.05f, -0.4f};
-        b.face({{x0, y + h, z0}, {x1, y, z0}, {x1, y, z1}, {x0, y + h, z1}}, in, own(kSheet));
-        b.face({{x0, y, z0}, {x0, y + h, z0}, {x0, y + h, z1}, {x0, y, z1}}, in, {112, 140, 154, Glass});
-        for (float z : {z0, z1}) b.face({{x0, y, z}, {x1, y, z}, {x0, y + h, z}}, in, own(kSheetTan));
-        b.beam({x0, y + h, z0 - 0.01f}, {x0, y + h, z1 + 0.01f}, 0.02f, kSteelDark);
-        for (float z : {-0.95f, -0.4f, 0.15f}) b.tube({x0 + 0.3f, y + 0.08f, z}, {x0 + 0.3f, y + 0.2f, z}, 0.035f, 0.035f, kSteel, 10);
-    }
-    for (int i = 0; i < 6; ++i) b.box({-1.7f + 0.54f * static_cast<float>(i), 0.2f, 0.462f}, {0.05f, 0.72f, 0.03f}, kSteelDark, 0.004f);
-    gate(b, -0.95f, 0.47f, 0.82f, 0.6f, {166, 172, 172, Louver});
-    gate(b, 0.25f, 0.47f, 0.82f, 0.6f, {166, 172, 172, Louver});
-    for (float x : {-0.95f, 0.25f}) {
-        b.box({x, 0.76f, 0.476f}, {0.5f, 0.1f, 0.02f}, kTeam, 0.003f);
-        line(b, x - 0.46f, 0.95f, 0.02f, 0.85f, kYellow);
-        line(b, x + 0.46f, 0.95f, 0.02f, 0.85f, kYellow);
-    }
-    // Offices, stack, services
-    b.walls({1.42f, kPadTop, -0.85f}, {0.85f, 0.62f, 0.85f}, Facade, kWallPale, 3, 0.2f, own(kRoofPale), 0.05f);
-    door(b, 1.42f, kPadTop, -0.42f, 0.13f, 0.2f);
-    roofClutter(b, 1.15f, 1.65f, -1.1f, -0.6f, 0.68f, 12, 4);
-    b.tube({1.45f, kPadTop, -0.05f}, {1.45f, 1.72f, -0.05f}, 0.1f, 0.072f, dye(kConcrete, 196, 186, 172), 18);
-    for (float y : {1.3f, 1.5f}) b.tube({1.45f, y, -0.05f}, {1.45f, y + 0.1f, -0.05f}, 0.084f, 0.081f, kRed, 18, false);
-    b.tube({1.45f, 1.71f, -0.05f}, {1.45f, 1.75f, -0.05f}, 0.085f, 0.085f, kSteelDark, 18);
-    b.ladder({1.56f, kPadTop, -0.05f}, 1.6f, 0, kSteelDark);
-    b.pipe({{1.0f, 0.75f, -0.05f}, {1.4f, 0.75f, -0.05f}}, 0.055f, kSteel, 12);
-    b.tube({-1.78f, kPadTop, -1.1f}, {-1.78f, 0.62f, -1.1f}, 0.12f, 0.12f, kSteel, 18);
-    b.tube({-1.78f, 0.62f, -1.1f}, {-1.78f, 0.7f, -1.1f}, 0.12f, 0.03f, kSteel, 18);
-    b.pipe({{-1.78f, 0.35f, -0.98f}, {-1.78f, 0.35f, -0.3f}, {-1.7f, 0.35f, -0.3f}}, 0.022f, kYellow, 8);
-    // Yard: gantry crane over a tank hull, steel plate, containers
-    for (float x : {0.95f, 1.8f}) for (float s : {-1.0f, 1.0f}) b.beam({x, kPadTop, 0.8f + s * 0.28f}, {x, 0.78f, 0.8f + s * 0.06f}, 0.03f, kYellow);
-    b.box({1.375f, 0.76f, 0.8f}, {1.0f, 0.07f, 0.12f}, kYellow, 0.006f);
-    b.box({1.3f, 0.7f, 0.8f}, {0.13f, 0.07f, 0.16f}, kSteelDark, 0.006f);
-    b.beam({1.3f, 0.42f, 0.8f}, {1.3f, 0.7f, 0.8f}, 0.006f, kBlack);
-    b.enter({0, 0, 0.8f});
-    b.hull({{1.05f, 0.14f}, {1.62f, 0.14f}, {1.72f, 0.22f}, {1.6f, 0.28f}, {1.02f, 0.28f}}, 0.17f, kTan);
-    for (float x : {1.15f, 1.55f}) for (float s : {-0.12f, 0.12f}) b.beam({x, kPadTop, s}, {x, 0.15f, s}, 0.03f, kYellow);
-    b.leave();
-    for (int i = 0; i < 4; ++i) b.box({-1.72f, kPadTop + 0.022f * static_cast<float>(i), 0.95f}, {0.32f, 0.018f, 0.5f}, i % 2 ? kSteelDark : kRustPipe, 0.002f);
-    b.container({-1.55f, kPadTop, 0.35f}, PI / 2, {70, 98, 122});
-    for (int i = 0; i < 3; ++i) b.barrel({-0.35f + 0.09f * static_cast<float>(i), kPadTop, 0.62f}, i == 1 ? kRed : kSteelDark);
-    b.lamp({-0.35f, kPadTop, 1.3f}, 0.55f);
-    b.lamp({0.8f, kPadTop, 1.3f}, 0.55f);
 }
 
 // ---------------------------------------------------------------- logistics centre, 3 x 3
@@ -501,45 +338,6 @@ void radarHead(Builder& b) {
     b.beam({0.1f, 0.12f, 0}, {0.42f, 0.36f, 0}, 0.024f, kSteelDark);
     b.box({0.42f, 0.33f, 0}, {0.08f, 0.09f, 0.16f}, kWhite, 0.01f);
     b.box({-0.2f, 0.66f, 0}, {0.04f, 0.05f, 1.0f}, kWhite, 0.006f);
-}
-
-// ---------------------------------------------------------------- research centre, 3 x 3
-
-void research(Builder& b) {
-    pad(b, 3, 3);
-    b.walls({-0.55f, kPadTop, -0.62f}, {1.6f, 0.66f, 1.3f}, Office, {236, 236, 230}, 3, 0.15f, own(kRoofPale), 0.06f);
-    b.box({-0.55f, 0.665f, -0.62f}, {1.66f, 0.045f, 1.36f}, kTeam, 0.006f);
-    // Glass atrium
-    b.loft({{0.27f, -1.2f}, {1.05f, -1.2f}, {1.25f, -0.9f}, {1.25f, -0.1f}, {0.95f, 0.2f}, {0.27f, 0.2f}}, {{0.27f, -1.1f}, {0.92f, -1.1f}, {1.08f, -0.85f}, {1.08f, -0.18f}, {0.85f, 0.05f}, {0.27f, 0.05f}}, kPadTop, 0.86f, {140, 176, 192, Glass}, own(kRoofPale));
-    b.box({0.72f, 0.86f, -0.52f}, {0.5f, 0.08f, 0.7f}, {150, 184, 198, Glass}, 0.01f);
-    for (float z : {-1.2f, -0.5f, 0.2f}) b.beam({0.27f, kPadTop, z}, {0.27f, 0.88f, z * 0.93f - 0.06f}, 0.03f, kWhite);
-    // Observatory dome on its drum
-    b.tube({-0.75f, 0.72f, -0.75f}, {-0.75f, 0.86f, -0.75f}, 0.38f, 0.38f, kWallPale, 24);
-    b.ball({-0.75f, 0.86f, -0.75f}, 0.375f, {226, 228, 228, Steel}, 24, 0.92f, true);
-    b.box({-0.53f, 0.9f, -0.6f}, {0.2f, 0.2f, 0.1f}, kBlack, 0.01f);
-    for (int i = 0; i < 6; ++i) {  // solar panels
-        const float x = -0.16f + 0.17f * static_cast<float>(i % 2), z = -1.08f + 0.27f * static_cast<float>(i / 2);
-        for (float s : {-0.09f, 0.09f}) b.beam({x - 0.07f, 0.72f, z + s}, {x - 0.07f, 0.84f, z + s}, 0.01f, kSteelDark);
-        b.sheet({x - 0.075f, 0.845f, z - 0.115f}, {x + 0.075f, 0.775f, z - 0.115f}, {x + 0.075f, 0.775f, z + 0.115f}, {x - 0.075f, 0.845f, z + 0.115f}, {38, 60, 108, Glass});
-    }
-    roofClutter(b, -1.2f, -0.9f, -0.35f, -0.1f, 0.72f, 31, 3);
-    // Test hall with pressure vessels and pipes
-    b.walls({-0.75f, kPadTop, 0.55f}, {1.2f, 0.42f, 0.62f}, Corrugated, own(kSheet), 1, 0.3f, own(kRoof), 0.03f);
-    gate(b, -0.95f, 0.87f, 0.4f, 0.3f, {166, 172, 172, Louver});
-    door(b, -0.42f, kPadTop, 0.865f, 0.11f, 0.19f);
-    roofClutter(b, -1.2f, -0.3f, 0.4f, 0.7f, 0.48f, 33, 4);
-    for (int i = 0; i < 3; ++i) {
-        const float x = 0.32f + 0.3f * static_cast<float>(i);
-        b.tube({x, 0.14f, 0.62f}, {x, 0.52f, 0.62f}, 0.1f, 0.1f, i == 1 ? kSteel : kWhite, 18, false);
-        b.ball({x, 0.52f, 0.62f}, 0.1f, i == 1 ? kSteel : kWhite, 18, 0.6f, true);
-        for (int k = 0; k < 3; ++k) { const float a = 2.1f * static_cast<float>(k); b.beam({x + std::cos(a) * 0.08f, kPadTop, 0.62f + std::sin(a) * 0.08f}, {x + std::cos(a) * 0.08f, 0.16f, 0.62f + std::sin(a) * 0.08f}, 0.018f, kSteelDark); }
-        b.pipe({{x, 0.58f, 0.62f}, {x, 0.66f, 0.62f}, {x, 0.66f, 0.3f}}, 0.014f, kSteel, 8);
-    }
-    b.pipe({{-0.15f, 0.36f, 0.62f}, {0.22f, 0.36f, 0.62f}}, 0.02f, kYellow, 8);
-    b.beam({0.2f, 0.66f, 0.3f}, {1.1f, 0.66f, 0.3f}, 0.022f, kSteel);
-    b.dish({1.02f, kPadTop, 1.05f}, 0.26f, 0.7f, 0.75f);
-    for (float x : {-0.1f, 0.35f}) { b.box({x, kPadTop, 1.18f}, {0.3f, 0.05f, 0.18f}, kConcrete, 0.01f); b.ball({x - 0.06f, 0.13f, 1.18f}, 0.075f, {84, 110, 58, Cloth}, 8, 0.8f); b.ball({x + 0.07f, 0.12f, 1.18f}, 0.06f, {96, 120, 62, Cloth}, 8, 0.9f); }
-    b.lamp({0.62f, kPadTop, 1.28f}, 0.45f);
 }
 
 // ---------------------------------------------------------------- repair centre, 3 x 3
@@ -773,17 +571,371 @@ void refinery(Builder& b) {
     for (int i = 0; i < 4; ++i) b.barrel({0.52f + 0.09f * static_cast<float>(i % 2), kPadTop, 0.5f + 0.1f * static_cast<float>(i / 2)}, i % 2 ? kRed : Paint{70, 96, 120, Painted});
 }
 
+// Complete structures for the command, infantry, research and industry rows.
+// All levels share the sidewalk, +Z entrance and the original lot dimensions.
+namespace campus {
+constexpr Paint frame{52,62,77,Steel}, stone{213,207,192,Concrete}, alloy{214,224,229,Armour};
+constexpr Paint blue{58,121,161,Glass}, ice{70,200,248,Glass,64}, gold{220,161,70,Painted};
+constexpr Paint dark{32,42,54,Louver}, sapphire{36,92,151,Glass};
+
+void block(Builder& b, float x, float z, float w, float d, float top, int level, float y=.06f) {
+    b.enter({x,y,z});
+    const float h=top-y, a=w/2, c=d/2;
+    const Paint trim=level>=5?alloy:stone;
+    b.slab({0,0,0},{w,.10f,d},frame,kConcreteDark,.015f);
+    b.walls({0,.09f,0},{w-.05f,h-.17f,d-.05f},level>=3?Office:Facade,
+            level>=4?blue:kWallPale,h>.96f?3:h>.6f?2:1,.22f,frame,0);
+    for (float s : {-1.f,1.f}) for (float t : {-1.f,1.f})
+        b.box({s*(a-.055f),.04f,t*(c-.055f)},{.116f,h-.07f,.116f},trim,.014f);
+    b.slab({0,h-.08f,0},{w+.03f,.08f,d+.03f},trim,frame,.012f);
+    b.box({0,h-.019f,0},{w-.14f,.025f,d-.14f},level>=5?kSteelDark:kRoof,.005f);
+    b.box({0,h-.135f,c-.016f},{w-.16f,.046f,.036f},level>=6?ice:kTeam,0);
+    if (!b.coarse) {
+        for (float s : {-1.f,1.f}) {
+            b.box({0,h,s*(c-.025f)},{w,.032f,.045f},trim,0);
+            b.box({s*(a-.025f),h,0},{.045f,.032f,d-.064f},trim,0);
+            b.box({s*(a-.015f),h-.123f,0},{.03f,.031f,d-.14f},kTeam,0);
+        }
+        for (float i=.32f;i<d-.13f;i+=.32f) for (float s : {-1.f,1.f})
+            b.box({s*(a-.02f),.08f,i-c},{.048f,h-.14f,.035f},frame,0);
+    }
+    b.leave();
+}
+
+void shed(Builder& b, float w, float depth, float h, float z, bool cloth) {
+    b.enter({0,.06f,z});
+    const float x=w/2, f=depth/2;
+    b.hull({{-x,0},{x,0},{x,h},{0,h+.22f},{-x,h}},f,cloth?kCanvas:kSheetTan);
+    for (float s : {-1.f,1.f}) {
+        const Vector3 a{0,h+.23f,-f-.04f}, c{s*(x+.05f),h,-f-.04f};
+        b.sheet(a,c,{c.x,c.y,f+.04f},{0,a.y,f+.04f},cloth?Paint{194,176,132,Cloth}:kSheet);
+        for (int i=0;i<=4;i++) {
+            const float at=-f+i*depth/4;
+            b.beam({0,a.y+.01f,at},{c.x,c.y+.01f,at},.029f,cloth?stone:frame);
+            b.beam({s*x,h,at},{s*(x+(cloth?.14f:0)),0,at},.021f,frame);
+        }
+        b.box({s*x,h*.52f,0},{.02f,.125f,depth*.66f},dark,0);
+    }
+    b.box({0,0,f+.012f},{w*.45f,h*.84f,.031f},dark,0);
+    b.box({0,h*.89f,f+.024f},{.33f,.048f,.026f},kTeam,0);
+    b.leave();
+}
+
+void stores(Builder& b,float x,float z) {
+    for (int i=0;i<3;i++) {
+        const float dx=x+(i==1?.13f:-.13f), y=i==2?.225f:.06f;
+        b.box({dx,y,z},{.245f,.165f,.24f},kCanvas,.009f);
+        if (!b.coarse) for (float s : {-.07f,.07f})
+            b.box({dx+s,y,z},{.02f,.17f,.246f},kTanDark,0);
+    }
+}
+
+// A faceted observation dome with a raised network of meridians.
+void globe(Builder& b,Vector3 centre,float r,bool full,Paint glass) {
+    b.enter(centre);
+    b.ball({0,0,0},r,glass,24,1,!full);
+    const int n=b.coarse?8:12;
+    const auto point=[&](int i,int j) {
+        const float u=2*PI*i/n,v=PI*j/12, q=r*1.027f;
+        return Vector3{q*std::cos(u)*std::cos(v),q*std::sin(v),q*std::sin(u)*std::cos(v)};
+    };
+    for (int i=0;i<n;i++) for (int j=full?-6:0;j<6;j+=2) {
+        const Paint c=full?ice:alloy;
+        b.beam(point(i,j),point(i,j+2),.018f,c);
+        if (j>-6) b.beam(point(i,j),point(i+1,j),.019f,c);
+        if (!b.coarse && !full && j<4) b.beam(point(i,j),point(i+1,j+2),.012f,alloy);
+    }
+    b.leave();
+}
+
+void rib(Builder& b,float x,float z,float h,float lean) {
+    const float side=x<0?-1.f:1.f;
+    const Vector3 foot{x,.07f,z}, elbow{x-lean*side,h*.78f,z-.12f};
+    b.beam(foot,elbow,.155f,alloy);
+    b.box({elbow.x,elbow.y-.09f,elbow.z},{.19f,.18f,.19f},alloy,.022f);
+    b.box({elbow.x-side*.13f,h-.12f,z-.43f},{.17f,.16f,.18f},frame,.018f);
+    b.beam(elbow,{elbow.x-side*.13f,h,z-.43f},.15f,alloy);
+    b.beam({x,.14f,z+.081f},{elbow.x,elbow.y,z-.04f},.039f,ice);
+    b.box({x,.06f,z},{.23f,.19f,.26f},frame,.03f);
+    b.box({x,.23f,z},{.237f,.036f,.265f},gold,0);
+}
+
+void watch(Builder& b,float x,float z,float h) {
+    b.enter({x,0,z});
+    b.tube({0,.06f,0},{0,h-.24f,0},.225f,.153f,stone,8);
+    b.tube({0,h-.26f,0},{0,h-.17f,0},.19f,.285f,frame,8);
+    b.tube({0,h-.17f,0},{0,h,0},.244f,.255f,blue,8);
+    b.tube({0,h,0},{0,h+.065f,0},.286f,.25f,alloy,8);
+    b.tube({0,h-.19f,0},{0,h-.16f,0},.265f,.265f,kTeam,8);
+    antenna(b,{0,h+.06f,0},.29f);
+    b.leave();
+}
+
+void command(Builder& b,int l) {
+    pad(b,4,4);
+    line(b,0,1.08f,.84f,1.64f,kConcreteDark);
+    if (l==1) {
+        block(b,0,-.29f,2.47f,1.82f,.89f,l);
+        gate(b,0,.62f,.65f,.5f,kSteelDark);
+        mast(b,{-.72f,.89f,-.76f},.95f,.19f);
+        b.dish({.62f,.89f,.06f},.35f,1.05f,.68f);
+        stores(b,-1.35f,1.12f);
+        b.sandbags({.64f,.06f,1.48f},{1.63f,.06f,1.48f},3);
+        return;
+    }
+    const float top[]={0,0,1.21f,1.4f,1.67f,1.92f,2.13f,2.18f};
+    const float h=top[l];
+    if (l<=3) {
+        block(b,0,-.25f,3,1.88f,.87f,l);
+        block(b,l==2?0:.42f,-.39f,l==2?1.57f:1.75f,1.24f,h,l,.87f);
+        if (l==3) {
+            block(b,-.83f,.44f,1.03f,1.04f,1.05f,l);
+            globe(b,{-.89f,1.05f,.36f},.35f,false,kSteel);
+        } else waterTank(b,{-1.19f,.87f,-.64f},1.3f);
+        gate(b,.25f,.7f,.54f,.4f,frame);
+        b.sandbags({.75f,.06f,1.54f},{1.63f,.06f,1.54f},3);
+    } else {
+        const float front=l==7?.23f:.73f;
+        block(b,0,front-1,1.46f,2,h,l);
+        b.box({0,.08f,front},{.93f,h-.24f,.09f},sapphire,.02f);
+        for (int i=1;i<5;i++) b.box({0,.12f+i*(h-.31f)/5,front+.052f},{.92f,.025f,.035f},frame,0);
+        for (float s : {-1.f,1.f}) {
+            const float wh=l==4?.92f:l==5?1.20f:1.39f;
+            block(b,s*1.09f,-.49f,.83f,1.76f,wh,l);
+            b.cooler({s*1.13f,wh,-.86f},1.54f);
+            if (l>=5) watch(b,s*1.53f,.96f,l==7?1.86f:1.5f);
+            else antenna(b,{s*1.18f,wh,-.03f},.54f);
+            if (l>=6) rib(b,s*.89f,front+.23f,h+.11f,.26f);
+            else b.box({s*.57f,.06f,front+.06f},{.145f,h,.18f},stone,.03f);
+            b.box({s*1.09f,wh*.35f,.408f},{.21f,.49f,.034f},kTeam,0);
+            if (l==5) for (int i=0;i<3;i++)
+                b.beam({0,h-.3f-i*.075f,front+.12f},{s*(.59f-i*.1f),h-.11f-i*.11f,front+.12f},.061f,gold);
+        }
+        door(b,0,.06f,front+.07f,.42f,.43f);
+        b.box({0,.54f,front+.15f},{.75f,.07f,.35f},l==7?ice:gold,.015f);
+        if (l==7) {
+            // Frame the central spire and the two observation towers.
+            for (float s : {-1.f,1.f}) {
+                b.beam({s*1.5f,1.06f,.95f},{s*1.18f,1.1f,.24f},.14f,frame);
+                b.beam({s*.78f,1.74f,-.32f},{s*.44f,h+.31f,-.56f},.14f,alloy);
+                b.beam({s*.69f,1.95f,-.17f},{s*.36f,h+.34f,-.56f},.034f,ice);
+                b.box({s*.4f,.14f,front+.06f},{.026f,1.76f,.032f},gold,0);
+                b.box({s*1.1f,.18f,.41f},{.35f,.06f,.06f},gold,0);
+            }
+            b.tube({0,h,-.53f},{0,h+.074f,-.53f},.47f,.39f,frame,16);
+            b.tube({0,h+.073f,-.53f},{0,h+.106f,-.53f},.37f,.37f,gold,16);
+            b.tube({0,.065f,1.12f},{0,.135f,1.12f},.65f,.61f,frame,28);
+            b.tube({0,.135f,1.12f},{0,.15f,1.12f},.49f,.49f,ice,28);
+            b.tube({0,.15f,1.12f},{0,.16f,1.12f},.44f,.44f,sapphire,28);
+            b.tube({0,.155f,1.12f},{0,.39f,1.12f},.071f,.015f,ice,12);
+            b.tube({0,h,-.53f},{0,h+.94f,-.53f},.29f,.014f,ice,6);
+            for (float s : {-1.f,1.f})
+                b.tube({s*.33f,h,-.53f},{s*.23f,h+.69f,-.53f},.125f,.01f,alloy,5);
+        }
+    }
+    if (l<7) flagpole(b,.14f,h,-.47f,.64f);
+    for (float s : {-1.f,1.f}) {
+        line(b,s*.59f,1.38f,.04f,.86f,kWhite);
+        b.lamp({s*.99f,.06f,1.6f},.47f);
+        if (l>=4) {
+            b.box({s*1.42f,.065f,1.57f},{.58f,.1f,.32f},stone,.012f);
+            b.box({s*1.42f,.155f,1.57f},{.51f,.13f,.26f},{83,113,69,Cloth},.045f);
+        }
+    }
+}
+
+void infantry(Builder& b,int l) {
+    pad(b,3,2);
+    if (l==1) {
+        shed(b,1.36f,1.19f,.43f,-.12f,true);
+        for (float s : {-1.f,1.f}) stores(b,s*1.08f,.41f);
+        flagpole(b,-1.14f,.06f,-.61f,.78f);
+        return;
+    }
+    const float top[]={0,0,.73f,.91f,1.18f,1.34f,1.02f,1.14f};
+    const float h=top[l], low=l<4?.53f:l==4?.78f:.87f;
+    block(b,-.36f,-.16f,1.67f,1.13f,low,l);
+    block(b,.83f,-.33f,.74f,.94f,h,l);
+    door(b,-.26f,.06f,.41f,.29f,.31f);
+    if (l==2) {
+        b.box({.84f,.4f,.26f},{.64f,.05f,.4f},kSheetTan,.009f);
+        waterTank(b,{-.93f,low,-.39f},1);
+    }
+    if (l==3 || l==4) {
+        block(b,.83f,-.3f,.59f,.75f,h+.31f,l,h);
+        antenna(b,{-.74f,low,-.36f},.49f);
+        if (l==4) for(int i=0;i<6;i++) {
+            line(b,.47f+i*.13f,.5f,.048f,.41f,kWhite);
+            b.tube({.47f+i*.13f,.06f,.68f},{.47f+i*.13f,.14f,.68f},.024f,.02f,kYellow,6);
+        }
+    }
+    if (l>=5) {
+        block(b,-.96f,.34f,.53f,.65f,1.01f,l);
+        for (float x : {-.96f,.81f})
+            b.box({x,.35f,x<0?.68f:.16f},{.16f,.51f,.029f},kTeam,0);
+        if (l==5) block(b,.83f,-.31f,.82f,.88f,h+.32f,l,h);
+        if (l==6) {
+            b.dish({-.28f,low,-.1f},.34f,1.1f,.82f);
+            for (float x : {.69f,.91f}) b.tube({x,h,-.26f},{x,h+.63f,-.26f},.069f,.01f,alloy,6);
+        }
+        if (l==7) for (float x : {-.26f,.02f,.3f})
+            b.tube({x,low,-.28f},{x,low+(x==.02f?.97f:.72f),-.28f},.15f,.017f,alloy,5);
+        if (l>=6) for(float s : {-1.f,1.f}) {
+            rib(b,s*1.24f,.57f,1.21f,.17f);
+            rib(b,s*.51f,.59f,1.02f,.08f);
+        }
+    }
+    b.cooler({-.97f,low,-.24f},1.13f);
+    if(l>=3) b.box({-.26f,.43f,.48f},{.57f,.054f,.19f},l>=6?alloy:stone,.01f);
+    if(l<=5) flagpole(b,1.26f,.06f,.29f,.74f);
+}
+
+void laboratory(Builder& b,int l) {
+    pad(b,3,3);
+    if(l==1) {
+        shed(b,1.47f,1.78f,.53f,-.14f,false);
+        b.dish({0,.8f,-.52f},.26f,.96f,.77f);
+        for(float s : {-1.f,1.f}) stores(b,s*1.06f,.71f);
+        return;
+    }
+    const float h=l<4?.69f:l==4?.92f:1.01f;
+    const float x=l<=3?-.37f:l==4?.31f:0;
+    block(b,x,-.06f,1.68f,1.71f,h,l);
+    gate(b,x,.8f,.39f,.39f,frame);
+    if(l>=4) {
+        for (float s : {-1.f,1.f}) {
+            b.box({x+s*.48f,.13f,.798f},{.29f,h-.28f,.045f},sapphire,.018f);
+            b.box({x+s*.48f,.49f,.829f},{.29f,.029f,.02f},alloy,0);
+            b.box({x+s*.33f,.06f,.85f},{.067f,h-.08f,.1f},stone,.011f);
+            b.box({s*.77f,.06f,1.18f},{.38f,.097f,.25f},kConcrete,.01f);
+            b.box({s*.77f,.156f,1.18f},{.34f,.08f,.212f},{84,115,69,Cloth},.019f);
+        }
+        b.box({x,.56f,.92f},{.72f,.064f,.35f},frame,.01f);
+        b.box({x,.57f,1.10f},{.68f,.025f,.02f},l==4?kLamp:ice,0);
+    }
+    if (l<=4) {
+        const float q=l==4?-.92f:.89f;
+        block(b,q,-.38f,.73f,1.46f,h+.37f,l);
+        antenna(b,{q,h+.37f,-.51f},.38f);
+    } else {
+        for(float s : {-1.f,1.f}) {
+            block(b,s*1.02f,-.45f,.54f,1.55f,l==6?1.34f:1.11f,l);
+            if(l>=6) rib(b,s*1.24f,.79f,l==6?1.55f:1.98f,.19f);
+            antenna(b,{s*1.01f,l==6?1.34f:1.11f,-.67f},.47f);
+        }
+    }
+    b.tube({x,h,-.11f},{x,h+.12f,-.11f},.66f,.59f,frame,20);
+    if (l==2) b.ball({x,h+.12f,-.11f},.42f,kSteel,20,1,true);
+    if (l==3 || l==6) {
+        b.dish({x,h+.12f,-.11f},l==3?.54f:.66f,1.09f,.73f);
+        if (l==6) for(int i=0;i<24;i++) {
+            const auto at=[&](int j) {
+                float a=j*PI/12;
+                return Vector3{.75f*std::cos(a),h+.79f+.47f*std::sin(a),-.11f+.56f*std::sin(a)};
+            };
+            b.beam(at(i),at(i+1),.044f,ice);
+        }
+    }
+    if (l==4 || l==5) globe(b,{x,h+.12f,-.11f},l==4?.54f:.64f,false,l==4?kGlass:sapphire);
+    if (l==7) {
+        b.tube({x,h+.12f,-.11f},{x,h+.21f,-.11f},.51f,.34f,ice,24);
+        globe(b,{x,h+.76f,-.11f},.59f,true,sapphire);
+    }
+    for (float s : {-1.f,1.f}) b.lamp({s*1.16f,.06f,1.1f},.44f);
+}
+
+void armourPlant(Builder& b,int l) {
+    pad(b,4,3);
+    const float h=l<=3?.96f:l<=5?1.21f:1.36f;
+    if (l==1) {
+        shed(b,2.16f,1.76f,.78f,-.28f,false);
+        stores(b,-1.48f,.58f);
+    } else {
+        block(b,-.37f,-.36f,2.49f,1.65f,h,l);
+        for(float x : {-.94f,.22f}) {
+            gate(b,x,.49f,.82f,.56f,dark);
+            for (float s : {-1.f,1.f}) {
+                line(b,x+s*.44f,1.01f,.033f,.74f,kYellow);
+                b.box({x+s*.31f,.063f,1.f},{.089f,.025f,.74f},frame,0);
+            }
+        }
+        if(l>=3 && l<7) {
+            block(b,-.78f,-.46f,1.23f,.94f,h+(l==4?.48f:.33f),l,h);
+            b.cooler({-.84f,h+(l==4?.48f:.33f),-.46f},1.53f);
+        }
+        if (l>=4) {
+            block(b,1.26f,-.82f,.77f,.84f,1.17f,l);
+            b.box({-.34f,.72f,.56f},{2.27f,.12f,.28f},frame,.022f);
+            for (float x : {-1.43f,.74f}) {
+                b.box({x,.06f,.97f},{.11f,.85f,.12f},gold);
+                b.motion(x,.91f,1.7f,.31f);
+                const float dx=x<0?.25f:-.25f;
+                b.beam({x,.91f,.97f},{x+dx,1.07f,.97f},.086f,kYellow);
+                b.beam({x+dx,1.07f,.97f},{x+1.4f*dx,.87f,.97f},.065f,frame);
+                b.still();
+            }
+        }
+        if (l==5 || l==6) {
+            block(b,.39f,-.31f,.81f,1.22f,h+(l==6?.66f:.51f),l,h);
+            if(l==6) {
+                b.truss({-1.54f,1.27f,.79f},{.82f,1.27f,.79f},.16f,9,.023f,gold);
+                for(float x : {-1.54f,.82f}) {
+                    b.box({x,.06f,.79f},{.077f,1.21f,.083f},frame,.009f);
+                    b.beam({x,1.04f,.79f},{x,1.32f,.43f},.055f,gold);
+                }
+            }
+        }
+        if(l==7) {
+            for (int i=0;i<8;++i) {
+                const float a=i*PI/4;
+                b.box({.15f+.326f*std::cos(a),h+.27f,-.31f+.326f*std::sin(a)},{.045f,.74f,.045f},frame,0);
+            }
+            b.tube({.15f,h,-.31f},{.15f,h+.28f,-.31f},.66f,.59f,frame,20);
+            b.tube({.15f,h+.27f,-.31f},{.15f,h+.99f,-.31f},.32f,.32f,ice,20);
+            for (float dy : {.34f,.91f,1.f})
+                b.tube({.15f,h+dy,-.31f},{.15f,h+dy+.054f,-.31f},.39f,.39f,alloy,20);
+            for (float x : {-1.62f,.99f}) rib(b,x,.63f,1.72f,.19f);
+        }
+    }
+    for(int i=0;i<(l==7?1:2);++i) {
+        float z=-.05f-.38f*i;
+        b.tube({1.45f,.06f,z},{1.45f,1.78f,z},.14f,.089f,frame,16);
+        for (float y : {1.41f,1.63f}) b.tube({1.45f,y,z},{1.45f,y+.078f,z},.11f,.105f,l>4?ice:gold,16);
+    }
+    if(l>=2) for(float z : {.51f,1.04f}) {
+        if (!b.coarse) b.storageTank({1.38f,.06f,z},.237f,l==2?.59f:.79f,kSteel,kTeam);
+        else {
+            const float cap=l==2?.65f:.85f;
+            b.tube({1.38f,.06f,z},{1.38f,cap,z},.237f,.237f,kSteel,10);
+            b.tube({1.38f,cap-.19f,z},{1.38f,cap-.11f,z},.24f,.24f,kTeam,10,false);
+        }
+    }
+    for(float x : {-1.72f,1.75f}) b.lamp({x,.06f,1.17f},.55f);
+}
+} // namespace campus
+
 }  // namespace
+
+void buildCampus(Builder& b,gc::BuildingType t,int level) {
+    using T=gc::BuildingType;
+    switch (t) {
+    case T::Hq: campus::command(b,level); break;
+    case T::Research: campus::laboratory(b,level); break;
+    case T::Barracks: campus::infantry(b,level); break;
+    case T::Factory: campus::armourPlant(b,level); break;
+    default: break;
+    }
+}
 
 const std::vector<ModelPlan>& structurePlans() {
     static const std::vector<ModelPlan> plans = {
-        {hq, nullptr, 0, 0, 3.0f, {}},
+        {[](Builder& b) { campus::command(b,1); }, nullptr, 0, 0, 1.89f, {}},
         {power, nullptr, 0, 0, 1.2f, {{{-0.47f, 1.12f, -0.47f}, Vent::Steam}, {{-0.47f, 1.05f, 0.45f}, Vent::Steam}}},
-        {barracks, nullptr, 0, 0, 1.1f, {}},
-        {factory, nullptr, 0, 0, 1.75f, {{{1.45f, 1.78f, -0.05f}, Vent::Smoke}}},
+        {[](Builder& b) { campus::infantry(b,1); }, nullptr, 0, 0, .86f, {}},
+        {[](Builder& b) { campus::armourPlant(b,1); }, nullptr, 0, 0, 1.78f, {{{1.45f, 1.78f, -0.05f}, Vent::Smoke}}},
         {logistics, nullptr, 0, 0, 1.2f, {}},
         {radar, radarHead, 0, 1.15f, 1.9f, {}},
-        {research, nullptr, 0, 0, 1.25f, {}},
+        {[](Builder& b) { campus::laboratory(b,1); }, nullptr, 0, 0, 1.3f, {}},
         {repair, nullptr, 0, 0, 1.1f, {}},
         {turret, turretHead, 0, 0.55f, 1.0f, {}, {1.1f, 0.705f}},
         {oilPump, nullptr, 0, 0, 1.2f, {}},

@@ -37,6 +37,11 @@ struct TownPlan {
 const std::vector<TownPlan>& townPlans();
 void palm(Builder& b), shrub(Builder& b), rock(Builder& b, int kind), siteFlag(Builder& b), oilWell(Builder& b), shell(Builder& b), missile(Builder& b), bomb(Builder& b), torpedo(Builder& b), crane(Builder& b), outriggers(Builder& b);
 
+inline bool replacesBody(gc::BuildingType t) {
+    using B = gc::BuildingType;
+    return t==B::Hq || t==B::Research || t==B::Barracks || t==B::Factory;
+}
+void buildCampus(Builder& b,gc::BuildingType t,int level);
 void extension(Builder& b, gc::BuildingType t, int level);  // what a building has gained up to this level: Extensions.cpp
 void buildWheeledScout(Builder& b, bool head);
 void buildTank(Builder& b, int level, bool head);
@@ -52,7 +57,8 @@ struct Models {
     std::array<std::array<Pair, kTiers>, gc::kUnitTypes> better;  // the same units at higher levels
     const Pair& unit(gc::UnitType t, int level) const { const size_t i = static_cast<size_t>(t); return tierOf(level) > 0 ? better[i][static_cast<size_t>(tierOf(level) - 1)] : units[i]; }
     std::array<Pair, gc::kBuildingTypes> buildings;
-    std::array<std::array<Shape, gc::kLevels + 1>, gc::kBuildingTypes> extensions;  // from level 2 on; drawn over the building
+    std::array<std::array<Shape, gc::kLevels + 1>, gc::kBuildingTypes> extensions;  // additional parts or a complete replacement
+    std::array<std::array<float,gc::kLevels+1>,gc::kBuildingTypes> heights{};
     std::vector<Shape> town;  // in the order of townPlans()
     std::array<Shape, 3> rocks;
     Shape flag, shrub, palm, well, shell, missile, bomb, torpedo, crane, outriggers, footing;

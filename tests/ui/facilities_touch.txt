@@ -1,0 +1,40 @@
+# arguments: --touch 210 --size 1200x540
+wait 3
+press start
+wait 3
+press levels
+wait 2
+press facilities
+wait 2
+press facility:research
+wait 2
+press building-level:5
+wait 3
+expect facilityType == 6
+expect facilityLevel == 5
+shot OUT/lab_touch.png
+wait 1
+press arsenal
+wait 2
+expect facilityLevel == 0
+expect previewLevel == 1
+press closelevels
+wait 2
+press menu
+wait 2
+press language
+wait 2
+press resume
+wait 2
+press levels
+wait 2
+press facilities
+wait 2
+press facility:factory
+wait 2
+press building-level:6
+wait 3
+expect facilityLevel == 6
+shot OUT/factory_en.png
+wait 1
+quit

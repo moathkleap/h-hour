@@ -13,6 +13,36 @@ This branch combines main dc1eff9 and global technology ba66cac. The Saudi landm
 
 See [reference inventory](references.csv), [rule inventory](roster.csv) and [source checksums](sources.json). The original four PNGs stay with the owner. Cells are numbered from the top left. The arsenal includes eight columns in each of seven rows. The tank lineup has seven columns. The facility grid has 5, 5, 6 and 6 subjects by row, counting the connected wall as one assembly. The technology tree contains seven by seven cells excluding headers. Candidate links are provisional, particularly the two industrial rows, and the mixed defensive structures. The 248 level slots cover the rules currently in the game. Neither inventory counts completed models. Environment, landmark and future classes outside the sheets need separate owner-approved designs.
 
+## Building evolution
+
+In a match, press L or tap the level in the top bar, then choose Buildings. If a building is selected the catalogue starts there. The 14 building types can be compared at a fixed angle or rotated. Levels below the first valid rule are disabled. Previewing a future level does not issue commands, change the research level or spend funds. Escape returns to technology.
+
+| Reference row | Playable type | Changes by level |
+| --- | --- | --- |
+| Tree 7 | Headquarters | Radio post, flag office, communications wing, atrium, lookout towers, reinforced frame, illuminated spire and court |
+| Tree 2 | Barracks | Field tent, block, upper office, parade ground, guard wing, dish, triple spire |
+| Tree 3 | Research | Small dish, dome, large dish, ribbed dome, blue observatory, orbital ring, illuminated globe |
+| Tree 1 | Tank factory | Shed, twin lanes, mezzanine, handling arms, second hall, gantry, power core |
+| Tree 5 | Air base | Six hangar and tower roof configurations from L2. Runway and four stands retained |
+| Tree 6 | Shipyard | Six service hall roof and dock configurations from L2. Slipway and portal crane retained |
+
+The industrial row is assigned to the existing tank factory. The four main rows use 28 whole in-engine meshes with separate near and far geometry. Each upgraded body replaces its predecessor in the renderer. The air and naval rows use 12 roof assemblies over existing models. The remaining eight types retain earlier models with add-ons. The building art is for review, with no Meshy export or visual approval yet. Classes absent from the game rules remain pending. IDs, building lots, production, weapons, save data and the network protocol are unchanged.
+
+Structures.cpp defines the four families. Architecture.h contains the arched roofs. Models.cpp builds each level and tracks its construction height. Render.cpp uses the same level for the map, remembered buildings, placement preview, inspection and exhibits. The three-second research reveal can be skipped. The gallery hides the buried foundation. The illustrated lineup in base_evolution.txt uses scripted exhibits and level grants to compare silhouettes. The tech.txt test uses real research and factory production.
+
+Windows checks include the 152 core tests, particularly levels_global_research_preserves_orders, which advances L2 through L7 and checks research cost, health ratio, layout, rally point and paid queue progress. The 240-unit benchmark averaged 0.26 ms per simulation tick with p99 of 1.15 ms. The catalogue tests are facilities.txt and facilities_touch.txt. Touch is simulated under Windows in both interface languages. Physical Android testing and GPU frame timing remain open.
+
+Near and far counts from the Windows client with GC_MODELS=1 and no external models, in level order. Each cell shows triangles at the two distances. Air and naval counts include the retained base.
+
+| Building | L1 | L2 | L3 | L4 | L5 | L6 | L7 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Headquarters | 8216 / 2218 | 9140 / 2198 | 11052 / 2506 | 10826 / 2256 | 12258 / 2936 | 13482 / 3200 | 15754 / 4114 |
+| Barracks | 2642 / 626 | 4512 / 792 | 4972 / 850 | 5408 / 982 | 6576 / 1052 | 6372 / 1476 | 5988 / 1256 |
+| Research | 3918 / 1134 | 6766 / 1062 | 7094 / 1390 | 9162 / 1470 | 9778 / 1682 | 11654 / 2258 | 11306 / 2172 |
+| Tank factory | 5994 / 1466 | 11036 / 1740 | 12306 / 1958 | 14270 / 2354 | 15470 / 2502 | 16982 / 2734 | 15148 / 3052 |
+| Air base | — | 34638 / 8124 | 35646 / 8358 | 36154 / 8514 | 36470 / 8666 | 36630 / 8754 | 36966 / 8930 |
+| Shipyard | — | 31204 / 6832 | 31476 / 6936 | 31888 / 7060 | 32136 / 7188 | 32632 / 7404 | 33184 / 7548 |
+
 ## Playable armour study
 
 Select the level display, Production, a model and Inspect. Turn by 30 degrees or use Spin. Picking another level keeps the angle. The three bars compare base stats with the same type at level seven. The build time excludes factory and power modifiers. Escape returns to the list. Locked models can be viewed but require research before ordering. The compact list icon represents the type.

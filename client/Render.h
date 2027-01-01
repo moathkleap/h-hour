@@ -71,6 +71,7 @@ public:
     static constexpr size_t kTones = 8;
     static std::string toneName(gc::PlayerId p);
     void turntable(gc::UnitType type, int level, gc::PlayerId owner, float angle, bool large);
+    void buildingPreview(gc::BuildingType type, int level, gc::PlayerId owner, float angle);
     const Texture2D& preview() const { return preview_.texture; }
     void iconsFor(gc::PlayerId p);             // the pictures on the buttons in the colour of this player
     static std::array<uint8_t, kTones> tones;  // which colour each player has: in a match online, that of the seat in the room
@@ -118,6 +119,9 @@ private:
     bool noted(Vector3 c, float r) const;                                    // near enough to one of the cameras to be given smoke and fire
     bool inView(Vector3 c, float r) const;
     void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
+    void addBuilding(gc::BuildingType type, int level, gc::PlayerId owner, Vector3 at, float yaw, float turn,
+                     Extra e, float detail, float reveal = 1000);
+    void drawPreview(Camera3D camera, float size, bool large, const std::function<void()>& draw, bool groundClip=false);
     void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f, float pitch = 0, float roll = 0);
     void addAircraft(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float pitch, float roll, bool part, float turn, Extra e, float fineRange = 1e9f);
     float floorHeight(const gc::World& w, gc::BuildingType t, gc::Vec2 pos, float* low = nullptr) const;  // where a building stands; low: the lowest ground under it, if that had to be levelled

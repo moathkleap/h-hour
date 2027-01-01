@@ -302,6 +302,9 @@ void main() {  // all kinds are worked out and one is kept, as for the ground ab
 )";
 
 inline const char* kObjectVs = GC_CLOUDS R"(
+#ifdef PREVIEW
+uniform float previewFloor;
+#endif
 in vec3 vertexPosition;
 in vec3 vertexNormal;
 in vec2 vertexTexCoord;
@@ -323,6 +326,10 @@ void main() {
     float phase = m[3].w;  // distance driven or time run
     m[0].w = 0.0; m[1].w = 0.0; m[2].w = 0.0; m[3].w = 1.0;
     vec3 p = vertexPosition, n = vertexNormal;
+#ifdef PREVIEW
+    // The buried portion of the foundation has no terrain in the gallery.
+    p.y = max(p.y, previewFloor);
+#endif
     uv = vertexTexCoord;
     if (vertexTangent.z != 0.0) {
         float turned = vertexTangent.z * phase;

@@ -179,11 +179,7 @@ std::vector<Piece> plan(gc::BuildingType t) {
     Builder whole;
     model.body(whole);
     Lie lie(w, h, whole);
-    if (t == BuildingType::AirBase) lie.forbid({-3, -1.78f, 3, 1.12f});         // runway, taxiway and stands
-    else if (t == BuildingType::Shipyard) { lie.forbid({0.2f, -1.45f, 2, 1.45f}); for (float s : {-1.0f, 1.0f}) lie.forbid({-2, s * 1.94f - 0.05f, 2, s * 1.94f + 0.05f}); }
-    else if (t == BuildingType::Factory) lie.forbid({-1.45f, 0.4f, 0.75f, 1.5f});
-    else lie.forbid({-w * 0.2f, h * 0.2f, w * 0.2f, h / 2});                      // the way out
-    if (t == BuildingType::Hq) lie.forbid({0.35f, -1.45f, 1.55f, -0.25f});       // the helipad
+    lie.forbid({-w * 0.2f, h * 0.2f, w * 0.2f, h / 2}); // leave the exit clear
     if (t == BuildingType::Power) for (float z : {-0.47f, 0.45f}) lie.forbid({-0.85f, z - 0.38f, -0.09f, z + 0.38f});  // the cooling towers are open at the top
     const float reach = t == BuildingType::Turret ? 1.02f : t == BuildingType::Sam ? 0.72f : t == BuildingType::Radar ? 0.62f : 0;  // of the part that turns: nothing tall below it
     const bool wide = w * h > 5, vast = w * h > 11;
@@ -231,7 +227,7 @@ std::vector<Piece> plan(gc::BuildingType t) {
     for (int i = 0; i < (vast ? 4 : wide ? 3 : 2); ++i) crown(Sun, 6, 0.44f, 0.4f);
     if (vast) { place(Store, 5, 0.64f, 0.24f, true); crown(Coolers, 5, 0.44f, 0.22f); }
     for (int i = 0; i < (vast ? 4 : wide ? 3 : 2); ++i) place(Lights, 2, 0.09f, 0.2f, true, wide ? 1.3f : 1, i % 2 == 0);
-    if (t != BuildingType::Shipyard) {
+    {
         const float edge = 0.1f;
         const auto along = [&](bool side, float fixed, float len) {
             const int n = static_cast<int>((len - 0.16f) / 0.3f);
@@ -262,6 +258,10 @@ const std::vector<Piece>& pieces(gc::BuildingType t) {
 }  // namespace
 
 void extension(Builder& b, gc::BuildingType t, int level) {
+    if (t==gc::BuildingType::AirBase || t==gc::BuildingType::Shipyard) {
+        architecture::hangarRoof(b,t==gc::BuildingType::Shipyard,level);
+        return;
+    }
     architecture::build(b, t, level);
     for (const Piece& p : pieces(t)) {
         if (p.from > level) continue;

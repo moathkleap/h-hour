@@ -188,8 +188,19 @@ void Game::drawLevels() {
     ui_.capture(box);
     if (in_.touch) touchBoxes_.push_back(box);
     if (ui_.button("arsenal", arsenal_ ? pick("التقنية", "Technology") : pick("الإنتاج", "Production"), {box.x+box.width-268,box.y+8,152,in_.touch?40.f:32.f},16,arsenal_)) {
+        facilities_ = false;
         arsenal_ = !arsenal_;
         inspecting_ = false;
+    }
+    if (!arsenal_ && ui_.button("facilities",facilities_ ? pick("التقنية","Technology") : pick("المباني","Buildings"),
+                                 {box.x+box.width-404,box.y+8,126,in_.touch?40.f:32.f},16,facilities_)) {
+        facilities_ = !facilities_;
+        if (facilities_) {
+            facility_ = selectedBuilding() ? selectedBuilding()->type : BuildingType::Hq;
+            facilityLevel_ = std::max(me.tech,data_[facility_].level);
+            previewYaw_ = 0;
+            spin_ = false;
+        }
     }
     if (arsenal_ && ui_.button("inspect", inspecting_ ? pick("عودة للإنتاج","Back to list") : pick("معاينة مكبّرة","Inspect"),
                               {box.x+box.width-404,box.y+8,126,in_.touch?40.f:32.f},16,inspecting_)) {
@@ -197,8 +208,9 @@ void Game::drawLevels() {
         previewYaw_ = 1.32f;
         spin_ = false;
     }
-    ui_.label(arsenal_ ? pick("إنتاج القوات", "Production") : pick("المستويات السبعة", "The seven levels"),box.x+16,box.y+8,23,theme::gold,Ui::Start,true);
+    ui_.label(facilities_ ? pick("تطور المباني","Building evolution") : arsenal_ ? pick("إنتاج القوات", "Production") : pick("المستويات السبعة", "The seven levels"),box.x+16,box.y+8,23,theme::gold,Ui::Start,true);
     if (ui_.button("closelevels", pick("إغلاق", "Close"), {box.x + box.width - 106, box.y + 8, 92, in_.touch ? 40.0f : 32.0f}, 16)) { levels_ = false; return; }
+    if (facilities_) { drawFacilities(box); return; }
     if (arsenal_ && inspecting_) { drawInspection(box); return; }
     if (arsenal_) { drawArsenal(box); return; }
     const float gap = 6, wide = (box.width - 20 - gap * 6) / 7, top = box.y + 54, high = box.height - 54 - 58, small = in_.touch ? 14 : 13;
@@ -433,5 +445,77 @@ void Game::drawInspection(Rectangle box) {
         if (ui_.button("inspect-level:"+std::to_string(l),text::level(l),
                        {x+(l-first)*cell,y+h+12,cell-6,44},16,l==choiceLevel_))
             choiceLevel_ = l;
+    }
+}
+
+// The catalogue is read-only, including when the player is browsing a locked level.
+void Game::drawFacilities(Rectangle box) {
+    using T = BuildingType;
+    constexpr T order[] = {T::Hq,T::Research,T::Barracks,T::Factory,T::AirBase,T::Shipyard,T::Power,T::Radar,
+                           T::Repair,T::Logistics,T::OilPump,T::Refinery,T::Turret,T::Sam};
+    static_assert(std::size(order)==kBuildingTypes);
+    const int tech=world_->player(me_).tech;
+    const float x=box.x+12, y=box.y+56, width=box.width-24, h=box.height-126;
+    const float list=std::min(390.f,width*.36f), col=(list+6)/2, row=(h+6)/7;
+    for(int i=0;i<kBuildingTypes;i++) {
+        const auto t=order[i];
+        const auto& rule=data_[t];
+        const Rectangle r{x+col*(i%2),y+row*(i/2),col-6,row-6};
+        const bool hover=ui_.hot("facility:"+rule.id,r), chosen=facility_==t;
+        ui_.box(r,chosen ? Color{29,56,76,255} : Color{23,33,44,255},
+                chosen ? theme::gold : hover ? theme::blue : Color{57,73,88,255});
+        if(chosen) DrawRectangleRec(ui_.px({r.x,r.y,3,r.height}),theme::gold);
+        const float icon=std::min(r.height*1.22f,r.width*.34f);
+        ui_.image(render_.icon(t),{r.x+4,r.y+(r.height-icon*.75f)/2,icon,icon*.75f});
+        const auto name=nameOf(rule);
+        const float font=std::min(16.f,16.f*(r.width-icon-16)/std::max(1.f,ui_.width(name,16,true)));
+        ui_.label(name,r.x+icon+8,r.y+(r.height-font)/2-2,font,chosen?theme::gold:theme::text,Ui::Start,true);
+        if (hover && in_.pressed(Input::Left)) {
+            facility_=t;
+            facilityLevel_=std::max(facilityLevel_,rule.level);
+            ++ui_.presses;
+        }
+    }
+    const Rectangle stage{x+list+12,y,width-list-12,h};
+    ui_.box(stage,{14,25,36,255},{65,85,99,255});
+    const float cx=stage.x+stage.width/2, cy=y+h/2, end=x+width;
+    const float w=std::min(h*1.6f,stage.width);
+    const Color grid{30,48,63,255};
+    for(float i=stage.x+24;i<end-2;i+=32) DrawRectangleRec(ui_.px({i,y+1,1,h-2}),grid);
+    for(float i=y+20;i<y+h-2;i+=32) DrawRectangleRec(ui_.px({stage.x+1,i,stage.width-2,1}),grid);
+    const auto base=ui_.px({cx,cy+w*.111f,0,0});
+    for(int i=0;i<7;++i) {
+        const float r=w*ui_.scale()*(.35f-.021f*i);
+        DrawEllipse(int(base.x),int(base.y),r,r*.36f,{0,4,8,26});
+    }
+    if(render_.preview().id) ui_.image(render_.preview(),{cx-w*.5f,cy-w*.3125f,w,w*.625f});
+    const auto& d=data_.at(facility_,facilityLevel_);
+    const bool locked=facilityLevel_>tech;
+    const float start=stage.x+15;
+    ui_.label(nameOf(d),start,y+9,21,theme::gold,Ui::Start,true);
+    ui_.label(text::level(facilityLevel_),end-14,y+10,18,theme::text,Ui::End,true);
+    ui_.label(locked ? pick("معاينة فقط","Preview only") : facilityLevel_==tech ?
+              pick("المستوى الحالي","Current level") : pick("مستوى سابق","Earlier level"),
+              end-14,y+37,14,locked?theme::amber:theme::green,Ui::End);
+    ui_.label(pick("التحمل  ","Health  ")+text::fixed(d.hp,0),start,y+41,15,theme::text);
+    ui_.label(pick("الطاقة  ","Power  ")+(d.power>0?std::string("+"):std::string())+std::to_string(d.power),
+              start,y+64,15,d.power>0?theme::green:theme::dim);
+    const float bottom=y+h-51;
+    if (ui_.button("building-left",pick("يسار","Left"),{end-256,bottom,70,40},15)) {
+        previewYaw_=wrapAngle(previewYaw_+kPi/6); spin_=false;
+    }
+    if (ui_.button("building-spin",spin_?pick("تثبيت","Hold"):pick("تدوير","Spin"),
+                   {end-180,bottom,92,40},15,spin_)) spin_=!spin_;
+    if (ui_.button("building-right",pick("يمين","Right"),{end-82,bottom,70,40},15)) {
+        previewYaw_=wrapAngle(previewYaw_-kPi/6); spin_=false;
+    }
+    const float cell=(width+6)/kLevels;
+    for(int l=1;l<=kLevels;l++) {
+        Rectangle r{x+cell*(l-1),y+h+12,cell-6,44};
+        if(l<data_[facility_].level) {
+            ui_.box(r,theme::ink,{55,64,76,255});
+            ui_.label(pick("غير متاح","Unavailable"),r.x+r.width/2,r.y+10,15,theme::dim,Ui::Centre);
+        } else if(ui_.button("building-level:"+std::to_string(l),text::level(l),r,16,l==facilityLevel_))
+            facilityLevel_=l;
     }
 }

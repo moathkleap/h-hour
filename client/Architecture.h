@@ -15,13 +15,66 @@ constexpr Roof roofs[]={
     {-.72f,-.72f,.21f,.37f,.42f}, {-1.45f,.87f,.86f,.74f,1.7f}
 };
 static_assert(sizeof roofs/sizeof roofs[0] == gc::kBuildingTypes);
+// The flight line faces -Z. The slipway opens towards +X. The vault
+// spans the existing service hall and leaves the launch area unobstructed.
+inline void hangarRoof(Builder& b,bool naval,int level) {
+    const float w=naval?1.08f:1.19f, depth=naval?1.72f:.77f;
+    const float y=naval?1.12f:.56f, rise=(naval?.38f:.24f)+.073f*(level-2);
+    b.enter(naval?Vector3{-.92f,0,0}:Vector3{-.72f,0,1.55f},naval?PI*.5f:0);
+    const int n=b.coarse?8:16;
+    const auto arch=[&](int i,float z) {
+        const float a=i*PI/n;
+        return Vector3{-w*std::cos(a),y+rise*std::sin(a),z};
+    };
+    for(int i=0;i<n;i++) {
+        const float z=depth*.5f;
+        Vector3 p=arch(i,-z), q=arch(i+1,-z);
+        b.sheet(p,q,arch(i+1,z),arch(i,z),i>=n/4 && i<3*n/4 && level>=4 ? curtain:kSteelDark);
+        if(level>=3) b.sheet(p,q,{q.x,y,-z},{p.x,y,-z},level>=6?curtain:kSheet);
+        b.sheet(arch(i,z),arch(i+1,z),{q.x,y,z},{p.x,y,z},kSheet);
+        for(int j=0;j<=level-1;j++) {
+            const float t=depth*(float(j)/(level-1)-.5f);
+            b.beam(arch(i,t),arch(i+1,t),j==0 || j==level-1?.08f:.036f,j==0 && level>=6?glow:pearl);
+        }
+    }
+    for(float s : {-1.f,1.f}) {
+        b.box({s*w,.06f,0},{.11f,y,depth},carbon,.018f);
+        for(float z : {-.5f*depth,.5f*depth})
+            b.box({s*w,.07f,z},{.137f,y,.11f},pearl,.014f);
+        if(level>=5) {
+            b.beam({s*w,y,-.5f*depth},{s*.73f*w,y+rise*.87f,-.5f*depth},.122f,pearl);
+            b.box({s*w,y*.56f,-depth*.5f-.062f},{.068f,y*.35f,.02f},glow,0);
+        }
+        if (level==7)
+            b.tube({s*.22f,y+rise*.87f,0},{s*.12f,y+rise+.59f,0},.112f,.007f,pearl,5);
+    }
+    if(level>=4) b.box({0,y+.015f,-.5f*depth-.036f},{.89f,.061f,.09f},level==4?kTeam:glow,.006f);
+    b.leave();
+    if (naval) {
+        for(float s : {-1.f,1.f}) {
+            b.box({1.16f,.153f,s*1.33f},{1.5f,.033f,.047f},level>=5?glow:kYellow,0);
+            if(level>=4) b.box({.98f,1.85f,s*1.39f},{.32f,.11f,.32f},carbon);
+            if(level>=6) b.ball({.98f,2.003f,s*1.39f},.12f,curtain,12);
+        }
+    } else {
+        if(level>=3) {
+            const float h=.18f+.09f*(level-3);
+            b.walls({1.25f,.52f,1.6f},{1.14f,h,.53f},Office,curtain,1,.2f,pearl,.03f);
+            b.box({1.25f,.43f,1.6f},{1.19f,.125f,.56f},carbon);
+            if(level>=5) b.box({1.25f,.5f+h,1.31f},{1.07f,.032f,.04f},glow,0);
+        }
+        if(level>=4) for(float s : {-1.f,1.f})
+            b.beam({2.35f+s*.29f,.06f,1.4f},{2.35f+s*.18f,1.12f,1.4f},.076f,pearl);
+    }
+}
+
 inline void build(Builder& b,gc::BuildingType t,int level){
     using B=gc::BuildingType;
     if(level<2)return;
     const Roof r=roofs[static_cast<size_t>(t)];
     const float w=r.w*.5f,d=r.d*.5f;
     const bool small=r.w<.6f;
-    const float h=(small?.18f:t==B::Hq?.54f:t==B::AirBase?.23f:.34f);
+    const float h=small?.18f:.34f;
     b.enter({r.x,0,r.z});
     // Grounded steel frame. Corner pilasters carry the upper deck.
     for(float x:{-w,w})for(float z:{-d,d})
@@ -78,7 +131,7 @@ inline void build(Builder& b,gc::BuildingType t,int level){
         }
         b.ball({0,y-.54f*h,0},h*.34f,glow,12);
     }
-    if(t==B::Factory || t==B::Repair){
+    if(t==B::Repair){
         // Articulated overhead tooling on the assembly floor.
         for(float s:{-1.f,1.f}){
             float x=s*w*.8f;
@@ -94,11 +147,6 @@ inline void build(Builder& b,gc::BuildingType t,int level){
         b.motion(r.x,y+.28f,4.6f);
         for(int i=0;i<6;i++)b.beam({0,y+.28f,.15f},{.26f*std::cos(i*1.0472f),y+.28f+.26f*std::sin(i*1.0472f),.15f},.043f,pearl);
         b.still();
-    }else if(t==B::Hq || t==B::Research || t==B::Shipyard){
-        b.tube({0,y,0},{0,y+.23f,0},.09f,.055f,carbon);
-        b.dish({0,y+.23f,0},.28f,.6f,.52f);
-    }else if(t==B::AirBase){
-        for(float x:{-.86f,-.56f,-.26f,.04f,.34f,.64f,.94f})b.ball({x,y+.035f,0},.038f,glow,8);
     }else if(small){
         b.tube({0,y,0},{0,y+.2f,0},.032f,.015f,kSteel);
         b.ball({0,y+.2f,0},.037f,kBeacon);
