@@ -38,6 +38,8 @@ const std::vector<TownPlan>& townPlans();
 void palm(Builder& b), shrub(Builder& b), rock(Builder& b, int kind), siteFlag(Builder& b), oilWell(Builder& b), shell(Builder& b), missile(Builder& b), bomb(Builder& b), torpedo(Builder& b), crane(Builder& b), outriggers(Builder& b);
 
 void extension(Builder& b, gc::BuildingType t, int level);  // what a building has gained up to this level: Extensions.cpp
+void buildWheeledScout(Builder& b, bool head);
+void buildTank(Builder& b, int level, bool head);
 void outfit(Builder& b, gc::UnitType t, int tier, bool head);  // what a unit of a higher level carries on top: Outfits.cpp
 void shipOutfit(Builder& b, gc::UnitType t, int tier);         // Ships.cpp
 inline constexpr int kTiers = gc::kLevels - 1;

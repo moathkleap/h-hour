@@ -539,7 +539,7 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
         return rt;
     };
     const std::array<float, kUnitTypes> unitSize{0.78f, 0.70f, 1.05f, 1.2f, 1.5f, 1.65f, 1.4f, 1.15f, 1.35f, 1.3f, 1.45f, 0.72f, 1.26f, 1.52f, 1.2f, 1.24f, 1.62f, 0.75f, 1.5f, 1.65f, 1.4f, 1.1f, 1.4f, 0.82f, 1.8f, 1.55f, 1.48f, 1.55f, 0.94f, 0.88f};
-    for (size_t i = 0; i < unitIcons_.size(); ++i) unitIcons_[i] = shoot(models_.units[i], unitSize[i], i < 2 ? 0.17f : i == static_cast<size_t>(UnitType::AntiAir) ? 0.33f : GameData::ship(static_cast<UnitType>(i)) ? unitSize[i] * 0.05f : i == static_cast<size_t>(UnitType::Extractor) ? 0.36f : 0.24f, GameData::ship(static_cast<UnitType>(i)));
+    for (size_t i = 0; i < unitIcons_.size(); ++i) unitIcons_[i] = shoot(i == static_cast<size_t>(UnitType::Mbt) ? models_.unit(UnitType::Mbt, 2) : models_.units[i], unitSize[i], i < 2 ? 0.17f : i == static_cast<size_t>(UnitType::AntiAir) ? 0.33f : GameData::ship(static_cast<UnitType>(i)) ? unitSize[i] * 0.05f : i == static_cast<size_t>(UnitType::Extractor) ? 0.36f : 0.24f, GameData::ship(static_cast<UnitType>(i)));
     told(0.5f);
     const std::array<float, kBuildingTypes> buildingSize{5.0f, 2.7f, 3.4f, 4.5f, 3.7f, 3.0f, 3.6f, 3.5f, 2.5f, 2.5f, 4.7f, 6.3f, 2.4f, 4.9f};
     for (size_t i = 0; i < buildingIcons_.size(); ++i) buildingIcons_[i] = shoot(models_.buildings[i], buildingSize[i], models_.buildings[i].height * 0.36f);
@@ -550,14 +550,29 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
 }
 
 // Draw the selected production model using the same mesh and material as the field.
-void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle) {
-    if (!preview_.id) preview_ = LoadRenderTexture(384, 240);
+void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle, bool large) {
+    const int width = large ? 768 : 384;
+    if (preview_.id && preview_.texture.width != width) {
+        UnloadRenderTexture(preview_);
+        preview_ = {};
+    }
+    if (!preview_.id) {
+        preview_ = LoadRenderTexture(width, width * 5 / 8);
+        if (preview_.texture.id) SetTextureFilter(preview_.texture, TEXTURE_FILTER_BILINEAR);
+    }
     if (!IsRenderTextureValid(preview_)) return;
     const auto& p = models_.unit(type, level);
     const bool ship = GameData::ship(type);
     const bool squad = type == UnitType::Rifle || type == UnitType::AntiTank || type == UnitType::Scout || type == UnitType::Sentinel;
-    const float size = squad ? .70f : ship ? 1.75f : 1.38f;
-    Camera3D cam{{size * 1.6f, size * 0.92f, size}, {0, ship ? .10f : .24f, 0}, {0,1,0}, 34, CAMERA_PERSPECTIVE};
+    const bool tank = type == UnitType::Mbt;
+    const float size = squad ? .70f : ship ? 1.75f : tank ? 1.23f : type == UnitType::Recon ? 1.02f : 1.38f;
+    Camera3D cam{{size * 1.6f, size * .92f, size}, {0, ship ? .10f : tank ? .32f : .24f, 0}, {0,1,0}, 34, CAMERA_PERSPECTIVE};
+    if (tank) {
+        // The muzzle extends beyond the hull. Centre on the rotating envelope.
+        const Vector3 shift{.20f * std::cos(angle), 0, .20f * std::sin(angle)};
+        cam.target = Vector3Add(cam.target, shift);
+        cam.position = Vector3Add(cam.position, shift);
+    }
     const auto saved = objectShader_;
     objectShader_ = {previewShader_, previewShader_};
     materials_.attach(previewShader_);

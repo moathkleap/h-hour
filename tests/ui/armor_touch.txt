@@ -1,0 +1,42 @@
+# arguments: --touch 210 --size 1200x540
+wait 3
+press start
+wait 3
+press levels
+wait 2
+press arsenal
+wait 2
+press later-types
+wait 2
+press model:mbt:2
+wait 3
+press inspect
+wait 2
+expect previewLevel == 2
+press inspect-level:6
+wait 2
+expect previewLevel == 6
+shot OUT/phone6.png
+wait 1
+press inspect
+wait 2
+press closelevels
+wait 2
+press menu
+wait 2
+press language
+wait 2
+expect arabic == 0
+press resume
+wait 2
+press levels
+wait 2
+press arsenal
+wait 2
+press inspect
+wait 3
+expect inspecting == 1
+expect previewLevel == 6
+shot OUT/armor_en.png
+wait 1
+quit

@@ -13,7 +13,7 @@ units/antitank/L4,units,antitank,4,barracks,,0.28,pending
 units/antitank/L5,units,antitank,5,barracks,,0.28,pending
 units/antitank/L6,units,antitank,6,barracks,,0.28,pending
 units/antitank/L7,units,antitank,7,barracks,,0.28,pending
-units/recon/L1,units,recon,1,factory,,0.42,pending
+units/recon/L1,units,recon,1,factory,tank-01-01,0.42,in-engine-review
 units/recon/L2,units,recon,2,factory,,0.42,pending
 units/recon/L3,units,recon,3,factory,,0.42,pending
 units/recon/L4,units,recon,4,factory,,0.42,pending
@@ -28,11 +28,11 @@ units/ifv/L5,units,ifv,5,factory,,0.5,pending
 units/ifv/L6,units,ifv,6,factory,,0.5,pending
 units/ifv/L7,units,ifv,7,factory,,0.5,pending
 units/mbt/L2,units,mbt,2,factory,tank-01-02,0.58,generated-no-export
-units/mbt/L3,units,mbt,3,factory,,0.58,pending
-units/mbt/L4,units,mbt,4,factory,,0.58,pending
-units/mbt/L5,units,mbt,5,factory,,0.58,pending
-units/mbt/L6,units,mbt,6,factory,,0.58,pending
-units/mbt/L7,units,mbt,7,factory,,0.58,pending
+units/mbt/L3,units,mbt,3,factory,tank-01-03,0.58,in-engine-review
+units/mbt/L4,units,mbt,4,factory,tank-01-04,0.58,in-engine-review
+units/mbt/L5,units,mbt,5,factory,tank-01-05,0.58,in-engine-review
+units/mbt/L6,units,mbt,6,factory,tank-01-06,0.58,in-engine-review
+units/mbt/L7,units,mbt,7,factory,tank-01-07,0.58,in-engine-review
 units/artillery/L3,units,artillery,3,factory,,0.58,pending
 units/artillery/L4,units,artillery,4,factory,,0.58,pending
 units/artillery/L5,units,artillery,5,factory,,0.58,pending

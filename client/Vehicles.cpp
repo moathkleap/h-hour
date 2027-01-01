@@ -1,4 +1,4 @@
-// Soldiers and vehicles, all generic designs. Forward is +X; wheels, tracks and legs move with the distance travelled.
+// Soldiers and vehicles. Forward is +X; wheels, tracks and legs move with the distance travelled.
 #include "Models.h"
 
 namespace {
@@ -651,6 +651,234 @@ const std::vector<ModelPlan>& vehiclePlans() {
         return p;
     }();
     return plans;
+}
+
+// Main battle tanks, columns 2â€“7 of the progression sheet. Keep the shared
+// simulation footprint and turret pivot. Dimensions are in map cells.
+namespace {
+struct TankStyle {
+    Paint plate, edge;
+    float track, span, width, nose, rear, crown, skirt;
+    int wheels, panels;
+};
+constexpr TankStyle tanks[] = {
+    {{130,130,86,Armour}, {85,85,58,Armour}, .535f,.252f,.205f,.31f,.30f,.170f,.139f,6,3},
+    {{215,179,131,Armour},{151,121,91,Armour},.565f,.265f,.221f,.34f,.33f,.183f,.100f,7,6},
+    {{182,161,126,Armour},{91,89,81,Armour}, .590f,.281f,.248f,.39f,.37f,.155f,.104f,7,5},
+    {{103,110,94,Armour}, {62,69,64,Armour},  .592f,.289f,.255f,.35f,.41f,.171f,.094f,7,5},
+    {{115,132,145,Armour},{61,73,85,Armour},  .610f,.301f,.273f,.40f,.39f,.149f,.088f,8,6},
+    {{82,95,115,Armour},  {46,55,72,Armour},  .625f,.316f,.295f,.42f,.435f,.161f,.087f,8,5}
+};
+constexpr Paint ice{90,211,255,Glass,64}, optic{35,94,131,Glass}, recess{32,37,41,Steel};
+
+void tankHull(Builder& b, const TankStyle& d, int level) {
+    const float h=d.track, z=d.span, w=z+.073f;
+    const bool future=level>=6;
+    for (float s : {-1.f,1.f}) {
+        b.track(h,.106f,s*z,.14f);
+        // Keep the moving tread and the silhouette at distance, omit hidden hubs.
+        if (b.coarse) {
+            b.enter({0,0,s*z});
+            b.hull({{-h+.093f,.021f},{h-.093f,.021f},{h-.019f,.097f},
+                    {h-.078f,.19f},{-h+.078f,.19f},{-h+.019f,.097f}},.058f,kRubber);
+            b.leave();
+            continue;
+        }
+        const float r = d.wheels==6 ? .074f : d.wheels==7 ? .069f : .063f;
+        for (int i=0; i<d.wheels; ++i) {
+            const float x=(h-.109f)*(2.f*i/(d.wheels-1)-1), y=r+.023f;
+            b.motion(x,y,1/r);
+            b.tube({x,y,s*(z-.053f)},{x,y,s*(z+.051f)},r,r,kRubber,12);
+            b.tube({x,y,s*(z+.051f)},{x,y,s*(z+.058f)},r*.79f,r*.70f,d.edge,10);
+            b.tube({x,y,s*(z+.058f)},{x,y,s*(z+.067f)},r*.31f,r*.29f,d.plate,8);
+            for (float sign : {-1.f,1.f})
+                b.box({x+sign*r*.49f,y-.005f,s*(z+.059f)},{.01f,.01f,.005f},kBlack,0);
+        }
+        b.still();
+    }
+    b.hull({{-h,.086f},{h-.12f,.086f},{h+.024f,.178f},{h-.017f,.213f},
+            {.24f,.298f},{-h,.292f}},z-.054f,d.edge);
+    // Sloped front deck and a narrow dark joint around the turret ring.
+    const float shoulder=level==2?.21f:future?.14f:.275f;
+    b.hull({{-h,.216f},{h+.012f,.216f},{shoulder,.295f},{-h,.295f}},w,d.plate,.22f,.022f);
+    b.tube({0,.294f,0},{0,.308f,0},.211f,.2f,recess,20);
+    b.box({-h,.188f,0},{.025f,.083f,.35f},kVent,.005f);
+    for(float s:{-1.f,1.f}) {
+        // Individually bevelled side plates with a recessed running board.
+        b.box({0,.198f,s*(w-.015f)},{2*h-.08f,.043f,.038f},recess,.004f);
+        const float step=(2*h-.075f)/d.panels;
+        for(int i=0;i<d.panels;++i) {
+            const float x=-h+.03f+step*(i+.5f);
+            const float y=d.skirt+((i==0 || i==d.panels-1)?.022f:0);
+            b.enter({x,0,s*(w+.009f)});
+            b.hull({{-step*.48f,y+.021f},{-step*.37f,y},{step*.38f,y},{step*.48f,y+.023f},
+                    {step*.48f,.253f},{-step*.48f,.253f}},future?.025f:.016f,
+                    (level==4 && i%2) || (level==7 && !i) ? d.edge:d.plate);
+            if (!b.coarse) {
+                b.box({0,.223f,s*(future?.026f:.017f)},{step*.54f,.011f,.006f},d.edge,0);
+                for(float sign:{-1.f,1.f}) b.box({sign*step*.34f,.22f,s*(future?.027f:.018f)},
+                                                 {.009f,.011f,.006f},kSteel,0);
+            }
+            b.leave();
+        }
+        b.enter({0,0,s*z});
+        b.hull({{-h,.249f},{h+.022f,.18f},{h+.02f,.23f},{shoulder,.315f},{-h,.307f}},.072f,d.edge);
+        b.box({-h+.115f,.304f,0},{.215f,.032f,.128f},d.plate,.009f);
+        b.box({-h+.112f,.336f,0},{.156f,.007f,.037f},kTeam,0);
+        b.box({h+.018f,.178f,0},{.032f,.062f,.131f},recess,.005f);
+        for(float m:{-1.f,1.f})
+            b.box({h+.036f,.192f,m*.029f},{.009f,future?.019f:.031f,.049f},level==6?ice:kLamp,.003f);
+        if(future) {
+            b.beam({h+.021f,.248f,0},{shoulder,.324f,0},.047f,d.plate);
+            b.box({h+.037f,.172f,0},{.006f,.006f,.108f},ice,0);
+        }
+        b.box({-h-.005f,.238f,0},{.02f,.025f,.073f},kBeacon,.003f);
+        b.leave();
+        b.box({-h+.104f,.295f,s*.12f},{.17f,.016f,.175f},kVent,0);
+        if (!b.coarse) {
+            for(int i=0;i<6;++i) b.box({-h+.035f+i*.027f,.311f,s*.12f},{.008f,.008f,.175f},d.edge,0);
+            b.beam({shoulder,.296f,s*.161f},{h,.219f,s*.161f},.014f,d.edge);
+            b.pipe({{h,.165f,s*.088f},{h+.032f,.134f,s*.091f},{h,.136f,s*.118f}},.008f,kGun,6);
+        }
+    }
+    if(level>=4) {
+        b.hull({{.238f,.293f},{h,.218f},{h-.057f,.244f},{.30f,.302f}},.144f,d.edge);
+        b.box({.29f,.298f,0},{.068f,.026f,.136f},d.plate,.006f);
+        b.box({.326f,.303f,0},{.008f,.017f,.092f},optic,0);
+    }
+    if (level==7) for(float s:{-1.f,1.f})
+        b.beam({.38f,.288f,s*.151f},{h,.23f,s*.12f},.009f,ice);
+}
+
+void tankTurret(Builder& b, const TankStyle& d, int level) {
+    const bool future=level>=6;
+    const float w=d.width, h=d.crown, front=d.nose, back=d.rear;
+    // The roof footprint changes from a compact trapezoid to a swept wedge.
+    const float cheek=level<=3?.64f:level==5?.47f:.77f;
+    const auto ring=[&](float frontScale,float rearScale,float side) {
+        const float x=front*frontScale, r=back*rearScale, z=w*side;
+        return std::vector<Vector2>{{-r,-z*.78f},{-r*.65f,-z},{x*cheek,-z*.88f},{x,-.072f},
+                                    {x,.072f},{x*cheek,z*.88f},{-r*.65f,z},{-r,z*.78f}};
+    };
+    b.tube({0,-.003f,0},{0,.024f,0},.198f,.191f,recess,24);
+    b.loft(ring(.91f,.95f,.88f),ring(1,1,1),.013f,.064f,d.edge,d.edge);
+    b.loft(ring(1,1,1),ring(future?.51f:.70f,.89f,level==2?.68f:.78f),.064f,h,d.plate,d.plate);
+    b.hull({{.19f,.054f},{front+.042f,.05f},{front+.042f,.133f},{.19f,.15f}},.065f,d.edge);
+    // Concentric barrel sections share the original fire effect's muzzle.
+    const float bore=future?.036f:.029f;
+    auto sleeve=[&](float a,float end,float r,Paint c){
+        b.tube({a,.10f,0},{end,.10f,0},r,r,c,b.coarse?8:16);
+    };
+    sleeve(front,.58f,bore+.015f,d.edge);
+    sleeve(.56f,1.054f,bore,future?kSteelDark:d.plate);
+    if(level>=3) sleeve(.61f,.735f,bore+.011f,d.edge);
+    if(level==7) {
+        b.hull({{.46f,.055f},{.83f,.063f},{.83f,.14f},{.55f,.158f}},.053f,d.plate);
+        for(float s:{-1.f,1.f}) b.box({.683f,.098f,s*.054f},{.22f,.009f,.004f},ice,0);
+    }
+    for(float x:{.472f,.574f,.823f,.935f}) sleeve(x,x+.012f,bore+(x<.6f?.019f:.005f),recess);
+    sleeve(.99f,1.056f,bore+.009f,kSteelDark);
+    sleeve(1.056f,1.059f,bore+.004f,level==7?ice:kGun);
+    sleeve(1.059f,1.06f,bore-.004f,kBlack);
+    for(float s:{-1.f,1.f}) {
+        b.box({-back*.55f,.055f,s*(w-.012f)},{back*.69f,.086f,.048f},d.edge,.007f);
+        b.box({-back*.6f,.076f,s*(w+.013f)},{.108f,.025f,.005f},kTeam,0);
+        if (level>=4) {
+            b.enter({.069f,.05f,s*w},-.24f*s);
+            b.hull({{-.15f,0},{.15f,0},{.09f,.10f},{-.14f,.117f}},.048f,d.edge,.07f,.008f);
+            b.box({.142f,.014f,0},{.012f,.035f,.058f},future?ice:optic,.002f);
+            b.leave();
+        }
+        if (level>=5) {
+            b.box({-back*.76f,.115f,s*(w-.016f)},{.153f,.102f,.117f},d.plate,.013f);
+            b.box({-back*.76f+.075f,.127f,s*(w-.016f)},{.015f,.074f,.089f},recess,.004f);
+            for(float m:{-1.f,1.f}) b.ball({-back*.76f+.085f,.17f,s*(w-.016f)+m*.021f},.012f,kBeacon,8);
+        }
+        if (!b.coarse && level<7) b.tube({-back*.77f,h-.018f,s*.12f},{-back*.81f,h+.288f,s*.137f},.004f,.002f,kBlack,6);
+    }
+    const auto sight=[&](float x,float z,float rise,float scale) {
+        b.tube({x,h, z},{x,h+rise,z},.032f,.024f,kGun,10);
+        b.enter({x,h+rise,z});
+        b.box({0,0,0},{.104f*scale,.075f*scale,.131f*scale},d.edge,.009f);
+        b.box({.052f*scale,.007f,0},{.01f,.059f*scale,.106f*scale},recess,.003f);
+        for(float s:{-1.f,1.f}) b.ball({.058f*scale,.038f*scale,.027f*s*scale},.017f*scale,s>0?ice:optic,10);
+        b.leave();
+    };
+    b.tube({-.086f,h,.082f},{-.086f,h+.018f,.082f},.069f,.066f,d.edge,16);
+    b.tube({-.086f,h+.018f,.082f},{-.086f,h+.025f,.082f},.054f,.054f,d.plate,16);
+    sight(.055f,.098f,.012f,level==2?.58f:.74f);
+    if(level==4 || level==5) sight(-.21f,.077f,.066f,.87f);
+    if(level==6) {
+        b.tube({-.22f,h,0},{-.22f,h+.17f,0},.02f,.013f,kGun,10);
+        b.tube({-.22f,h+.17f,0},{-.22f,h+.219f,0},.069f,.067f,d.edge,14);
+    }
+    sight(-.106f,-.086f,level==7?.137f:level==6?.034f:.085f,level==7?1.38f:1.f);
+    if (level==7) b.box({-.235f,h,0},{.142f,.068f,.254f},d.edge,.014f);
+}
+}
+
+// First column of the sheet. Preserve the recon vehicle's aim and muzzle anchors.
+void buildWheeledScout(Builder& b, bool head) {
+    constexpr Paint sand{206,169,115,Armour}, trim{145,114,79,Armour};
+    if (head) {
+        b.tube({0,-.015f,0},{0,.023f,0},.131f,.124f,kGun,18);
+        b.hull({{-.192f,.01f},{.169f,.01f},{.214f,.061f},{.105f,.132f},{-.19f,.12f}},
+               .146f,sand,.06f,.026f);
+        b.box({.182f,.045f,0},{.102f,.072f,.098f},trim,.008f);
+        b.tube({.208f,.09f,0},{.275f,.09f,0},.034f,.029f,kGun,12);
+        b.tube({.26f,.09f,0},{.33f,.09f,0},.022f,.02f,trim,12);
+        b.tube({.309f,.09f,0},{.332f,.09f,0},.024f,.025f,kBlack,12);
+        for (float s : {-1.f,1.f}) {
+            b.box({-.08f,.03f,s*.147f},{.161f,.066f,.038f},trim,.006f);
+            b.box({-.07f,.052f,s*.167f},{.078f,.016f,.004f},kTeam,0);
+            if (!b.coarse) b.tube({-.165f,.107f,s*.092f},{-.18f,.315f,s*.098f},.004f,.002f,kGun,6);
+        }
+        b.tube({.015f,.114f,.072f},{.015f,.206f,.072f},.017f,.014f,kGun,10);
+        b.box({.015f,.201f,.072f},{.075f,.066f,.094f},trim,.009f);
+        b.box({.054f,.207f,.072f},{.008f,.053f,.081f},recess,.002f);
+        b.ball({.06f,.234f,.075f},.016f,ice,10);
+        b.box({.052f,.118f,-.058f},{.081f,.05f,.066f},sand,.006f);
+        b.box({.093f,.125f,-.058f},{.01f,.033f,.052f},optic,0);
+        return;
+    }
+    for (float s : {-1.f,1.f}) for (float x : {-.354f,-.123f,.108f,.354f}) {
+        if (b.coarse) {
+            b.motion(x,.108f,1/.108f);
+            b.tube({x,.108f,s*.172f},{x,.108f,s*.267f},.108f,.108f,kRubber,8);
+            b.tube({x,.108f,s*.267f},{x,.108f,s*.273f},.06f,.057f,trim,6);
+            b.still();
+            continue;
+        }
+        b.wheel(x,s*.219f,.108f,.095f,s,true);
+        b.beam({x,.151f,s*.08f},{x,.108f,s*.196f},.042f,kSteelDark);
+    }
+    for (auto& v : b.v) if (v.c.mask==128) v.c=trim;
+    b.hull({{-.453f,.119f},{.451f,.119f},{.522f,.207f},{.475f,.27f},{.12f,.403f},
+            {-.448f,.40f},{-.49f,.302f}},.167f,sand);
+    b.hull({{-.465f,.225f},{.488f,.225f},{.474f,.284f},{.116f,.416f},{-.46f,.405f}},
+           .268f,sand,.27f,.048f);
+    b.tube({-.05f,.405f,0},{-.05f,.44f,0},.161f,.152f,trim,20);
+    b.box({.51f,.145f,0},{.046f,.092f,.32f},kGun,.008f);
+    b.box({.536f,.159f,0},{.008f,.053f,.193f},kVent,0);
+    b.box({-.33f,.408f,0},{.129f,.017f,.253f},kVent,.004f);
+    b.box({.211f,.369f,0},{.044f,.027f,.189f},kDarkGlass,.004f);
+    for (float s : {-1.f,1.f}) {
+        b.box({.465f,.249f,s*.202f},{.068f,.071f,.112f},trim,.008f);
+        b.box({.501f,.262f,s*.202f},{.009f,.039f,.071f},kLamp,.003f);
+        b.box({-.462f,.258f,s*.194f},{.025f,.048f,.073f},kBeacon,.004f);
+        for (float x : {-.342f,-.128f,.086f}) {
+            b.box({x,.243f,s*.25f},{.201f,.106f,.033f},trim,.009f);
+            b.box({x,.261f,s*.267f},{.162f,.067f,.009f},sand,.004f);
+        }
+        if (!b.coarse) b.beam({.427f,.313f,s*.157f},{.12f,.422f,s*.157f},.016f,trim);
+    }
+}
+
+void buildTank(Builder& b, int level, bool head) {
+    static_assert(std::size(tanks) == gc::kLevels-1);
+    const TankStyle& d=tanks[level-2];
+    if(head) tankTurret(b,d,level);
+    else tankHull(b,d,level);
 }
 
 // Lowered when the extractor sets to work: four jacks, and the hose from the wellhead to its deck. Same origin as the lorry.

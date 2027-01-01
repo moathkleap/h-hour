@@ -187,9 +187,19 @@ void Game::drawLevels() {
     ui_.panel(box);
     ui_.capture(box);
     if (in_.touch) touchBoxes_.push_back(box);
-    if (ui_.button("arsenal", arsenal_ ? pick("التقنية", "Technology") : pick("الإنتاج", "Production"), {box.x+box.width-268,box.y+8,152,in_.touch?40.f:32.f},16,arsenal_)) arsenal_=!arsenal_;
+    if (ui_.button("arsenal", arsenal_ ? pick("التقنية", "Technology") : pick("الإنتاج", "Production"), {box.x+box.width-268,box.y+8,152,in_.touch?40.f:32.f},16,arsenal_)) {
+        arsenal_ = !arsenal_;
+        inspecting_ = false;
+    }
+    if (arsenal_ && ui_.button("inspect", inspecting_ ? pick("عودة للإنتاج","Back to list") : pick("معاينة مكبّرة","Inspect"),
+                              {box.x+box.width-404,box.y+8,126,in_.touch?40.f:32.f},16,inspecting_)) {
+        inspecting_ = !inspecting_;
+        previewYaw_ = 1.32f;
+        spin_ = false;
+    }
     ui_.label(arsenal_ ? pick("إنتاج القوات", "Production") : pick("المستويات السبعة", "The seven levels"),box.x+16,box.y+8,23,theme::gold,Ui::Start,true);
     if (ui_.button("closelevels", pick("إغلاق", "Close"), {box.x + box.width - 106, box.y + 8, 92, in_.touch ? 40.0f : 32.0f}, 16)) { levels_ = false; return; }
+    if (arsenal_ && inspecting_) { drawInspection(box); return; }
     if (arsenal_) { drawArsenal(box); return; }
     const float gap = 6, wide = (box.width - 20 - gap * 6) / 7, top = box.y + 54, high = box.height - 54 - 58, small = in_.touch ? 14 : 13;
     std::string named;
@@ -264,8 +274,8 @@ void Game::drawArsenal(Rectangle box) {
     const int visible=std::max(1,int((bottom-top-30)/55));
     const int last=std::max(0,int(rows.size())-visible);
     if(ui_.over(box) && in_.wheel) firstRow_+=in_.wheel>0?-1:1;
-    if(ui_.button("earlier-types",pick("السابق","Prev"),{x+235,box.y+8,78,36},14)) firstRow_-=visible;
-    if(ui_.button("later-types",pick("التالي","Next"),{x+318,box.y+8,78,36},14)) firstRow_+=visible;
+    if(ui_.button("earlier-types",pick("السابق","Prev"),{x+164,box.y+8,72,36},14)) firstRow_-=visible;
+    if(ui_.button("later-types",pick("التالي","Next"),{x+242,box.y+8,72,36},14)) firstRow_+=visible;
     firstRow_=std::clamp(firstRow_,0,last);
     ui_.label(pick("في الخدمة / الطلبات","Owned / queued"),x,top,14,theme::dim);
     for(int l=1;l<=kLevels;++l)
@@ -352,5 +362,76 @@ void Game::drawArsenal(Rectangle box) {
     }
     if(cell.factory && ui_.button("batch-cancel",pick("إلغاء وحدة","Cancel one"),{end-314,bottom+48,154,42},15)){
         Command c;c.type=CommandType::CancelProduction;c.target=cell.factory;c.what=static_cast<uint8_t>(choice_);c.cx=choiceLevel_;send(c);
+    }
+}
+
+// Compare the same unit across generations. This view never issues orders.
+void Game::drawInspection(Rectangle box) {
+    const float x = box.x + 12, y = box.y + 56, width = box.width - 24;
+    const float h = box.height - 126, stats = std::min(328.f, width * .33f);
+    const Rectangle stage{x + stats + 12, y, width - stats - 12, h};
+    ui_.box(stage, {16,27,37,255}, {61,82,98,255});
+    const float cx = stage.x + stage.width / 2, cy = stage.y + h / 2;
+    const Color line{33,51,65,255};
+    for (float i = 0; i < stage.width / 2 - 2; i += 36) {
+        for (float sign : {-1.f,1.f})
+            DrawRectangleRec(ui_.px({cx + i * sign,y+1,1,h-2}), line);
+    }
+    for (float i = 0; i < h / 2 - 2; i += 36) {
+        for (float sign : {-1.f,1.f})
+            DrawRectangleRec(ui_.px({stage.x+1,cy + i * sign,stage.width-2,1}), line);
+    }
+    const float w = std::min(h * 1.6f, stage.width);
+    const Rectangle base = ui_.px({cx, cy + w * .112f, 0, 0});
+    for (int i = 0; i < 8; ++i) {
+        const float r = w * ui_.scale() * (.31f - .017f * i);
+        DrawEllipse(int(base.x), int(base.y), r, r * .26f, {0,4,8,28});
+    }
+    if (render_.preview().id) ui_.image(render_.preview(), {cx - w/2,cy - w*.3125f,w,w*.625f});
+    const float controls = stage.x + stage.width - 12, bottom = y + h - 52;
+    if (ui_.button("rotate-left",pick("يسار","Left"),{controls-260,bottom,72,40},15)) {
+        previewYaw_ = wrapAngle(previewYaw_ + kPi / 6);
+        spin_ = false;
+    }
+    if (ui_.button("spin",spin_ ? pick("تثبيت","Hold") : pick("تدوير","Spin"),{controls-182,bottom,104,40},15,spin_))
+        spin_ = !spin_;
+    if (ui_.button("rotate-right",pick("يمين","Right"),{controls-72,bottom,72,40},15)) {
+        previewYaw_ = wrapAngle(previewYaw_ - kPi / 6);
+        spin_ = false;
+    }
+
+    const auto& d = data_.at(choice_,choiceLevel_);
+    const auto& best = data_.at(choice_,kLevels);
+    const bool locked = choiceLevel_ > world_->player(me_).tech;
+    ui_.box({x,y,stats,h}, {19,29,39,255}, {61,82,98,255});
+    const float left = x+18, right = x+stats-18;
+    const auto name = nameOf(d);
+    const float font = std::min(24.f, 20.f * (right-left) / std::max(1.f,ui_.width(name,20,true)));
+    ui_.label(name,left,y+14,font,theme::gold,Ui::Start,true);
+    ui_.label(nameOf(data_[d.producer]),left,y+50,16,theme::dim);
+    ui_.label(text::level(choiceLevel_),stage.x+16,y+13,20,theme::gold,Ui::Start,true);
+    ui_.label(locked ? pick("معاينة فقط","Preview only") : pick("مستوى مفتوح","Level unlocked"),
+              stage.x+stage.width-16,y+15,16,locked ? theme::amber : theme::green,Ui::End,true);
+    float row = y+84;
+    const auto stat = [&](const std::string& label, float value, float cap, int digits) {
+        ui_.label(label,left,row,16,theme::text);
+        ui_.label(text::fixed(value,digits),right,row,17,theme::blue,Ui::End,true);
+        ui_.bar({left,row+26,right-left,5},cap>0 ? std::min(1.f,value/cap) : 0.f,theme::blue);
+        row += (h-174)/3;
+    };
+    stat(pick("التحمل","Health"),d.hp,best.hp,0);
+    stat(pick("قوة الضربة","Damage"),d.weapon.damage,best.weapon.damage,0);
+    stat(pick("السرعة","Speed"),d.speed,best.speed,1);
+    ui_.label(pick("وقت الإنتاج الأساسي","Base build time"),left,y+h-76,15,theme::dim);
+    ui_.label(text::seconds(d.buildTime),right,y+h-76,16,theme::text,Ui::End,true);
+    ui_.label(pick("تكلفة الوحدة","Unit cost"),left,y+h-43,16,theme::text);
+    ui_.label(text::money(d.cost)+" MC",right,y+h-45,19,theme::gold,Ui::End,true);
+
+    const int first = data_[choice_].tech;
+    const float cell = std::min(180.f,(width+6)/(kLevels-first+1));
+    for (int l = first; l <= kLevels; ++l) {
+        if (ui_.button("inspect-level:"+std::to_string(l),text::level(l),
+                       {x+(l-first)*cell,y+h+12,cell-6,44},16,l==choiceLevel_))
+            choiceLevel_ = l;
     }
 }

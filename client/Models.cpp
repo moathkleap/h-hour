@@ -1,5 +1,6 @@
 // Builds all meshes: the slow part (shading) on several threads, the upload on the calling one.
 #include "Models.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -10,20 +11,26 @@
 #include "VehicleAsset.h"
 
 void Models::build(const gc::GameData& data, const std::string& dir, const std::function<void(float)>& told) {
-    struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach; Builder b; };
+    struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach, edge; Builder b; };
     std::vector<Job> jobs;
     jobs.reserve(640);
-    const auto want = [&](Shape& s, std::function<void(Builder&)> make, float reach, bool ground, float least = 0.11f) {
-        jobs.push_back({make, &s.fine, 0, ground, reach, {}});
-        jobs.push_back({make, &s.coarse, least, ground, reach, {}});
+    const auto want = [&](Shape& s, std::function<void(Builder&)> make, float reach, bool ground, float least = 0.11f, float edge = 0) {
+        jobs.push_back({make, &s.fine, 0, ground, reach, std::max({0.09f, reach * .62f, edge}), {}});
+        jobs.push_back({make, &s.coarse, least, ground, reach, .6f, {}});
     };
     const auto pair = [&](Pair& p, const ModelPlan& plan, float reach, float least, gc::UnitType type = {}, int tier = 0) {
         const auto dressed = [type, tier](void (*make)(Builder&), bool head) -> std::function<void(Builder&)> {
+            if (type == gc::UnitType::Mbt && tier > 0)
+                return [=](Builder& b) { buildTank(b, tier + 1, head); };
+            if (type == gc::UnitType::Recon && tier == 0)
+                return [=](Builder& b) { buildWheeledScout(b, head); };
             if (!tier) return make;
             return [=](Builder& b) { make(b); outfit(b, type, tier, head); };
         };
-        want(p.body, dressed(plan.body, false), reach, true, least);
-        if (plan.head) want(p.head, dressed(plan.head, true), reach, false, least);
+        // Broad flat armour plates need fewer subdivisions for baked shading.
+        const bool armour = (type == gc::UnitType::Mbt && tier > 0) || (type == gc::UnitType::Recon && tier == 0);
+        want(p.body, dressed(plan.body, false), reach, true, least, armour ? .31f : 0);
+        if (plan.head) want(p.head, dressed(plan.head, true), reach, false, least, armour ? .24f : 0);
         p.hasHead = plan.head != nullptr;
         p.headX = plan.headX; p.headY = plan.headY; p.height = plan.height;
         p.vents = plan.vents;
@@ -71,7 +78,7 @@ void Models::build(const gc::GameData& data, const std::string& dir, const std::
                 Job& j = jobs[i];
                 j.b.coarse = j.coarse;
                 j.make(j.b);
-                if (!j.b.v.empty()) j.b.bake(j.coarse > 0 ? 0.6f : std::max(0.09f, j.reach * 0.62f), j.reach * 0.09f, j.reach, j.ground);
+                if (!j.b.v.empty()) j.b.bake(j.edge, j.reach * 0.09f, j.reach, j.ground);
                 ++done;
             }
         });

@@ -135,7 +135,9 @@ private:
     void drawLevels();                                           // the window with all seven
     Rectangle levelsBox() const;
     bool levels_ = false, specialist_ = false;
-    bool arsenal_ = false;
+    bool arsenal_ = false, inspecting_ = false, spin_ = true;
+    float previewYaw_ = 0;
+    void drawInspection(Rectangle box);
     int firstRow_ = 0, batch_ = 1, choiceLevel_ = 1;
     gc::UnitType choice_ = gc::UnitType::Rifle;
     void drawArsenal(Rectangle box);

@@ -88,7 +88,7 @@ void Game::enter(bool restored) {
     card_.clear();
     tab_ = 0;
     model_ = 0;
-    arsenal_ = false; firstRow_ = 0; batch_ = choiceLevel_ = 1; choice_ = UnitType::Rifle;
+    inspecting_ = arsenal_ = false; spin_ = true; previewYaw_ = 0; firstRow_ = 0; batch_ = choiceLevel_ = 1; choice_ = UnitType::Rifle;
     newBest_ = false;
     lookAt(home() + Vec2{0, 2});
     render_.onTick(*world_, me_, false);
@@ -974,6 +974,7 @@ void Game::hotkeys() {
     }
     if (in_.keyPressed(KEY_L)) levels_ = !levels_;
     if (in_.keyPressed(KEY_ESCAPE)) {
+        if (levels_ && inspecting_) { inspecting_ = false; return; }
         if (levels_) { levels_ = false; return; }
         if (placing_ || attackMove_ || landing_ || rallying_ || boxing_) { placing_.reset(); attackMove_ = landing_ = rallying_ = boxing_ = false; }
         else paused_ = true;
@@ -1050,8 +1051,10 @@ Game::Exit Game::frame(float dt, float realDt) {
     glanceAtNews(dt);
     camera_ = eye().camera();
 
-    if (levels_ && arsenal_ && !paused_ && !world_->over())
-        render_.turntable(choice_, choiceLevel_, me_, std::fmod(static_cast<float>(GetTime()), 8.f) * (2 * kPi / 8));
+    if (levels_ && arsenal_ && !paused_ && !world_->over()) {
+        if (!inspecting_ || spin_) previewYaw_ = wrapAngle(previewYaw_ + dt * (2 * kPi / 8));
+        render_.turntable(choice_, choiceLevel_, me_, previewYaw_, inspecting_);
+    }
     render_.begin(*world_, eye(), alpha_, halted() ? 0 : dt, me_, reveal_);
     if (shot_) markSides(shot_->at);
     else drawMarks(alpha_);
@@ -1097,7 +1100,7 @@ Game::Exit Game::frame(float dt, float realDt) {
         ui_.bar({card.x+8,card.y+59,364,3},1-render_.ceremony/3.f,theme::blue);
         if (ui_.button("skip-upgrade",pick("تخطي","Skip"),{card.x+286,card.y+9,84,40},15)) render_.ceremony=0;
     }
-    if (!levels_) arsenal_ = false;
+    if (!levels_) inspecting_ = arsenal_ = false;
     if (levels_ && !paused_ && !world_->over()) drawLevels();
     if (!paused_ && !world_->over()) drawReports();
     for (Pulse& p : pulses_) p.age += dt;
@@ -1958,6 +1961,8 @@ bool Game::compare(double have, const std::string& op, double want) {
 
 double Game::metric(const std::string& n) const {
     const Player& me = world_->player(me_);
+    if (n == "inspecting") return levels_ && arsenal_ && inspecting_;
+    if (n == "previewSpin") return spin_;
     if (n == "previewLevel") return levels_ && arsenal_ && render_.preview().id ? choiceLevel_ : 0;
     if (n == "landmarks") return render_.landmarkCount();
     if (n == "ceremony") return render_.ceremony;
