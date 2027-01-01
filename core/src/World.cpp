@@ -427,8 +427,8 @@ Result World::canResearch(PlayerId p) const {
     return me.ledger.balance() < data_.levels[static_cast<size_t>(me.tech + 1)].research ? Result::NoFunds : Result::Ok;
 }
 
-Result World::canProduce(PlayerId p, const Building& b, UnitType t, int model) const {
-    if (t >= UnitType::Count) return Result::Invalid;
+Result World::canProduce(PlayerId p, const Building& b, UnitType t, int model, int quantity) const {
+    if (p >= players_.size() || quantity < 1 || quantity > kQueueMax || t >= UnitType::Count) return Result::Invalid;
     if (model && (model < data_[t].tech || model > b.level || model > players_[p].tech)) return Result::NeedsTech;
     const UnitDef& d = data_.at(t, model ? model : b.level);
     if (b.owner != p) return Result::NotYours;
@@ -436,13 +436,13 @@ Result World::canProduce(PlayerId p, const Building& b, UnitType t, int model) c
     if (d.producer != b.type || !b.done()) return Result::NeedsBuilding;
     if (d.tech > players_[p].tech || d.tech > b.level) return Result::NeedsTech;
     if (b.upgrading()) return Result::Busy;
-    if (static_cast<int>(b.queue.size()) >= kQueueMax) return Result::QueueFull;
-    if (d.flies() && freePads(b) <= 0) return Result::NeedsPad;
+    if (static_cast<int>(b.queue.size()) + quantity > kQueueMax) return Result::QueueFull;
+    if (d.flies() && freePads(b) < quantity) return Result::NeedsPad;
     int n = headcount(p);
     for (const Building& o : buildings_)
         if (o.alive && o.owner == p) n += static_cast<int>(o.queue.size());
-    if (n >= kUnitCap) return Result::QueueFull;
-    return players_[p].ledger.balance() < d.cost ? Result::NoFunds : Result::Ok;
+    if (n + quantity > kUnitCap) return Result::QueueFull;
+    return players_[p].ledger.balance() / quantity < d.cost ? Result::NoFunds : Result::Ok;
 }
 
 uint64_t World::hash() const {
@@ -500,7 +500,7 @@ Result World::carryOut(PlayerId p, const Command& c) {
         if (p != mirror_) return Result::NotYours;
         const Building* b = building(c.target);
         const Result r = c.type == CommandType::Place ? canPlace(p, static_cast<BuildingType>(c.what), c.cx, c.cy)
-                       : c.type == CommandType::Produce ? (b ? canProduce(p, *b, static_cast<UnitType>(c.what), c.cx) : Result::BadTarget) : Result::Ok;
+                       : c.type == CommandType::Produce ? (b ? canProduce(p, *b, static_cast<UnitType>(c.what), c.cx, c.cy ? c.cy : 1) : Result::BadTarget) : Result::Ok;
         if (r == Result::Ok) outlet_(c);
         return r;
     }
@@ -669,16 +669,17 @@ Result World::carryOut(PlayerId p, const Command& c) {
     switch (c.type) {
     case CommandType::Produce: {
         const UnitType t = static_cast<UnitType>(c.what);
-        const Result r = canProduce(p, *b, t, c.cx);
+        const int quantity = c.cy ? c.cy : 1;
+        const Result r = canProduce(p, *b, t, c.cx, quantity);
         if (r != Result::Ok) return r;
         const auto model = c.cx ? static_cast<uint8_t>(c.cx) : b->level;
-        me.ledger.post(tick_, LedgerReason::Production, -data_.at(t, model).cost);
-        b->queue.push_back({t, 0, model});
+        me.ledger.post(tick_, LedgerReason::Production, -data_.at(t, model).cost * quantity);
+        b->queue.insert(b->queue.end(), static_cast<size_t>(quantity), QueueItem{t, 0, model});
         return Result::Ok;
     }
     case CommandType::CancelProduction:
         for (size_t i = b->queue.size(); i-- > 0;)
-            if (static_cast<uint8_t>(b->queue[i].type) == c.what) {
+            if (static_cast<uint8_t>(b->queue[i].type) == c.what && (!c.cx || b->queue[i].level == c.cx)) {
                 me.ledger.post(tick_, LedgerReason::Refund, data_.at(b->queue[i].type, b->queue[i].level).cost);
                 b->queue.erase(b->queue.begin() + static_cast<std::ptrdiff_t>(i));
                 return Result::Ok;

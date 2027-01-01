@@ -187,8 +187,10 @@ void Game::drawLevels() {
     ui_.panel(box);
     ui_.capture(box);
     if (in_.touch) touchBoxes_.push_back(box);
-    ui_.label(pick("المستويات السبعة", "The seven levels"), box.x + 16, box.y + 8, 24, theme::gold, Ui::Start, true);
+    if (ui_.button("arsenal", arsenal_ ? pick("التقنية", "Technology") : pick("الإنتاج", "Production"), {box.x+box.width-268,box.y+8,152,in_.touch?40.f:32.f},16,arsenal_)) arsenal_=!arsenal_;
+    ui_.label(arsenal_ ? pick("إنتاج القوات", "Production") : pick("المستويات السبعة", "The seven levels"),box.x+16,box.y+8,23,theme::gold,Ui::Start,true);
     if (ui_.button("closelevels", pick("إغلاق", "Close"), {box.x + box.width - 106, box.y + 8, 92, in_.touch ? 40.0f : 32.0f}, 16)) { levels_ = false; return; }
+    if (arsenal_) { drawArsenal(box); return; }
     const float gap = 6, wide = (box.width - 20 - gap * 6) / 7, top = box.y + 54, high = box.height - 54 - 58, small = in_.touch ? 14 : 13;
     std::string named;
     for (int n = 1; n <= kLevels; ++n) {
@@ -237,4 +239,113 @@ void Game::drawLevels() {
                            : r == Result::NeedsHq ? pick("للارتقاء طوّر مقر القيادة أولًا إلى المستوى ", "Upgrade headquarters first, to level ") + std::to_string(me.tech) : "";
     ui_.label(hint, box.x + 16, box.y + box.height - 52, 16, named.empty() ? theme::amber : theme::gold, Ui::Start, true);
     ui_.label(pick("تترقى المباني تلقائيًا. لتصنيع معدات سابقة اختر الطراز من قائمة الوحدات.", "Buildings upgrade automatically. Choose a model in Units to produce earlier equipment."), box.x + 16, box.y + box.height - 28, in_.touch ? 14.0f : 15.0f, theme::dim);
+}
+
+// Rows use the same model keys as saved units and paid queue items. The matrix
+// keeps all seven generations in view, including on narrow touch screens.
+void Game::drawArsenal(Rectangle box) {
+    using T = UnitType;
+    constexpr T order[] = {T::Rifle,T::AntiTank,T::Mbt,T::Recon,T::Ifv,T::Artillery,T::AntiAir,
+        T::ScoutDrone,T::Helicopter,T::Fighter,T::Bomber,T::SeaDrone,T::PatrolBoat,T::LandingShip,
+        T::Frigate,T::Submarine,T::Destroyer,T::Tanker,T::Extractor};
+    static_assert(std::size(order)==kUnitTypes);
+    std::vector<T> rows;
+    for (T t:order) if(world_->allowed(t)) rows.push_back(t);
+    if(rows.empty()) {
+        ui_.label(pick("الإنتاج غير متاح لهذه المهمة","No production in this mission"),box.x+16,box.y+70,17,theme::dim);
+        return;
+    }
+    if(std::find(rows.begin(),rows.end(),choice_)==rows.end()) {
+        choice_=rows.front(); choiceLevel_=data_[choice_].tech;
+    }
+    const Player& p=world_->player(me_);
+    const float x=box.x+12, top=box.y+55, width=box.width-24, bottom=box.y+box.height-103;
+    const float title=std::min(214.f,width*.245f), col=(width-title)/kLevels;
+    const int visible=std::max(1,int((bottom-top-30)/55));
+    const int last=std::max(0,int(rows.size())-visible);
+    if(ui_.over(box) && in_.wheel) firstRow_+=in_.wheel>0?-1:1;
+    if(ui_.button("earlier-types",pick("السابق","Prev"),{x+235,box.y+8,78,36},14)) firstRow_-=visible;
+    if(ui_.button("later-types",pick("التالي","Next"),{x+318,box.y+8,78,36},14)) firstRow_+=visible;
+    firstRow_=std::clamp(firstRow_,0,last);
+    ui_.label(pick("في الخدمة / الطلبات","Owned / queued"),x,top,14,theme::dim);
+    for(int l=1;l<=kLevels;++l)
+        ui_.label(text::level(l),x+title+(l-.5f)*col,top,14,l<=p.tech?theme::gold:theme::dim,Ui::Centre,true);
+    struct Cell {int owned=0,queued=0; float progress=0; EntityId factory=0; float remaining=-1;};
+    Cell grid[kUnitTypes][kLevels+1]{};
+    for(const Unit& u:world_->units()) if(u.alive && u.owner==me_) ++grid[int(u.type)][u.level].owned;
+    for(const Building& b:world_->buildings()) if(b.alive && b.owner==me_) {
+        int line=0;
+        for(const QueueItem& q:b.queue){
+            Cell& c=grid[int(q.type)][q.level];
+            ++c.queued;
+            if(!c.factory || b.id==inspected_) c.factory=b.id;
+            if(line++ < world_->def(b).lines && q.progress>=c.progress) {
+                c.progress=q.progress;
+                const float speed=world_->def(b).speed*p.powerFactor()*world_->support(me_,b.pos);
+                c.remaining=(1-q.progress)*data_.at(q.type,q.level).buildTime/std::max(.01f,speed);
+            }
+        }
+    }
+    for(int row=0;row<visible && row+firstRow_<int(rows.size());++row){
+        T t=rows[row+firstRow_];
+        const float y=top+26+55*row;
+        ui_.image(render_.icon(t),{x,y+4,47,40});
+        const auto name=nameOf(data_[t]);
+        const float size=std::min(16.f,14.f*(title-55)/std::max(1.f,ui_.width(name,14,true)));
+        ui_.label(name,x+50,y+15,size,choice_==t?theme::gold:theme::text,Ui::Start,true);
+        for(int l=1;l<=kLevels;++l) {
+            const auto& d=data_.at(t,l);
+            const Rectangle r{x+title+(l-1)*col,y,col-4,51};
+            if(l<d.tech) { ui_.label("—",r.x+r.width/2,y+14,14,theme::dim,Ui::Centre);continue; }
+            const Cell& c=grid[int(t)][l];
+            const bool locked=l>p.tech, chosen=t==choice_ && l==choiceLevel_;
+            const std::string id="model:"+d.id+":"+std::to_string(l);
+            const bool hover=ui_.hot(id,r);
+            ui_.box(r,locked?Color{18,24,31,255}:chosen?Color{24,66,83,255}:Color{32,43,53,255},
+                    chosen?theme::gold:hover?theme::blue:Color{59,75,87,255});
+            const float mid=r.x+r.width*.5f;
+            ui_.label(text::money(d.cost),mid,y+4,15,locked?theme::dim:theme::gold,Ui::Centre,true);
+            if(locked) {
+                DrawRectangleRec(ui_.px({mid-6,y+33,12,9}),theme::dim);
+                DrawRectangleLinesEx(ui_.px({mid-4,y+27,8,9}),2,theme::dim);
+            }else{
+                ui_.label(std::to_string(c.owned)+" / "+std::to_string(c.queued),mid,y+25,14,c.queued?theme::green:theme::text,Ui::Centre);
+                if(c.progress>0)ui_.bar({r.x+2,y+47,r.width-4,3},c.progress,theme::green);
+            }
+            if(hover && in_.pressed(Input::Left)){ choice_=t; choiceLevel_=l; }
+        }
+    }
+    const auto& d=data_.at(choice_,choiceLevel_);
+    const Cell& cell=grid[int(choice_)][choiceLevel_];
+    const Building* factory=nullptr;
+    Result why=choiceLevel_>p.tech?Result::NeedsTech:Result::NeedsBuilding;
+    const auto* selected=selectedBuilding();
+    if(choiceLevel_<=p.tech) for(const Building& b:world_->buildings()) {
+        if(!b.alive || b.owner!=me_ || b.type!=d.producer || !b.done()) continue;
+        const Result r=world_->canProduce(me_,b,choice_,choiceLevel_,batch_);
+        if(r!=Result::Ok){if(!factory) why=r;continue;}
+        if(!factory || selected==&b || b.queue.size()*world_->def(*factory).lines<factory->queue.size()*world_->def(b).lines)factory=&b;
+        if(selected==&b)break;
+    }
+    ui_.label(nameOf(d)+"  ·  "+text::level(choiceLevel_)+"  ·  "+nameOf(data_[d.producer]),x,bottom,16,theme::gold,Ui::Start,true);
+    const std::string stats="HP "+text::fixed(d.hp,0)+pick("   قوة ","   ATK ")+text::fixed(d.weapon.damage,0)+pick("   سرعة ","   SPD ")+text::fixed(d.speed,1)+"   ·   "+text::seconds(d.buildTime);
+    ui_.label(stats,x,bottom+24,14,theme::text);
+    const std::string note=choiceLevel_>p.tech?pick("يتطلب ","Requires ")+text::level(choiceLevel_):!factory?text::result(why):
+        cell.remaining>=0?pick("المتبقي لأول وحدة ","First ready in ")+text::seconds(cell.remaining):pick("متاح للإنتاج","Ready to produce");
+    ui_.label(note,x,bottom+53,15,factory?theme::green:theme::amber);
+    const float end=x+width;
+    if(ui_.button("batch-minus","-",{end-314,bottom+2,46,40},20)) batch_=std::max(1,batch_-1);
+    ui_.label(std::to_string(batch_),end-239,bottom+8,20,theme::gold,Ui::Centre);
+    if(ui_.button("batch-plus","+",{end-211,bottom+2,46,40},20)) batch_=std::min(World::kQueueMax,batch_+1);
+    ui_.label(text::money(d.cost*batch_)+" MC",end-76,bottom+11,17,theme::gold,Ui::Centre);
+    if(ui_.button("batch-order",pick("إنتاج","Produce"),{end-154,bottom+48,154,42},16,factory!=nullptr)){
+        if(!factory)fail(why);
+        else {
+            Command c; c.type=CommandType::Produce;c.target=factory->id;c.what=static_cast<uint8_t>(choice_);
+            c.cx=choiceLevel_;c.cy=batch_;send(c);
+        }
+    }
+    if(cell.factory && ui_.button("batch-cancel",pick("إلغاء وحدة","Cancel one"),{end-314,bottom+48,154,42},15)){
+        Command c;c.type=CommandType::CancelProduction;c.target=cell.factory;c.what=static_cast<uint8_t>(choice_);c.cx=choiceLevel_;send(c);
+    }
 }

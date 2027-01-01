@@ -1,3 +1,4 @@
+#include "Landmarks.h"
 #include "Render.h"
 #include <algorithm>
 #include <cmath>
@@ -247,6 +248,7 @@ std::string Renderer::load(const World& world, const std::string& dir, bool rich
 }
 
 void Renderer::reset(const World& world) {
+    ceremony = 0;
     map_ = &world.map();
     std::fill(fogNow_.begin(), fogNow_.end(), 0.0f);
     before_.clear(); after_.clear();
@@ -471,6 +473,28 @@ void Renderer::buildCities() {
                     if (unitHash(seed) < 0.55f && length(off) < R * 0.9f) put(off, &models_.palm, unitHash(seed + 9) * 6, 0.62f + 0.2f * unitHash(seed + 5), 0.08f);
                 }
             }
+        // Reserve three separated lots from the same street grid as ordinary buildings.
+        // Replacing an occupied plot would create overlaps, so clear its neighbours too.
+        size_t feature = townPlans().size() - std::size(skyline::features);
+        for (const auto& f : skyline::features) {
+            const auto* shape = &models_.town[feature++];
+            if (site.id != f.city) continue;
+            const Vec2 preferred = site.pos + Vec2{f.x, f.z};
+            float best = 1e9f;
+            Vec2 lot{};
+            for (const CityBlock& a : blocks) {
+                if (a.landmark || distance(a.pos, site.pos) < 1.06f || distance(a.pos, site.pos) > R - 0.53f) continue;
+                const float score = distance(a.pos, preferred);
+                if (score >= best || std::any_of(blocks.begin(), blocks.end(), [&](const CityBlock& o) {
+                    return o.landmark && distance(a.pos, o.pos) < 1.46f;
+                })) continue;
+                lot = a.pos;
+                best = score;
+            }
+            if (best > 1e8f) continue;
+            std::erase_if(blocks, [&](const CityBlock& a) { return !a.landmark && distance(a.pos, lot) < 0.93f; });
+            blocks.push_back({lot,shape,0,1,true});
+        }
         cities_.push_back(blocks);
     }
 }
@@ -724,8 +748,10 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         if (low < 1e8f) foundation(pos, d.w, d.h, y, low);
         addPair(models_.buildings[static_cast<size_t>(t)], owner, at, yardTurn(t, w.data(), pos), turn, false, {hurt, progress >= 1 ? 1000 : 0.06f + progress * height(t), 0, phase}, kBuildingDetail);
         const float yaw = yardTurn(t, w.data(), pos);
-        if (level > 1 && progress >= 1) add(models_.extensions[static_cast<size_t>(t)][static_cast<size_t>(level)], owner, basis(at, {std::cos(yaw), 0, std::sin(yaw)}, {0, 1, 0}, 1), {hurt, 1000, 0, phase}, kBuildingDetail);
-        if (progress < 1) {
+        const bool rising = owner == me && ceremony > 0 && progress >= 1 && level > 1;
+        const float cut = rising ? std::clamp(1.f - ceremony / 3.f, 0.f, 1.f) * 5.f : 1000.f;
+        if (level > 1 && progress >= 1) add(models_.extensions[static_cast<size_t>(t)][static_cast<size_t>(level)], owner, basis(at, {std::cos(yaw), 0, std::sin(yaw)}, {0, 1, 0}, 1), {hurt, cut, 0, phase}, kBuildingDetail);
+        if (progress < 1 || rising) {
             const float a = 2.4f + std::sin(time_ * 0.35f + pos.x) * 1.1f, size = 0.55f + 0.16f * height(t);
             add(models_.crane, kNeutral, basis({pos.x + hw - 0.05f, y + 0.05f, pos.y - hh + 0.05f}, {std::cos(a), 0, std::sin(a)}, {0, 1, 0}, size), {}, kBuildingDetail);
         }
@@ -766,6 +792,10 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
         if (!inView(at, 6)) continue;
         if (!site.isProtected) add(models_.flag, w.siteStates()[s].owner, basis(at, Vector3Normalize({1, 0, 0.12f * std::sin(time_ * 1.7f + at.x)}), {0, 1, 0}, 0.8f), {}, kBuildingDetail);
         for (const CityBlock& b : cities_[s]) {
+            if (b.landmark) {
+                add(*b.shape, kNeutral, basis({b.pos.x,ground(b.pos),b.pos.y}, {1,0,0}, {0,1,0}, b.size), {}, kTownDetail);
+                continue;
+            }
             float room = 1;
             for (Vec2 p : busy) room = std::min(room, std::clamp((distance(p, b.pos) - 0.42f) / 0.30f, 0.0f, 1.0f));
             for (const Building& g : w.buildings())
@@ -849,6 +879,7 @@ void Renderer::updateFog(const World& w, float dt, PlayerId me, bool all) {
 
 void Renderer::begin(const World& w, const CameraRig& rig, float alpha, float dt, PlayerId me, bool all) {
     time_ += dt;
+    ceremony = std::max(0.f, ceremony - dt);
     if (after_.size() < w.units().size()) onTick(w, me, all);
     updateFog(w, dt, me, all);
     for (PlayerId p = 0; p < work_.size() && p < w.playerCount(); ++p) work_[p] += dt * (w.player(p).lowPower() ? 0.35f : 1.0f);
@@ -1334,7 +1365,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
         // This pass runs every other tick. Offset work by building to avoid synchronized bursts.
         const auto phase = w.now() / 2 + b.id;
         const Vector3 vent = Vector3Add(at, {0.38f, 0.86f, 0.32f});
-        const bool welding = !b.queue.empty() && !b.upgrading() && phase % 12 < 2;
+        const bool welding = ((!b.queue.empty() && !b.upgrading()) || (ceremony > 0 && b.owner == me)) && phase % 12 < 2;
         const bool shortCircuit = hp < 0.75f && phase % 8 == 0;
         if ((welding || shortCircuit) && sparks_.size() < 1200) {
             for (int i = 0; i < 3; ++i)

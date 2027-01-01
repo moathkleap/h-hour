@@ -1,0 +1,35 @@
+# Place two orders in one transaction, then remove one from the exact row.
+wait 3
+press start
+wait 3
+press build:power
+at hq 6 0
+sim 14
+press build:barracks
+at hq 6 5
+sim 16
+expect barracks == 1
+press levels
+wait 2
+press arsenal
+wait 2
+press model:rifle:1
+wait 1
+press batch-plus
+wait 1
+press batch-order
+wait 1
+expect queue == 2
+shot OUT/arsenal_ar.png
+wait 1
+press batch-cancel
+wait 1
+expect queue == 1
+press later-types
+wait 1
+shot OUT/arsenal_more.png
+wait 1
+press closelevels
+sim 7
+expect queue == 0
+quit

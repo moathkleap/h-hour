@@ -133,6 +133,10 @@ private:
     void drawLevels();                                           // the window with all seven
     Rectangle levelsBox() const;
     bool levels_ = false;
+    bool arsenal_ = false;
+    int firstRow_ = 0, batch_ = 1, choiceLevel_ = 1;
+    gc::UnitType choice_ = gc::UnitType::Rifle;
+    void drawArsenal(Rectangle box);
     int model_ = 0;
     int modelFor(gc::UnitType type) const;
     void modelButton(Rectangle r);

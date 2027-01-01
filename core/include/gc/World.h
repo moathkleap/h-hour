@@ -184,7 +184,7 @@ struct Command {
     Vec2 pos;
     EntityId target = 0;          // unit or building acted on
     uint8_t what = 0;             // UnitType or BuildingType; SetRally: 1 takes the point away; SetPlan: 1 back to the rally point afterwards; Upgrade: 1 calls it off
-    int cx = 0, cy = 0;           // Produce: cx is model level (0 = latest). SetPlan: cx is the stage to begin with
+    int cx = 0, cy = 0;           // Produce: cx is model level (0 = latest), cy is batch size (0 = one). CancelProduction: cx filters the model. SetPlan: cx is the stage to begin with
     std::vector<Stage> stages;    // SetPlan
 };
 
@@ -284,7 +284,7 @@ public:
     const BuildingDef& def(const Building& b) const { return data_.at(b.type, b.level); }
     Result canUpgrade(PlayerId p, const Building& b) const;
     Result canResearch(PlayerId p) const;  // the next level; NeedsHq: headquarters have to reach the present one first
-    Result canProduce(PlayerId p, const Building& b, UnitType t, int model = 0) const;
+    Result canProduce(PlayerId p, const Building& b, UnitType t, int model = 0, int quantity = 1) const;
     bool has(PlayerId p, BuildingType t) const;  // finished building of this type
     int count(PlayerId p, BuildingType t, bool includeUnfinished) const;
     float distanceTo(const Building& b, Vec2 p) const;

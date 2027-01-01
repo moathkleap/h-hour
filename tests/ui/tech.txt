@@ -27,6 +27,13 @@ press research
 wait 2
 sim 50
 expect tech == 2
+wait 2
+expect ceremony > 0
+shot OUT/global_rise.png
+wait 1
+press skip-upgrade
+wait 1
+expect ceremony == 0
 at own factory
 wait 1
 expect selected == 1

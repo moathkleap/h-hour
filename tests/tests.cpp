@@ -3030,6 +3030,37 @@ void levels_scout_drones_launch_at_two() {
     CHECK(gMap.region(MoveClass::Ship, gMap.index(w.unit(boat)->pos)) != 0);
 }
 
+void production_batch_is_atomic_and_cancel_matches_model() {
+    World w(gData,gMap,duel());
+    w.grant(0,3);
+    const auto hq = *find(w,0,BuildingType::Hq);
+    auto a = w.spawnBuilding(0,BuildingType::Barracks,hq.cx+7,hq.cy,true,3);
+    auto b = w.spawnBuilding(0,BuildingType::Barracks,hq.cx-7,hq.cy,true,3);
+    Command order = on(CommandType::Produce,a,static_cast<uint8_t>(UnitType::Rifle));
+    const Money start=w.player(0).ledger.balance(), old=gData[UnitType::Rifle].cost;
+    order.cx=1; order.cy=3;
+    CHECK(w.execute(0,order)==Result::Ok && w.building(a)->queue.size()==3);
+    CHECK(w.execute(0,order)==Result::QueueFull && w.player(0).ledger.balance()==start-3*old);
+    order.cy=-1;
+    CHECK(w.execute(0,order)==Result::Invalid);
+    order.cy=2; order.cx=3;
+    CHECK(w.execute(0,order)==Result::Ok);
+    order.target=b;
+    CHECK(w.execute(0,order)==Result::Ok && w.building(b)->queue.size()==2);
+    order.target=a; order.type=CommandType::CancelProduction; order.cx=1;
+    CHECK(w.execute(0,order)==Result::Ok && w.building(a)->queue.size()==4);
+    CHECK(w.building(a)->queue.back().level==3);
+    CHECK(w.player(0).ledger.balance()==start-2*old-4*gData.at(UnitType::Rifle,3).cost);
+    order.cx=2;
+    CHECK(w.execute(0,order)==Result::BadTarget);
+    Setup s=duel(); s.startingFunds=old*2;
+    World poor(gData,gMap,s);
+    order=on(CommandType::Produce,give(poor,0,BuildingType::Barracks),static_cast<uint8_t>(UnitType::Rifle));
+    order.cy=3;
+    CHECK(poor.execute(0,order)==Result::NoFunds && poor.building(order.target)->queue.empty());
+    CHECK(poor.player(0).ledger.balance()==2*old);
+}
+
 void levels_cost_more_and_give_more() {
     Money research = 0;
     for (int l = 2; l <= kLevels; ++l) { CHECK(gData.levels[static_cast<size_t>(l)].research > research); research = gData.levels[static_cast<size_t>(l)].research; }
@@ -4017,7 +4048,7 @@ const Test kTests[] = {
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
     T(base_production_cancel_sell_and_queue_limit), T(base_technology_unlocks_tanks),
-    T(levels_global_research_preserves_orders), T(levels_scout_drones_launch_at_two), T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
+    T(levels_global_research_preserves_orders), T(levels_scout_drones_launch_at_two), T(production_batch_is_atomic_and_cancel_matches_model), T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
     T(levels_bring_abilities), T(levels_do_not_win_by_themselves), T(levels_are_used_by_the_opponent),
     T(security_forged_commands_are_refused), T(security_stale_ids_do_not_reach_new_units),
     T(move_across_the_country_by_road), T(move_mountains_stop_vehicles_but_not_infantry), T(move_whole_map_search_is_quick), T(move_large_group_arrives_without_overlap), T(move_to_water_goes_to_the_shore),

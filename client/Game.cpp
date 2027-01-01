@@ -88,6 +88,7 @@ void Game::enter(bool restored) {
     card_.clear();
     tab_ = 0;
     model_ = 0;
+    arsenal_ = false; firstRow_ = 0; batch_ = choiceLevel_ = 1; choice_ = UnitType::Rifle;
     newBest_ = false;
     lookAt(home() + Vec2{0, 2});
     render_.onTick(*world_, me_, false);
@@ -208,7 +209,7 @@ void Game::hear(const Event& e) {
     case EventType::BuildingDone: case EventType::Upgraded: if (mine) audio_.play(Cue::Built); break;
     case EventType::UnitBuilt: if (mine) audio_.play(data_.units[e.what].floats() ? Cue::Horn : Cue::Ready); break;
     case EventType::Landed: if (seen || mine) audio_.at(Cue::Splash, e.to, 0.35f); break;
-    case EventType::ResearchDone: if (mine) audio_.play(Cue::Research); break;
+    case EventType::ResearchDone: if (mine) { render_.ceremony = 3.f; audio_.play(Cue::Research); } break;
     case EventType::SiteTaken: if (mine) audio_.play(Cue::City, 0.8f); else if (owners_[e.what] == me_) audio_.play(Cue::CityLost, 0.8f); break;
     case EventType::GoalDone: audio_.play(Cue::Goal); break;
     case EventType::GoalSet: case EventType::Message: audio_.play(Cue::Radio, 0.8f); break;
@@ -1072,6 +1073,20 @@ Game::Exit Game::frame(float dt, float realDt) {
     if (draft_ && !paused_ && !world_->over()) drawPlanner();
     else if (!in_.touch || !placing_) drawSelection();
     drawMessages(dt);
+    if (render_.ceremony > 0 && !levels_ && !paused_ && !world_->over() && !draft_) {
+        const int level = world_->player(me_).tech;
+        const Rectangle card{(ui_.w()-380)*.5f, 54, 380, 66};
+        if (in_.touch) touchBoxes_.push_back(card);
+        ui_.capture(card);
+        ui_.panel(card);
+        ui_.label(text::level(level) + pick("  ·  اكتملت الترقية", "  ·  Base upgraded"), card.x+10, card.y+5, 17, theme::gold, Ui::Start, true);
+        const char* perks[] = {"","","درون الاستطلاع والزوارق","المدفعية والإصلاح الذاتي","خط إنتاج إضافي","حماية متقدمة","مدى ورؤية أفضل","خط ثالث ومراقبة المدن"};
+        const char* perksEn[] = {"","","Scout drones and patrol boats","Artillery and self-repair","Extra production line","Active protection","Extended range and sight","Third line and city vision"};
+        ui_.label(pick(perks[level], perksEn[level]),card.x+10,card.y+32,15,theme::text);
+        ui_.bar({card.x+8,card.y+59,364,3},1-render_.ceremony/3.f,theme::blue);
+        if (ui_.button("skip-upgrade",pick("تخطي","Skip"),{card.x+286,card.y+9,84,40},15)) render_.ceremony=0;
+    }
+    if (!levels_) arsenal_ = false;
     if (levels_ && !paused_ && !world_->over()) drawLevels();
     if (!paused_ && !world_->over()) drawReports();
     for (Pulse& p : pulses_) p.age += dt;
@@ -1919,6 +1934,8 @@ bool Game::compare(double have, const std::string& op, double want) {
 
 double Game::metric(const std::string& n) const {
     const Player& me = world_->player(me_);
+    if (n == "landmarks") return render_.landmarkCount();
+    if (n == "ceremony") return render_.ceremony;
     if (n == "money") return static_cast<double>(me.ledger.balance()) / kCredit;
     if (n == "units") return unitCount(me_);
     if (n == "enemies") { int c = 0; for (const Unit& u : world_->units()) c += u.alive && world_->foe(me_, u.owner) && world_->sees(me_, u); return c; }
