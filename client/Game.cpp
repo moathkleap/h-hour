@@ -1969,6 +1969,7 @@ double Game::metric(const std::string& n) const {
     if (n == "effects") return audio_.effects;
     if (n == "music") return audio_.music;
     if (n == "alerts") return audio_.alerts;
+    if (n == "attackwarnings") return audio_.count("alarm") + audio_.count("siren");
     if (n.rfind("sound:", 0) == 0) return audio_.count(n.substr(6));
     if (n == "oil") return static_cast<double>(me.oilPerSecond) / kCredit;
     if (n == "oilsold") return static_cast<double>(me.stats.oilSold) / kCredit;

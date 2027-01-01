@@ -1,0 +1,67 @@
+# Build the unarmed survey vessel at Dammam.
+wait 3
+press easy
+wait 1
+press start
+wait 3
+level 2
+wait 3
+press build:power
+at hq 6 0
+sim 14
+press build:barracks
+at hq 6 5
+sim 12
+press build:factory
+at hq 11 3
+sim 24
+expect barracks == 1
+expect factory == 1
+press train:rifle
+press train:rifle
+press train:antitank
+press train:recon
+wait 1
+sim 14
+expect recon == 1
+key f
+wait 1
+at map dammam right
+sim 20
+key f
+wait 1
+expect selected >= 5
+at map dammam right
+sim 62
+look dammam 44
+wait 2
+# Inland there is no place for a shipyard.
+press build:shipyard
+wait 1
+at cell 318 141
+wait 1
+expect placing == 1
+expect shipyard == 0
+point cell 330 139
+wait 2
+shot OUT/sea1_place.png
+at cell 330 139
+wait 1
+expect placing == 0
+sim 28
+expect shipyard == 1
+at own shipyard
+wait 1
+expect selected == 1
+watchnews 60 money 380
+expect money >= 380
+press train:seadrone
+wait 1
+expect queue == 1
+sim 12
+expect seadrone == 1
+chase seadrone 10
+wait 4
+shot OUT/scout_sea.png
+wait 1
+quit
