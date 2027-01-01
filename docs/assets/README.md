@@ -26,9 +26,9 @@ In a match, press L or tap the level in the top bar, then choose Buildings. If a
 | Tree 5 | Air base | Six hangar and tower roof configurations from L2. Runway and four stands retained |
 | Tree 6 | Shipyard | Six service hall roof and dock configurations from L2. Slipway and portal crane retained |
 
-The industrial row is assigned to the existing tank factory. The four main rows use 28 whole in-engine meshes with separate near and far geometry. Each upgraded body replaces its predecessor in the renderer. The air and naval rows use 12 roof assemblies over existing models. The remaining eight types retain earlier models with add-ons. The building art is for review, with no Meshy export or visual approval yet. Classes absent from the game rules remain pending. IDs, building lots, production, weapons, save data and the network protocol are unchanged.
+The industrial row is assigned to the existing tank factory. The four main rows use 28 whole in-engine meshes with separate near and far geometry. Each upgraded body replaces its predecessor in the renderer. The air and naval rows use 12 roof assemblies over existing models. The eight other types keep six original L1 models and gain 48 complete bodies at L2 to L7. Repair and air defense start at L2. This gives 94 playable building slots in total. The building art is for review, with no Meshy export or visual approval yet. Classes absent from the game rules remain pending. IDs, building lots, production, weapons, save data and the network protocol are unchanged.
 
-Structures.cpp defines the four families. Architecture.h contains the arched roofs. Models.cpp builds each level and tracks its construction height. Render.cpp uses the same level for the map, remembered buildings, placement preview, inspection and exhibits. The three-second research reveal can be skipped. The gallery hides the buried foundation. The illustrated lineup in base_evolution.txt uses scripted exhibits and level grants to compare silhouettes. The tech.txt test uses real research and factory production.
+Structures.cpp defines the four main families, the moving pump and the delivery truck. Extensions.cpp builds the eight utility and defense families. The three rotating stations have separate assemblies with level-specific pivots. The construction height includes the rotating assembly. Power and refinery exhausts use the original effect positions. Architecture.h contains the arched roofs. Models.cpp builds each level and tracks its construction height. Render.cpp uses the same level for the map, remembered buildings, placement preview, inspection and exhibits. The three-second research reveal can be skipped. The gallery hides the buried foundation. The illustrated lineup in base_evolution.txt uses scripted exhibits and level grants to compare silhouettes. The tech.txt test uses real research and factory production.
 
 Windows checks include the 152 core tests, particularly levels_global_research_preserves_orders, which advances L2 through L7 and checks research cost, health ratio, layout, rally point and paid queue progress. The 240-unit benchmark averaged 0.26 ms per simulation tick with p99 of 1.15 ms. The catalogue tests are facilities.txt and facilities_touch.txt. Touch is simulated under Windows in both interface languages. Physical Android testing and GPU frame timing remain open.
 
@@ -42,6 +42,34 @@ Near and far counts from the Windows client with GC_MODELS=1 and no external mod
 | Tank factory | 5994 / 1466 | 11036 / 1740 | 12306 / 1958 | 14270 / 2354 | 15470 / 2502 | 16982 / 2734 | 15148 / 3052 |
 | Air base | — | 34638 / 8124 | 35646 / 8358 | 36154 / 8514 | 36470 / 8666 | 36630 / 8754 | 36966 / 8930 |
 | Shipyard | — | 31204 / 6832 | 31476 / 6936 | 31888 / 7060 | 32136 / 7188 | 32632 / 7404 | 33184 / 7548 |
+
+## Utility and defense review
+
+The table below lists candidate reference cells on the facility sheet. Tree row 4 combines different roles. Its columns guide the gun at L1, L2, L3 and L7, missile racks at L4 and L6 and radar at L5. All three retain their own game rules through the other levels. The facility sheet has one view per design. Intermediate variants and rear surfaces are interpretations. Repair shares the armoured workshop reference because there is no dedicated repair view. The original six first-level models remain subject to comparison.
+
+| Facility | Rule | In-engine details |
+| --- | --- | --- |
+| 01-05 | power | Two cooling stacks, turbine pipes and a ribbed core |
+| 04-01 | oilpump | Walking beam, crank and counterweights, second pump from L5 |
+| 04-02 | refinery | Tanks, spiral stairs, steam column and flare tower |
+| 04-04 | logistics | Loading bays, vehicles, canopy and dispatch tower |
+| 02-03 | repair | Open service tracks, moving tool arms and overhead gantry |
+| 01-03, 03-04, 03-05 | radar | Dish, arrays, radome and rotating rings |
+| 03-02 | turret | Independent gun carriage and level-specific barrels |
+| 03-01 | sam | Angled racks, second row from L5 and a top sensor at L7 |
+
+Run tests/ui/support.txt in enhanced mode with GC_MODELS=1 and save stdout to a log. Run python tests/facility_models.py PATH_TO_LOG from the repository root. It verifies both triangle counts for every legal slot and checks that only the three rotating types have a separate head. The checks below include those heads. The gallery and seven scripted exhibit lineups test rendering without paying for research. The oil, air and tech scenarios separately exercise extraction, air defense construction and production. These counts measure geometry and do not establish frame rates or certify art.
+
+| Building | L1 | L2 | L3 | L4 | L5 | L6 | L7 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| power | 6776 / 2424 | 5148 / 1546 | 6904 / 2150 | 7644 / 2550 | 7724 / 2550 | 7968 / 2598 | 8470 / 2702 |
+| oilpump | 6940 / 1532 | 4796 / 988 | 6340 / 1144 | 6984 / 1252 | 7918 / 1522 | 9686 / 1678 | 10330 / 1786 |
+| refinery | 24140 / 6536 | 14844 / 2872 | 17472 / 3694 | 18168 / 4014 | 19316 / 4422 | 22148 / 5072 | 23256 / 5384 |
+| logistics | 18812 / 4082 | 11104 / 968 | 15454 / 1194 | 14012 / 1386 | 17622 / 1562 | 18058 / 1874 | 18586 / 2034 |
+| repair | — | 6090 / 1170 | 7522 / 1818 | 7896 / 1994 | 8680 / 2292 | 9416 / 2452 | 10092 / 2744 |
+| turret | 6315 / 1532 | 3188 / 1012 | 3768 / 1196 | 4648 / 1356 | 5528 / 2076 | 6530 / 2660 | 5444 / 1700 |
+| sam | — | 4080 / 1240 | 4574 / 1340 | 5740 / 1616 | 6872 / 1864 | 8068 / 2176 | 8388 / 2224 |
+| radar | 10006 / 1838 | 3228 / 1216 | 4892 / 1124 | 5496 / 1074 | 6372 / 1378 | 7164 / 1522 | 4516 / 1458 |
 
 ## Playable armour study
 

@@ -39,10 +39,14 @@ void palm(Builder& b), shrub(Builder& b), rock(Builder& b, int kind), siteFlag(B
 
 inline bool replacesBody(gc::BuildingType t) {
     using B = gc::BuildingType;
-    return t==B::Hq || t==B::Research || t==B::Barracks || t==B::Factory;
+    return t!=B::AirBase && t!=B::Shipyard;
 }
 void buildCampus(Builder& b,gc::BuildingType t,int level);
-void extension(Builder& b, gc::BuildingType t, int level);  // what a building has gained up to this level: Extensions.cpp
+void facilityBody(Builder& b, gc::BuildingType type, int level);
+void facilityHead(Builder& b, gc::BuildingType type, int level);
+float facilityPivot(gc::BuildingType type, int level);
+void animateJack(Builder& b, float z, float scale);
+void parkedTruck(Builder& b, float x, float z);
 void buildWheeledScout(Builder& b, bool head);
 void buildTank(Builder& b, int level, bool head);
 void outfit(Builder& b, gc::UnitType t, int tier, bool head);  // what a unit of a higher level carries on top: Outfits.cpp
@@ -57,7 +61,11 @@ struct Models {
     std::array<std::array<Pair, kTiers>, gc::kUnitTypes> better;  // the same units at higher levels
     const Pair& unit(gc::UnitType t, int level) const { const size_t i = static_cast<size_t>(t); return tierOf(level) > 0 ? better[i][static_cast<size_t>(tierOf(level) - 1)] : units[i]; }
     std::array<Pair, gc::kBuildingTypes> buildings;
-    std::array<std::array<Shape, gc::kLevels + 1>, gc::kBuildingTypes> extensions;  // additional parts or a complete replacement
+    std::array<std::array<Pair, kTiers>, gc::kBuildingTypes> upgraded{};
+    const Pair& building(gc::BuildingType type, int level) const {
+        const auto i = static_cast<size_t>(type);
+        return level>1 ? upgraded[i][tierOf(level)-1] : buildings[i];
+    }
     std::array<std::array<float,gc::kLevels+1>,gc::kBuildingTypes> heights{};
     std::vector<Shape> town;  // in the order of townPlans()
     std::array<Shape, 3> rocks;

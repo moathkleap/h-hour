@@ -50,25 +50,34 @@ void Models::build(const gc::GameData& data, const std::string& dir, const std::
     for (size_t i = 0; i < buildings.size(); ++i) {
         const auto type = static_cast<gc::BuildingType>(i);
         const auto& plan = structurePlans()[i];
-        const bool campus = replacesBody(type);
-        if (campus) {
-            buildings[i].height = plan.height;
-            buildings[i].vents = plan.vents;
-            want(buildings[i].body,plan.body,.5f,true,.11f,.52f,.94f);
-        } else {
-            pair(buildings[i],plan,.5f,.11f);
-        }
-        heights[i][1] = plan.height;
-        for (int l = 2; l <= gc::kLevels; ++l) {
-            want(extensions[i][l], [this,i,l,type](Builder& b) {
-                if (replacesBody(type)) buildCampus(b,type,l);
-                else extension(b,type,l);
-                if (!b.coarse) {
-                    float h = replacesBody(type) ? 0 : buildings[i].height;
-                    for (const auto& v : b.v) h = std::max(h,v.p.y);
-                    heights[i][l] = h;
-                }
-            }, campus ? .5f : .3f, true, .11f, campus ? .52f : .34f, campus ? .94f : .6f);
+        auto& base=buildings[i];
+        if (replacesBody(type) && !plan.head) {
+            base.height=plan.height;
+            base.vents=plan.vents;
+            want(base.body,plan.body,.5f,true,.11f,.52f,.94f);
+        } else pair(base,plan,.5f,.11f);
+        heights[i][1]=plan.height;
+        for (int level=2; level<=gc::kLevels; ++level) {
+            auto& p=upgraded[i][level-2];
+            p.vents=plan.vents;
+            p.muzzle=plan.muzzle;
+            p.hasHead=plan.head!=nullptr;
+            if (p.hasHead) {
+                p.headY=facilityPivot(type,level);
+                p.muzzle.y+=p.headY-plan.headY;
+                want(p.head,[type,level,&p](Builder& b) {
+                    facilityHead(b,type,level);
+                    if (!b.coarse) for (const auto& v : b.v) p.height=std::max(p.height,p.headY+v.p.y);
+                },.24f,false,.064f,.26f);
+            }
+            const bool full=replacesBody(type);
+            want(p.body,[this,i,type,level,full](Builder& b) {
+                buildCampus(b,type,level);
+                if (b.coarse) return;
+                float h=full ? 0 : buildings[i].height;
+                for (const auto& v : b.v) h=std::max(h,v.p.y);
+                heights[i][level]=h;
+            },full?.5f:.3f,true,.11f,full?.52f:.34f,full?.94f:.6f);
         }
     }
     town.resize(townPlans().size());
@@ -112,5 +121,23 @@ void Models::build(const gc::GameData& data, const std::string& dir, const std::
     for (const Job& j : jobs) (j.coarse > 0 ? coarse : fine) += j.b.v.size() / 3;
     TraceLog(LOG_INFO, "MODELS: %d meshes, %d triangles close up, %d far away", static_cast<int>(jobs.size()), static_cast<int>(fine), static_cast<int>(coarse));
     if (GetWindowHandle() && getenv("GC_MODELS")) for (size_t i = 0; i + 1 < jobs.size(); i += 2) std::printf("model %d: %d / %d\n", static_cast<int>(i / 2), static_cast<int>(jobs[i].b.v.size() / 3), static_cast<int>(jobs[i + 1].b.v.size() / 3));
+    // Now that all workers have finished, include the rotating assembly in the reveal.
+    for (size_t i=0;i<buildings.size();++i) for (int l=2;l<=gc::kLevels;++l) {
+        auto& p=upgraded[i][l-2];
+        if (p.hasHead) heights[i][l]=std::max(heights[i][l],p.height);
+        p.height=heights[i][l];
+    }
     for (size_t i = 0; i < jobs.size(); ++i) { *jobs[i].out = jobs[i].b.upload(); if (i % 32 == 31) told(0.95f + 0.05f * static_cast<float>(i) / static_cast<float>(jobs.size())); }
+    if (getenv("GC_MODELS")) for (int i=0;i<gc::kBuildingTypes;++i) {
+        auto type=static_cast<gc::BuildingType>(i);
+        for (int l=data[type].level;l<=gc::kLevels;++l) {
+            const Pair& p=building(type,l);
+            const auto& base=buildings[i].body;
+            const bool roof=l>1 && !replacesBody(type);
+            std::printf("facility %s %d %d %d %d\n",data[type].id.c_str(),l,
+                p.body.fine.triangleCount+p.head.fine.triangleCount+(roof?base.fine.triangleCount:0),
+                p.body.coarse.triangleCount+p.head.coarse.triangleCount+(roof?base.coarse.triangleCount:0),
+                p.head.fine.triangleCount);
+        }
+    }
 }

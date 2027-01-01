@@ -422,8 +422,7 @@ void turretHead(Builder& b) {
 
 // ---------------------------------------------------------------- oil pumping station, 2 x 2
 
-void oilPump(Builder& b) {
-    b.slab({0, -0.7f, 0}, {1.84f, 0.72f, 1.84f}, dye(kPad, 172, 158, 128), {186, 166, 126, Sand}, 0.02f);
+void jack(Builder& b) {
     b.box({-0.12f, 0, -0.18f}, {1.36f, 0.1f, 0.44f}, kConcrete, 0.012f);
     b.enter({0, 0, -0.18f});
     // Skid and Samson post
@@ -458,6 +457,11 @@ void oilPump(Builder& b) {
     b.tube({-0.84f, 0.225f, 0.0f}, {-0.8f, 0.225f, 0}, 0.05f, 0.05f, kSteelDark, 12);
     b.box({-0.72f, 0.18f, 0.02f}, {0.22f, 0.12f, 0.045f}, kYellow, 0.01f);
     b.leave();
+}
+
+void oilPump(Builder& b) {
+    b.slab({0, -0.7f, 0}, {1.84f, 0.72f, 1.84f}, dye(kPad, 172, 158, 128), {186, 166, 126, Sand}, 0.02f);
+    jack(b);
     // Wellhead: valves stacked over the casing, flow line to the tank
     const Paint valve{190, 52, 38, Painted};
     b.enter({0.735f, 0, -0.18f});
@@ -916,6 +920,23 @@ void armourPlant(Builder& b,int l) {
 
 }  // namespace
 
+// Scale the motion pivots with the frame so each crank stays on its own axle.
+void animateJack(Builder& b, float z, float scale) {
+    const size_t first=b.v.size();
+    jack(b);
+    for (size_t i=first;i<b.v.size();++i) {
+        auto& v=b.v[i];
+        v.p={v.p.x*scale,.06f+v.p.y*scale,z+(v.p.z+.18f)*scale};
+        v.motion.x*=scale;
+        v.motion.y=.06f+v.motion.y*scale;
+        if (v.c.mask==255) v.c=v.motion.z!=0 ? kYellow:kSteelDark;
+    }
+}
+
+void parkedTruck(Builder& b, float x, float z) {
+    lorry(b,x,z,PI/2,kSheet);
+}
+
 void buildCampus(Builder& b,gc::BuildingType t,int level) {
     using T=gc::BuildingType;
     switch (t) {
@@ -923,7 +944,7 @@ void buildCampus(Builder& b,gc::BuildingType t,int level) {
     case T::Research: campus::laboratory(b,level); break;
     case T::Barracks: campus::infantry(b,level); break;
     case T::Factory: campus::armourPlant(b,level); break;
-    default: break;
+    default: facilityBody(b,t,level); break;
     }
 }
 

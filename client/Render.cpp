@@ -571,13 +571,13 @@ void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle, 
 }
 
 void Renderer::buildingPreview(BuildingType t, int level, PlayerId owner, float angle) {
-    constexpr float distance[] = {4.55f,2.34f,2.91f,4.08f,3.44f,2.58f,3.28f,3.13f,2.22f,2.21f,4.14f,5.53f,2.42f,4.48f};
+    constexpr float distance[] = {4.55f,2.52f,2.91f,4.08f,3.52f,3.03f,3.28f,3.47f,2.47f,2.41f,4.14f,5.53f,2.62f,4.48f};
     static_assert(std::size(distance)==kBuildingTypes);
     const float size=distance[static_cast<size_t>(t)];
     if (t==BuildingType::AirBase) angle+=PI;
     Camera3D cam{{size*1.05f,size*1.24f,size*1.27f},{0,size*.154f,0},{0,1,0},34,CAMERA_PERSPECTIVE};
     drawPreview(cam,size,true,[&] {
-        addBuilding(t,level,owner,{0,0,0},angle,angle+.78f,{0,1000,0,time_},1e9f);
+        addBuilding(t,level,owner,{0,0,0},angle,angle+(t==BuildingType::Radar ? time_*.8f : -.14f),{0,1000,0,time_},1e9f);
     },true);
 }
 
@@ -666,12 +666,12 @@ void Renderer::add(const Models::Shape& shape, PlayerId owner, Matrix m, Extra e
 // The map, fog memory, placement ghost, gallery and scripted views use the same level.
 void Renderer::addBuilding(BuildingType t, int level, PlayerId owner, Vector3 at, float yaw, float turn,
                            Extra e, float detail, float reveal) {
-    const auto index=static_cast<size_t>(t);
-    const bool replace=level>1 && replacesBody(t);
-    if (!replace) addPair(models_.buildings[index],owner,at,yaw,turn,false,e,detail);
-    if (level<=1 || (!replace && e.cut<500)) return;
-    e.cut=std::min(e.cut,reveal);
-    add(models_.extensions[index][level],owner,basis(at,{std::cos(yaw),0,std::sin(yaw)},{0,1,0},1),e,detail);
+    if (level>1 && !replacesBody(t)) {
+        addPair(models_.building(t,1),owner,at,yaw,turn,false,e,detail);
+        if (e.cut<500) return;
+    }
+    if (level>1) e.cut=std::min(e.cut,reveal);
+    addPair(models_.building(t,level),owner,at,yaw,turn,false,e,detail);
 }
 
 void Renderer::addPair(const Models::Pair& p, PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange, float pitch, float roll) {
@@ -863,7 +863,7 @@ void Renderer::collect(const World& w, const CameraRig& rig, float alpha, Player
             const Vec2 forward=direction(x.yaw), side{-forward.y,forward.x};
             for (int i=-d.w; i<=d.w; ++i) for (int j=-d.h; j<=d.h; ++j)
                 floor.y=std::max(floor.y,ground(x.pos+forward*(i*.5f)+side*(j*.5f)));
-            addBuilding(type,x.level,x.owner,floor,x.yaw,x.yaw,
+            addBuilding(type,x.level,x.owner,floor,x.yaw,x.yaw+(type==BuildingType::Radar?time_*.8f:0),
                         {x.damage,x.done<1 ? x.done*models_.heights[x.building][x.level] : 1000,0,time_},kBuildingDetail);
         }
         if (x.unit >= 0 && w.data().units[static_cast<size_t>(x.unit)].flies()) addAircraft(models_.unit(static_cast<UnitType>(x.unit), x.level), x.owner, at, x.yaw, 0, 0, true, w.data().units[static_cast<size_t>(x.unit)].hovers() ? 0.6f : 0, {x.damage, 1000, 0, 0});
@@ -1327,7 +1327,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
             const Vector3 dir = Vector3Normalize(Vector3Subtract(to, at));
             const Unit* shooter = w.unit(e.id);
             const Building* post = w.building(e.id);
-            const Vector2 gun = shooter ? models_.unit(shooter->type, shooter->level).muzzle : post ? models_.buildings[static_cast<size_t>(post->type)].muzzle : Vector2{0.3f, 0.36f};
+            const Vector2 gun = shooter ? models_.unit(shooter->type, shooter->level).muzzle : post ? models_.building(post->type,post->level).muzzle : Vector2{0.3f, 0.36f};
             if (shooter) {  // from the turret, wherever it sits
                 const Vec2 pivot = direction(shooter->heading) * models_.unit(shooter->type, shooter->level).headX;
                 at.x += pivot.x; at.z += pivot.y;
@@ -1447,7 +1447,7 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
         if (!b.alive || !b.done() || (!all && !w.sees(me, b))) continue;
         const Vector3 at{b.pos.x, ground(b.pos), b.pos.y};
         if (!noted(at, 3)) continue;
-        for (const Vent& vent : models_.buildings[static_cast<size_t>(b.type)].vents) {
+        for (const Vent& vent : models_.building(b.type,b.level).vents) {
             const Vector3 p = Vector3Add(at, vent.at);
             if (vent.kind == Vent::Steam && rnd() < 0.45f) puff(p, {rnd(0.16f, 0.34f), rnd(0.42f, 0.62f), rnd(-0.08f, 0.04f)}, rnd(1.8f, 2.8f), rnd(0.32f, 0.42f), 0.17f, {255, 255, 255, 88}, false);
             if (vent.kind == Vent::Smoke && !b.queue.empty() && rnd() < 0.5f) puff(p, {rnd(0.2f, 0.4f), rnd(0.5f, 0.7f), rnd(-0.08f, 0.04f)}, 2.6f, 0.12f, 0.30f, smokeTone(rnd(110, 150), 80), false);
@@ -1530,7 +1530,7 @@ void Renderer::loose(const World& w, float alpha, float dt) {
             if (p.weapon.warhead == Warhead::Torpedo) return Vector3{q.x, 0.004f, q.y};
             const Building* post = w.building(p.source);
             const Unit* goal = w.unit(p.target);
-            const float a = ground(p.from) + (p.high > 1 ? p.high + 0.12f : post ? models_.buildings[static_cast<size_t>(post->type)].muzzle.y : 0.4f);
+            const float a = ground(p.from) + (p.high > 1 ? p.high + 0.12f : post ? models_.building(post->type,post->level).muzzle.y : 0.4f);
             const float b = goal && goal->aloft() ? unitHeight(*goal, alpha) + 0.2f : ground(p.to) + (p.low > 1 ? p.low + 0.2f : 0.2f);
             const float lift = p.weapon.warhead == Warhead::Bomb ? 0 : p.arc ? distance(p.from, p.to) * 0.9f * k * (1 - k) : post && p.weapon.warhead == Warhead::AntiAir ? 2.6f * k * (1 - k) : p.weapon.warhead == Warhead::SeaMissile ? 1.5f * k * (1 - k) : 0;
             return Vector3{q.x, (p.weapon.warhead == Warhead::Bomb ? mix(a, b, k * k) : mix(a, b, k)) + lift, q.y};
