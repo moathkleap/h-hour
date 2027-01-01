@@ -7,7 +7,9 @@
 #include <functional>
 #include <thread>
 
-void Models::build(const std::function<void(float)>& told) {
+#include "VehicleAsset.h"
+
+void Models::build(const gc::GameData& data, const std::string& dir, const std::function<void(float)>& told) {
     struct Job { std::function<void(Builder&)> make; Mesh* out; float coarse; bool ground; float reach; Builder b; };
     std::vector<Job> jobs;
     jobs.reserve(640);
@@ -30,7 +32,13 @@ void Models::build(const std::function<void(float)>& told) {
     for (size_t i = 0; i < units.size(); ++i) {
         const gc::UnitType t = static_cast<gc::UnitType>(i);
         const float reach = gc::GameData::ship(t) ? 0.12f : 0.22f, least = i < 2 ? 0.03f : 0.06f;
-        for (int tier = 0; tier <= kTiers; ++tier) pair(tier ? better[i][static_cast<size_t>(tier - 1)] : units[i], vehiclePlans()[i], reach, least, t, tier);
+        for (int tier = 0; tier <= kTiers; ++tier) {
+            Pair& slot = tier ? better[i][static_cast<size_t>(tier - 1)] : units[i];
+            const auto& plan = vehiclePlans()[i];
+            if (plan.head && data[t].turret && data[t].tech <= tier + 1 &&
+                loadVehicle(slot, plan, dir + "/models/" + data[t].id + "/L" + std::to_string(tier + 1))) continue;
+            pair(slot, plan, reach, least, t, tier);
+        }
     }
     for (size_t i = 0; i < buildings.size(); ++i) pair(buildings[i], structurePlans()[i], 0.5f, 0.11f);
     for (size_t i = 0; i < buildings.size(); ++i)

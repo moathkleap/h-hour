@@ -296,7 +296,7 @@ void Game::drawArsenal(Rectangle box) {
         for(int l=1;l<=kLevels;++l) {
             const auto& d=data_.at(t,l);
             const Rectangle r{x+title+(l-1)*col,y,col-4,51};
-            if(l<d.tech) { ui_.label("—",r.x+r.width/2,y+14,14,theme::dim,Ui::Centre);continue; }
+            if(l<d.tech) { ui_.label("-",r.x+r.width/2,y+14,14,theme::dim,Ui::Centre);continue; }
             const Cell& c=grid[int(t)][l];
             const bool locked=l>p.tech, chosen=t==choice_ && l==choiceLevel_;
             const std::string id="model:"+d.id+":"+std::to_string(l);
@@ -334,6 +334,11 @@ void Game::drawArsenal(Rectangle box) {
         cell.remaining>=0?pick("المتبقي لأول وحدة ","First ready in ")+text::seconds(cell.remaining):pick("متاح للإنتاج","Ready to produce");
     ui_.label(note,x,bottom+53,15,factory?theme::green:theme::amber);
     const float end=x+width;
+    const float available = width - 314 - 360;
+    if (render_.preview().id && available > 60) {
+        const float w = std::min(150.f, available);
+        ui_.image(render_.preview(), {end-320-w,bottom,w,w*.625f});
+    }
     if(ui_.button("batch-minus","-",{end-314,bottom+2,46,40},20)) batch_=std::max(1,batch_-1);
     ui_.label(std::to_string(batch_),end-239,bottom+8,20,theme::gold,Ui::Centre);
     if(ui_.button("batch-plus","+",{end-211,bottom+2,46,40},20)) batch_=std::min(World::kQueueMax,batch_+1);

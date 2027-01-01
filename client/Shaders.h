@@ -370,6 +370,7 @@ flat in float layer;
 flat in vec3 extra;
 in float cloud;
 out vec4 finalColor;
+uniform sampler2D texture0;        // embedded GLB base colour
 uniform vec4 colDiffuse;           // team colour
 uniform sampler2DArray matColour;  // colour, gloss
 uniform sampler2DArray matDetail;  // normal, shade, metal
@@ -382,6 +383,10 @@ void main() {
     if (missing(lpos, extra.y)) discard;
 #endif
     vec4 skin = texture(matColour, vec3(uv, layer)), fine = texture(matDetail, vec3(uv, layer));
+    if (layer < 0.0) {
+        skin = vec4(texture(texture0, uv).rgb, 0.38);
+        fine = vec4(0.5, 0.5, 1.0, 0.36);
+    }
     vec3 n = normalize(nrm), c = pow(tint.rgb * skin.rgb, vec3(2.2)), glow = vec3(0);
     float gloss = skin.a, metal = fine.a, ao = open * mix(1.0, fine.b, 0.8);
 

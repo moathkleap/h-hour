@@ -631,13 +631,14 @@ void Game::untrain(UnitType t) {
     const Building* best = nullptr;
     for (const Building& b : world_->buildings()) {
         if (!b.alive || b.owner != me_) continue;
-        if (std::any_of(b.queue.begin(), b.queue.end(), [&](const QueueItem& q) { return q.type == t; }) && (!best || b.queue.size() > best->queue.size())) best = &b;
+        if (std::any_of(b.queue.begin(), b.queue.end(), [&](const QueueItem& q) { return q.type == t && (!model_ || q.level == modelFor(t)); }) && (!best || b.queue.size() > best->queue.size())) best = &b;
     }
     if (!best) return;
     Command c;
     c.type = CommandType::CancelProduction;
     c.target = best->id;
     c.what = static_cast<uint8_t>(t);
+    c.cx = modelFor(t);
     send(c);
 }
 
@@ -1049,6 +1050,8 @@ Game::Exit Game::frame(float dt, float realDt) {
     glanceAtNews(dt);
     camera_ = eye().camera();
 
+    if (levels_ && arsenal_ && !paused_ && !world_->over())
+        render_.turntable(choice_, choiceLevel_, me_, std::fmod(static_cast<float>(GetTime()), 8.f) * (2 * kPi / 8));
     render_.begin(*world_, eye(), alpha_, halted() ? 0 : dt, me_, reveal_);
     if (shot_) markSides(shot_->at);
     else drawMarks(alpha_);
@@ -1515,7 +1518,7 @@ int Game::trainTile(UnitType type, Rectangle r) {
     for (const Building& b : world_->buildings()) {
         if (!b.alive || b.owner != me_) continue;
         for (size_t q = 0; q < b.queue.size(); ++q)
-            if (b.queue[q].type == type) { ++queued; if (static_cast<int>(q) < world_->def(b).lines) progress = std::max(progress, b.queue[q].progress); }
+            if (b.queue[q].type == type && (!model_ || b.queue[q].level == modelFor(type))) { ++queued; if (static_cast<int>(q) < world_->def(b).lines) progress = std::max(progress, b.queue[q].progress); }
     }
     return tile("train:" + d.id, r, render_.icon(type), high ? text::money(d.cost) : text::level(d.tech), open && me.ledger.balance() >= d.cost, progress, queued);
 }
@@ -1955,6 +1958,7 @@ bool Game::compare(double have, const std::string& op, double want) {
 
 double Game::metric(const std::string& n) const {
     const Player& me = world_->player(me_);
+    if (n == "previewLevel") return levels_ && arsenal_ && render_.preview().id ? choiceLevel_ : 0;
     if (n == "landmarks") return render_.landmarkCount();
     if (n == "ceremony") return render_.ceremony;
     if (n == "money") return static_cast<double>(me.ledger.balance()) / kCredit;

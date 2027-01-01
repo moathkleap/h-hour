@@ -44,7 +44,7 @@ inline constexpr int kTiers = gc::kLevels - 1;
 inline int tierOf(int level) { return level > gc::kLevels ? gc::kLevels - 1 : level > 1 ? level - 1 : 0; }
 
 struct Models {
-    struct Shape { Mesh fine{}, coarse{}; };  // coarse is drawn from far away
+    struct Shape { Mesh fine{}, coarse{}; Texture2D skin{}; };  // coarse is drawn from far away
     struct Pair { Shape body, head; bool hasHead = false; float headX = 0, headY = 0, height = 0; std::vector<Vent> vents; Vector2 muzzle{}; };
     std::array<Pair, gc::kUnitTypes> units;
     std::array<std::array<Pair, kTiers>, gc::kUnitTypes> better;  // the same units at higher levels
@@ -54,5 +54,5 @@ struct Models {
     std::vector<Shape> town;  // in the order of townPlans()
     std::array<Shape, 3> rocks;
     Shape flag, shrub, palm, well, shell, missile, bomb, torpedo, crane, outriggers, footing;
-    void build(const std::function<void(float)>& told);  // needs the graphics window; `told` hears how far it is, 0 to 1
+    void build(const gc::GameData& data, const std::string& dir, const std::function<void(float)>& told);  // needs the graphics window; `told` hears how far it is, 0 to 1
 };

@@ -70,6 +70,8 @@ public:
     static Color teamColor(gc::PlayerId p);
     static constexpr size_t kTones = 8;
     static std::string toneName(gc::PlayerId p);
+    void turntable(gc::UnitType type, int level, gc::PlayerId owner, float angle);
+    const Texture2D& preview() const { return preview_.texture; }
     void iconsFor(gc::PlayerId p);             // the pictures on the buttons in the colour of this player
     static std::array<uint8_t, kTones> tones;  // which colour each player has: in a match online, that of the seat in the room
 
@@ -179,6 +181,8 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Scorch> scorches_;
     std::map<gc::EntityId, Remembered> remembered_;
+    RenderTexture2D preview_{};
+    Shader previewShader_{};
     uint8_t iconTone_ = 0;
     std::array<RenderTexture2D, gc::kUnitTypes> unitIcons_{};
     std::array<RenderTexture2D, gc::kBuildingTypes> buildingIcons_{};

@@ -184,7 +184,7 @@ std::string Renderer::load(const World& world, const std::string& dir, bool rich
     double since = GetTime();
     std::string took;
     const auto mark = [&](const char* what) { const double now = GetTime(); took += std::string(" ") + what + " " + text::fixed(static_cast<float>(now - since)); since = now; };
-    models_.build(part(0, 0.5f));
+    models_.build(world.data(), dir, part(0, 0.5f));
     mark("models");
     const Image ground = LoadImage((dir + "/map/albedo.png").c_str());
     albedo_ = LoadTextureFromImage(ground);
@@ -545,7 +545,34 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
     for (size_t i = 0; i < buildingIcons_.size(); ++i) buildingIcons_[i] = shoot(models_.buildings[i], buildingSize[i], models_.buildings[i].height * 0.36f);
     batches_.clear();
     objectShader_ = usual;
-    UnloadShader(plain);
+    if (previewShader_.id) UnloadShader(previewShader_);
+    previewShader_ = plain;
+}
+
+// Draw the selected production model using the same mesh and material as the field.
+void Renderer::turntable(UnitType type, int level, PlayerId owner, float angle) {
+    if (!preview_.id) preview_ = LoadRenderTexture(384, 240);
+    if (!IsRenderTextureValid(preview_)) return;
+    const auto& p = models_.unit(type, level);
+    const bool ship = GameData::ship(type);
+    const bool squad = type == UnitType::Rifle || type == UnitType::AntiTank || type == UnitType::Scout || type == UnitType::Sentinel;
+    const float size = squad ? .70f : ship ? 1.75f : 1.38f;
+    Camera3D cam{{size * 1.6f, size * 0.92f, size}, {0, ship ? .10f : .24f, 0}, {0,1,0}, 34, CAMERA_PERSPECTIVE};
+    const auto saved = objectShader_;
+    objectShader_ = {previewShader_, previewShader_};
+    materials_.attach(previewShader_);
+    rlSetClipPlanes(.05, 100);
+    BeginTextureMode(preview_);
+    ClearBackground(BLANK);
+    BeginMode3D(cam);
+    setUniforms(previewShader_, cam.position, size, false, false);
+    batches_.clear();
+    addPair(p, owner, {0,0,0}, angle, angle, false, {0, ship ? 2000.f : 1000.f, 0, 0});
+    flush();
+    batches_.clear();
+    EndMode3D();
+    EndTextureMode();
+    objectShader_ = saved;
 }
 
 // ---------------------------------------------------------------- per frame
@@ -850,7 +877,10 @@ void Renderer::flush(bool shadow) {
         if (b.at.empty()) continue;
         mat.shader = (shadow ? depthShader_ : objectShader_)[b.unfinished];
         mat.maps[0].color = teamColor(b.owner);
+        const Texture2D saved = mat.maps[0].texture;
+        if (!shadow && b.shape->skin.id) mat.maps[0].texture = b.shape->skin;
         DrawMeshInstanced(b.coarse || shadow ? b.shape->coarse : b.shape->fine, mat, b.at.data(), static_cast<int>(b.at.size()));
+        mat.maps[0].texture = saved;
     }
 }
 
@@ -1242,9 +1272,9 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
             const Vector3 dir = Vector3Normalize(Vector3Subtract(to, at));
             const Unit* shooter = w.unit(e.id);
             const Building* post = w.building(e.id);
-            const Vector2 gun = shooter ? models_.units[static_cast<size_t>(shooter->type)].muzzle : post ? models_.buildings[static_cast<size_t>(post->type)].muzzle : Vector2{0.3f, 0.36f};
+            const Vector2 gun = shooter ? models_.unit(shooter->type, shooter->level).muzzle : post ? models_.buildings[static_cast<size_t>(post->type)].muzzle : Vector2{0.3f, 0.36f};
             if (shooter) {  // from the turret, wherever it sits
-                const Vec2 pivot = direction(shooter->heading) * models_.units[static_cast<size_t>(shooter->type)].headX;
+                const Vec2 pivot = direction(shooter->heading) * models_.unit(shooter->type, shooter->level).headX;
                 at.x += pivot.x; at.z += pivot.y;
             }
             if (e.warhead == Warhead::Torpedo) { splash(e.pos + Vec2{dir.x, dir.z} * gun.x, 0.35f); break; }
@@ -1329,13 +1359,13 @@ void Renderer::onTick(const World& w, PlayerId me, bool all) {
                     puff({p.x, 0.035f, p.y}, {ahead.x * u.speed * 0.4f + side.x * s * 0.35f, 0.2f * way, ahead.y * u.speed * 0.4f + side.y * s * 0.35f}, rnd(0.4f, 0.7f), 0.05f + 0.05f * way, 0.16f, {240, 246, 250, static_cast<unsigned char>(70 + 90 * way)}, false);
                 }
             if (rnd() < 0.25f + 0.35f * way)
-                for (const Vent& vent : models_.units[static_cast<size_t>(u.type)].vents) {
+                for (const Vent& vent : models_.unit(u.type, u.level).vents) {
                     const Vec2 p = u.pos + ahead * vent.at.x;
                     puff({p.x, vent.at.y, p.y}, {rnd(0.2f, 0.35f), rnd(0.25f, 0.4f), rnd(-0.1f, 0)}, rnd(1.0f, 1.8f), 0.07f, 0.2f, smokeTone(rnd(120, 160), 46), false);
                 }
         } else if (w.pumping(u)) {  // the engine under load
             if (rnd() < 0.4f)
-                for (const Vent& vent : models_.units[static_cast<size_t>(u.type)].vents) {
+                for (const Vent& vent : models_.unit(u.type, u.level).vents) {
                     const Vec2 ahead = direction(u.heading), p = u.pos + ahead * vent.at.x + Vec2{-ahead.y, ahead.x} * vent.at.z;
                     puff({p.x, at.y + vent.at.y, p.y}, {rnd(0.15f, 0.3f), rnd(0.35f, 0.55f), rnd(-0.06f, 0.04f)}, rnd(0.9f, 1.5f), 0.05f, 0.18f, smokeTone(rnd(86, 128), 92), false);
                 }
@@ -1435,7 +1465,7 @@ void Renderer::loose(const World& w, float alpha, float dt) {
     for (Batch& b : batches_) b.at.clear();
     const auto pivot = [&](const Projectile& p) {  // guns and launchers of ships sit far from the middle
         const Unit* u = w.unit(p.source);
-        return u && w.data()[u->type].floats() ? direction(u->heading) * models_.units[static_cast<size_t>(u->type)].headX : Vec2{};
+        return u && w.data()[u->type].floats() ? direction(u->heading) * models_.unit(u->type, u->level).headX : Vec2{};
     };
     for (const Projectile& p : w.projectiles()) {
         if (p.duration <= 0) continue;

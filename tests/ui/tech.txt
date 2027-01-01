@@ -52,6 +52,17 @@ wait 1
 press production-model
 sim 40
 sim 20
+press levels
+wait 2
+press arsenal
+wait 2
+press model:mbt:2
+wait 3
+expect previewLevel == 2
+shot OUT/production_mbt2.png
+wait 1
+press closelevels
+wait 2
 press train:mbt
 wait 1
 sim 25
