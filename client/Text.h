@@ -76,6 +76,8 @@ inline std::string about(gc::UnitType t) {
     case UnitType::Frigate: return pick("صواريخ ضد السفن والطائرات والغواصات", "Missiles for ships, aircraft and submarines");
     case UnitType::Destroyer: return pick("مدافع بعيدة تقصف الساحل والسفن", "Long guns for the shore and for ships");
     case UnitType::Submarine: return pick("خفية، طوربيدات ضد السفن فقط", "Unseen, torpedoes against ships only");
+    case UnitType::ScoutDrone: return pick("استطلاع جوي بلا تسليح، تعود للتزود بالوقود", "Unarmed aerial scout. Returns to refuel.");
+    case UnitType::SeaDrone: return pick("تمسح الساحل وتكشف الغواصات دون تسليح", "Unarmed coastal scout with sonar.");
     case UnitType::Extractor: return pick("تسحب النفط من أي بئر حرة وتبيعه وحدها", "Draws oil at any free well and sells it");
     case UnitType::LandingShip: return pick("تنقل القوات وتنزلها على الساحل", "Carries troops and lands them on a shore");
     default: return "";

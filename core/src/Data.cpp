@@ -10,7 +10,7 @@ constexpr const char* kArmorNames[] = {"infantry", "light", "heavy", "building",
 constexpr const char* kWarheadNames[] = {"bullet", "autocannon", "cannon", "missile", "shell", "antiair", "bomb", "torpedo", "seamissile"};
 constexpr const char* kMoveNames[] = {"foot", "wheeled", "tracked", "air", "ship"};
 constexpr const char* kUnitNames[] = {"rifle", "antitank", "recon", "ifv", "mbt", "artillery", "tanker", "antiair", "helicopter", "fighter", "bomber",
-                                      "patrolboat", "frigate", "destroyer", "submarine", "landingship", "extractor"};
+                                      "patrolboat", "frigate", "destroyer", "submarine", "landingship", "extractor", "scoutdrone", "seadrone"};
 constexpr const char* kBuildingNames[] = {"hq", "power", "barracks", "factory", "logistics",
                                           "radar", "research", "repair", "turret", "oilpump", "refinery", "airbase", "sam", "shipyard"};
 
@@ -157,7 +157,7 @@ std::string GameData::load(std::string_view unitsCsv, std::string_view buildings
         d.sonar = r.num("sonar"); d.hold = static_cast<int>(r.num("hold"));
         d.weapon = readWeapon(r);
         if (d.flies() != (d.armor == Armor::Helicopter || d.armor == Armor::Jet)) r.fail("armor", "helicopter and jet are for aircraft, and only for them");
-        if (d.flies() && (d.ammo < 1 || d.fuel <= 0 || d.turnRate <= 0 || !d.weapon.armed())) r.fail("ammo", "an aircraft needs a weapon, ammunition and fuel");
+        if (d.flies() && (d.fuel <= 0 || d.turnRate <= 0 || (i == static_cast<int>(UnitType::ScoutDrone) ? d.ammo != 0 || d.weapon.armed() : d.ammo < 1 || !d.weapon.armed()))) r.fail("ammo", "invalid aircraft fuel, turn rate or armament");
         if (d.floats() != (d.armor == Armor::Ship || d.armor == Armor::Submarine)) r.fail("armor", "ship and submarine are for vessels, and only for them");
         if (d.hold < 0 || d.hold > 16 || (d.hold > 0 && (!d.floats() || d.weapon.armed()))) r.fail("hold", "only an unarmed ship carries troops, 16 at most");
         if (d.sonar < 0 || d.sonar > 30) r.fail("sonar", "out of range");

@@ -2961,6 +2961,35 @@ void levels_global_research_preserves_orders() {
     CHECK(funds - w.player(0).ledger.balance() == gData.at(BuildingType::Barracks, kLevels).cost);
 }
 
+void levels_scout_drones_launch_at_two() {
+    World w(gData, gMap, coast("jeddah", "riyadh", 50000 * kCredit));
+    for (int i = 0; i < 3; ++i) give(w, 0, BuildingType::Power);
+    give(w, 0, BuildingType::Factory);
+    const auto air = give(w, 0, BuildingType::AirBase);
+    const auto fly = on(CommandType::Produce, air, static_cast<uint8_t>(UnitType::ScoutDrone));
+    CHECK(w.execute(0, fly) == Result::NeedsTech);
+    CHECK(gData[UnitType::SeaDrone].tech == 2 && gData[UnitType::PatrolBoat].tech == 2);
+    w.grant(0, 2);
+    CHECK(placeYard(w, 0, "jeddah"));
+    run(w, 27);
+    const auto port = find(w, 0, BuildingType::Shipyard)->id;
+    CHECK(w.execute(0, on(CommandType::Produce, port, static_cast<uint8_t>(UnitType::SeaDrone))) == Result::Ok);
+    CHECK(w.execute(0, fly) == Result::Ok);
+    run(w, 16);
+    EntityId drone = 0, boat = 0;
+    for (const Unit& u : w.units()) if (u.alive && u.owner == 0) {
+        if (u.type == UnitType::ScoutDrone) drone = u.id;
+        if (u.type == UnitType::SeaDrone) boat = u.id;
+    }
+    CHECK(drone && boat);
+    CHECK(!w.def(*w.unit(drone)).weapon.armed() && !w.def(*w.unit(boat)).weapon.armed());
+    CHECK(w.execute(0, unitsTo(CommandType::Move, {drone}, kOffJeddah)) == Result::Ok);
+    CHECK(w.execute(0, unitsTo(CommandType::Move, {boat}, kOffJeddah)) == Result::Ok);
+    run(w, 12);
+    CHECK(w.unit(drone)->aloft() && w.unit(drone)->fuel < gData[UnitType::ScoutDrone].fuel);
+    CHECK(gMap.region(MoveClass::Ship, gMap.index(w.unit(boat)->pos)) != 0);
+}
+
 void levels_cost_more_and_give_more() {
     Money research = 0;
     for (int l = 2; l <= kLevels; ++l) { CHECK(gData.levels[static_cast<size_t>(l)].research > research); research = gData.levels[static_cast<size_t>(l)].research; }
@@ -3948,7 +3977,7 @@ const Test kTests[] = {
     T(economy_books_always_balance), T(economy_cannot_overspend), T(economy_upkeep_shortfall_weakens_the_army), T(economy_logistics_centres_have_diminishing_returns),
     T(base_construction_requirements_and_time), T(base_placement_rules), T(base_low_power_slows_production),
     T(base_production_cancel_sell_and_queue_limit), T(base_technology_unlocks_tanks),
-    T(levels_global_research_preserves_orders), T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
+    T(levels_global_research_preserves_orders), T(levels_scout_drones_launch_at_two), T(levels_cost_more_and_give_more), T(levels_open_buildings_and_units), T(levels_buildings_are_upgraded_for_money_and_time), T(levels_pass_from_the_building_to_its_units),
     T(levels_bring_abilities), T(levels_do_not_win_by_themselves), T(levels_are_used_by_the_opponent),
     T(security_forged_commands_are_refused), T(security_stale_ids_do_not_reach_new_units),
     T(move_across_the_country_by_road), T(move_mountains_stop_vehicles_but_not_infantry), T(move_whole_map_search_is_quick), T(move_large_group_arrives_without_overlap), T(move_to_water_goes_to_the_shore),

@@ -308,7 +308,7 @@ bool World::review(Plan& p) {
     for (const Unit* u : troops) middle = middle + u->pos * (1 / static_cast<float>(troops.size()));
     if (!passes && !homeward)
         for (Unit* u : wing) {
-            if (u->flight == Flight::Parked ? !ready(*u) : u->order.type == OrderType::Retreat || u->ammo < 1) { u->duty = u->flight == Flight::Parked ? Duty::Wait : Duty::March; continue; }
+            if (u->flight == Flight::Parked ? !ready(*u) : u->order.type == OrderType::Retreat || (def(*u).ammo && u->ammo < 1)) { u->duty = u->flight == Flight::Parked ? Duty::Wait : Duty::March; continue; }
             const Weapon& w = def(*u).weapon;
             if (u->order.type == OrderType::Attack && (unit(u->order.target) || building(u->order.target))) { u->duty = Duty::Fight; continue; }
             Foe* best = nullptr;

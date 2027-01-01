@@ -9,7 +9,7 @@
 
 namespace gc {
 
-enum class UnitType : uint8_t { Rifle, AntiTank, Recon, Ifv, Mbt, Artillery, Tanker, AntiAir, Helicopter, Fighter, Bomber, PatrolBoat, Frigate, Destroyer, Submarine, LandingShip, Extractor, Count };  // new ones go to the end: saved battles store the number
+enum class UnitType : uint8_t { Rifle, AntiTank, Recon, Ifv, Mbt, Artillery, Tanker, AntiAir, Helicopter, Fighter, Bomber, PatrolBoat, Frigate, Destroyer, Submarine, LandingShip, Extractor, ScoutDrone, SeaDrone, Count };  // new ones go to the end: saved battles store the number
 enum class BuildingType : uint8_t { Hq, Power, Barracks, Factory, Logistics, Radar, Research, Repair, Turret, OilPump, Refinery, AirBase, Sam, Shipyard, Count };
 enum class Armor : uint8_t { Infantry, Light, Heavy, Building, Helicopter, Jet, Ship, Submarine, Count };  // Helicopter and Jet only while in the air
 enum class Warhead : uint8_t { Bullet, Autocannon, Cannon, Missile, Shell, AntiAir, Bomb, Torpedo, SeaMissile, Count };
@@ -102,7 +102,7 @@ struct GameData {
     bool harmsGround(const Weapon& w) const { return harms(w, Armor::Light) || harms(w, Armor::Infantry); }
     bool harmsShips(const Weapon& w) const { return harms(w, Armor::Ship) || harms(w, Armor::Submarine); }
 
-    static bool ship(UnitType t) { return t >= UnitType::PatrolBoat && t <= UnitType::LandingShip; }  // for what is prepared before the rules are read
+    static bool ship(UnitType t) { return (t >= UnitType::PatrolBoat && t <= UnitType::LandingShip) || t == UnitType::SeaDrone; }  // for what is prepared before the rules are read
 
     // Returns an empty string on success, otherwise a message naming the bad row and column.
     std::string load(std::string_view unitsCsv, std::string_view buildingsCsv, std::string_view damageCsv, std::string_view levelsCsv);

@@ -145,7 +145,7 @@ void World::flyMission(Unit& u) {
         const bool based = base || takePad(u);
         base = building(u.base);
         const float home = base ? distance(u.pos, base->pos) / d.speed * 1.25f + 9 : 0;
-        if (based && (u.ammo < 1 || u.fuel < home)) u.order = {OrderType::Retreat, u.pos, u.pos, 0, 0};
+        if (based && ((d.ammo && u.ammo < 1) || u.fuel < home)) u.order = {OrderType::Retreat, u.pos, u.pos, 0, 0};
     }
 
     Aim a{};

@@ -513,6 +513,48 @@ void antiairHead(Builder& b) {
 
 }  // namespace
 
+// Coaxial survey helicopter. The main rotor uses the existing independent heading.
+static void scoutDrone(Builder& b) {
+    b.tube({-0.21f, 0.19f, 0}, {0.12f, 0.19f, 0}, 0.04f, 0.108f, own(kWhite), 12);
+    b.ball({0.12f, 0.19f, 0}, 0.107f, own(kWhite), 12, 0.91f);
+    b.tube({0, 0.23f, 0}, {0, 0.34f, 0}, 0.042f, 0.022f, kSteelDark);
+    b.tube({-0.17f, 0.2f, 0}, {-0.38f, 0.245f, 0}, 0.035f, 0.014f, kSteel);
+    b.box({-0.35f, 0.185f, 0}, {0.065f, 0.12f, 0.018f}, own(kWhite), 0.005f);
+    b.ball({0.146f, 0.092f, 0}, 0.057f, kSteelDark);
+    b.tube({0.18f, 0.09f, 0}, {0.214f, 0.08f, 0}, 0.031f, 0.026f, kDarkGlass);
+    for (float s : {-1.f, 1.f}) {
+        b.tube({-0.165f, 0.015f, s*0.102f}, {0.17f, 0.015f, s*0.102f}, 0.009f, 0.009f, kSteelDark);
+        for (float x : {-0.08f, 0.08f})
+            b.tube({x, 0.16f, s*0.04f}, {x, 0.016f, s*0.102f}, 0.012f, 0.008f, kSteel);
+        b.ball({0.09f, 0.19f, s*0.104f}, 0.014f, s > 0 ? Paint{255,52,28,Glass,64} : Paint{40,255,144,Glass,64});
+    }
+}
+
+static void scoutRotor(Builder& b) {
+    b.ball({0,0,0}, 0.035f, kSteelDark);
+    for (float s : {-1.f, 1.f}) {
+        b.box({s*0.208f, 0, 0}, {0.41f, 0.009f, 0.038f}, kSteelDark, 0.003f);
+        b.box({s*0.406f, 0.001f, 0}, {0.034f, 0.01f, 0.039f}, kYellow, 0.002f);
+    }
+}
+
+// Twin wave-piercing hulls, sensor mast and a low, unmanned instrument deck.
+static void seaDrone(Builder& b) {
+    for (float s : {-1.f, 1.f}) {
+        const float z = s*0.126f;
+        b.tube({-0.32f,0.014f,z}, {0.19f,0.014f,z}, 0.062f, 0.068f, own(kWhite), 10);
+        b.tube({0.19f,0.014f,z}, {0.39f,0.05f,z}, 0.068f, 0.009f, own(kWhite), 10);
+        b.tube({-0.32f,0,z}, {-0.36f,0,z}, 0.039f, 0.029f, kSteelDark);
+        b.box({-0.04f,0.074f,z}, {0.37f,0.014f,0.026f}, kYellow,0.003f);
+    }
+    b.box({-0.035f,0.045f,0}, {0.41f,0.057f,0.257f}, own(kSteel),0.016f);
+    b.box({0,0.102f,0}, {0.206f,0.065f,0.146f}, kWhite,0.018f);
+    b.tube({-0.05f,0.155f,0}, {-0.05f,0.28f,0}, 0.024f,0.011f,kSteelDark);
+    b.ball({-0.05f,0.28f,0},0.041f,kWhite,12,0.72f);
+    b.ball({0.092f,0.158f,0},0.033f,kDarkGlass);
+    b.ball({-0.05f,0.316f,0},0.012f,{255,170,60,Glass,64});
+}
+
 const std::vector<ModelPlan>& vehiclePlans() {
     static const std::vector<ModelPlan> plans = [] {
         std::vector<ModelPlan> p = {
@@ -528,6 +570,8 @@ const std::vector<ModelPlan>& vehiclePlans() {
         };
         p.insert(p.end(), shipPlans().begin(), shipPlans().end());
         p.push_back({extractor, extractorHead, kPumpX, kPumpY, 1.0f, {{{-0.3f, 0.46f, -0.12f}, Vent::Smoke}}});
+        p.push_back({scoutDrone, scoutRotor, 0, 0.34f, 0.4f, {}});
+        p.push_back({seaDrone, nullptr, 0, 0, 0.33f, {}});
         return p;
     }();
     return plans;

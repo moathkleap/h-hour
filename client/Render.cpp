@@ -502,7 +502,7 @@ void Renderer::makeIcons(const std::function<void(float)>& told) {
         SetTextureFilter(rt.texture, TEXTURE_FILTER_TRILINEAR);
         return rt;
     };
-    const std::array<float, kUnitTypes> unitSize{0.78f, 0.70f, 1.05f, 1.2f, 1.5f, 1.65f, 1.4f, 1.15f, 1.35f, 1.3f, 1.45f, 0.72f, 1.26f, 1.52f, 1.2f, 1.24f, 1.62f};
+    const std::array<float, kUnitTypes> unitSize{0.78f, 0.70f, 1.05f, 1.2f, 1.5f, 1.65f, 1.4f, 1.15f, 1.35f, 1.3f, 1.45f, 0.72f, 1.26f, 1.52f, 1.2f, 1.24f, 1.62f, 0.94f, 0.88f};
     for (size_t i = 0; i < unitIcons_.size(); ++i) unitIcons_[i] = shoot(models_.units[i], unitSize[i], i < 2 ? 0.17f : i == static_cast<size_t>(UnitType::AntiAir) ? 0.33f : GameData::ship(static_cast<UnitType>(i)) ? unitSize[i] * 0.05f : i == static_cast<size_t>(UnitType::Extractor) ? 0.36f : 0.24f, GameData::ship(static_cast<UnitType>(i)));
     told(0.5f);
     const std::array<float, kBuildingTypes> buildingSize{5.0f, 2.7f, 3.4f, 4.5f, 3.7f, 3.0f, 3.6f, 3.5f, 2.5f, 2.5f, 4.7f, 6.3f, 2.4f, 4.9f};

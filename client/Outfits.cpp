@@ -174,6 +174,14 @@ void land(Builder& b, gc::UnitType t, int tier, bool head) {
 void outfit(Builder& b, gc::UnitType t, int tier, bool head) {
     using gc::UnitType;
     if (tier <= 0) return;
+    if (t == UnitType::ScoutDrone || t == UnitType::SeaDrone) {
+        if (!head) for (int i = 0; i < tier; ++i) {
+            const float x = -0.1f + 0.05f * static_cast<float>(i);
+            const float y = t == UnitType::ScoutDrone ? 0.21f : 0.11f;
+            for (float side : {-1.f, 1.f}) b.box({x,y,side*0.079f}, {0.035f,0.03f,0.045f}, own(kSteel),0.005f);
+        }
+        return;
+    }
     if (t == UnitType::Rifle) soldiers(b, {{0.16f, 0, 0.05f}, {0, -0.17f, -0.2f}, {-0.03f, 0.17f, 0.25f}, {-0.2f, -0.02f, 0}}, tier);
     else if (t == UnitType::AntiTank) soldiers(b, {{0.12f, -0.1f, 0}, {0.02f, 0.15f, 0.12f}, {-0.18f, 0, -0.1f}}, tier);
     else if (t == UnitType::Helicopter || t == UnitType::Fighter || t == UnitType::Bomber) { if (!head) aircraft(b, t, tier); }

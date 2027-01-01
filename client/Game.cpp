@@ -1620,8 +1620,9 @@ void Game::drawSelection() {
             }
             if (d.flies()) {
                 const bool low = u.fuel < d.fuel * 0.25f;
-                ui_.label(pick("ذخيرة ", "Ammo ") + std::to_string(static_cast<int>(u.ammo)) + "/" + std::to_string(d.ammo), x + 128, y + 80, 14, u.ammo < 1 ? theme::red : theme::gold);
-                ui_.bar({x + 218, y + 88, 70, 6}, u.ammo / static_cast<float>(d.ammo), theme::gold);
+                if (!d.ammo) ui_.label(pick("استطلاع", "Recon"), x + 128, y + 80, 14, theme::blue);
+                else ui_.label(pick("ذخيرة ", "Ammo ") + std::to_string(static_cast<int>(u.ammo)) + "/" + std::to_string(d.ammo), x + 128, y + 80, 14, u.ammo < 1 ? theme::red : theme::gold);
+                if (d.ammo) ui_.bar({x + 218, y + 88, 70, 6}, u.ammo / static_cast<float>(d.ammo), theme::gold);
                 ui_.label(pick("وقود ", "Fuel ") + text::seconds(std::floor(u.fuel)), x + 300, y + 80, 14, low ? theme::red : theme::blue);
                 ui_.bar({x + 378, y + 88, 62, 6}, u.fuel / d.fuel, low ? theme::red : theme::blue);
                 if (!u.base) ui_.label(pick("بلا قاعدة جوية", "No air base"), x + 310, y + 62, 14, theme::red, Ui::Start, true);
@@ -1736,7 +1737,7 @@ void Game::drawSelection() {
                 const UnitDef& k = world_->def(u);
                 const std::string id = "pad:" + std::to_string(u.pad);
                 const bool hover = ui_.hot(id, {bx, y + 46, 52, 46}), here = u.flight == Flight::Parked;
-                box(&render_.icon(u.type), here ? std::min(u.fuel / k.fuel, u.ammo / static_cast<float>(k.ammo)) : -1, here, hover ? theme::gold : Color{80, 90, 102, 255});
+                box(&render_.icon(u.type), here ? std::min(u.fuel / k.fuel, k.ammo ? u.ammo / static_cast<float>(k.ammo) : 1.0f) : -1, here, hover ? theme::gold : Color{80, 90, 102, 255});
                 if (hover && in_.pressed(Input::Left) && !paused_) chosen = u.id;
             }
             for (size_t q = 0; q < own->queue.size(); ++q) box(&render_.icon(own->queue[q].type), own->queue[q].progress, false, static_cast<int>(q) >= d.lines ? Color{80, 90, 102, 255} : theme::blue);

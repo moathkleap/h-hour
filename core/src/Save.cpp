@@ -55,10 +55,10 @@ void World::io(Archive& a) {
     const auto angle = [&](float& f) { a(f); a.require(std::fabs(f) < 100); };
 
     // The map and rules this battle was played on.
-    for (size_t n : {static_cast<size_t>(map_.w), static_cast<size_t>(map_.h), map_.sites.size(), map_.wells.size(), players_.size(), static_cast<size_t>(kUnitTypes), static_cast<size_t>(kBuildingTypes)}) {
+    for (size_t n : {static_cast<size_t>(map_.w), static_cast<size_t>(map_.h), map_.sites.size(), map_.wells.size(), players_.size(), static_cast<size_t>(a.version < 6 ? 16 : a.version < 11 ? 17 : kUnitTypes), static_cast<size_t>(kBuildingTypes)}) {
         uint32_t v = static_cast<uint32_t>(n);
         a(v);
-        a.require(v == n || (a.version < 6 && n == kUnitTypes && v == n - 1));  // before the oil extractor there was one type less
+        a.require(v == n);
     }
     if (!a.ok()) return;
 

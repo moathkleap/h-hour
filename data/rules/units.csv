@@ -16,3 +16,5 @@ destroyer,Destroyer,مدمرة,4,2600,34,1300,ship,ship,2.5,1.1,0.95,13,14,0,120
 submarine,Submarine,غواصة,3,2000,28,420,submarine,ship,2.3,1.2,0.8,9,8.5,0,240,5.5,0,7,torpedo,0,0,4,shipyard,0,0,0,8,0,0
 landingship,Landing Ship,سفينة إنزال,2,900,18,900,ship,ship,2.6,1.3,0.9,9,0,0,0,0,0,0,,0,0,1.5,shipyard,0,0,0,0,8,0
 extractor,Oil Extractor,آلة سحب النفط,1,900,14,520,light,wheeled,2.6,2.4,0.62,7,0,0,0,0,0,0,,0,0,1,refinery,1000,0,0,0,0,40
+scoutdrone,Scout Drone,درون استطلاع,2,420,10,120,helicopter,air,5.2,3.6,0.32,16,0,0,0,0,0,0,,0,0,1,airbase,0,0,180,0,0,0
+seadrone,Survey USV,درون استطلاع بحرية,2,380,9,160,ship,ship,4.8,3.2,0.4,14,0,0,0,0,0,0,,0,0,1,shipyard,0,0,0,9,0,0
