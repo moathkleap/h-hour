@@ -302,6 +302,9 @@ void main() {  // all kinds are worked out and one is kept, as for the ground ab
 )";
 
 inline const char* kObjectVs = GC_CLOUDS R"(
+#ifdef PREVIEW
+uniform float previewFloor;
+#endif
 in vec3 vertexPosition;
 in vec3 vertexNormal;
 in vec2 vertexTexCoord;
@@ -323,6 +326,10 @@ void main() {
     float phase = m[3].w;  // distance driven or time run
     m[0].w = 0.0; m[1].w = 0.0; m[2].w = 0.0; m[3].w = 1.0;
     vec3 p = vertexPosition, n = vertexNormal;
+#ifdef PREVIEW
+    // The buried portion of the foundation has no terrain in the gallery.
+    p.y = max(p.y, previewFloor);
+#endif
     uv = vertexTexCoord;
     if (vertexTangent.z != 0.0) {
         float turned = vertexTangent.z * phase;
@@ -370,6 +377,7 @@ flat in float layer;
 flat in vec3 extra;
 in float cloud;
 out vec4 finalColor;
+uniform sampler2D texture0;        // embedded GLB base colour
 uniform vec4 colDiffuse;           // team colour
 uniform sampler2DArray matColour;  // colour, gloss
 uniform sampler2DArray matDetail;  // normal, shade, metal
@@ -382,6 +390,10 @@ void main() {
     if (missing(lpos, extra.y)) discard;
 #endif
     vec4 skin = texture(matColour, vec3(uv, layer)), fine = texture(matDetail, vec3(uv, layer));
+    if (layer < 0.0) {
+        skin = vec4(texture(texture0, uv).rgb, 0.38);
+        fine = vec4(0.5, 0.5, 1.0, 0.36);
+    }
     vec3 n = normalize(nrm), c = pow(tint.rgb * skin.rgb, vec3(2.2)), glow = vec3(0);
     float gloss = skin.a, metal = fine.a, ao = open * mix(1.0, fine.b, 0.8);
 

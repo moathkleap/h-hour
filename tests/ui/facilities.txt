@@ -1,0 +1,83 @@
+wait 3
+press start
+wait 3
+press levels
+wait 2
+press facilities
+wait 2
+expect facilityLevel == 1
+expect facilityType == 0
+press building-level:7
+wait 2
+expect facilityLevel == 7
+shot OUT/hq7_inspect.png
+wait 1
+press building-spin
+wait 2
+expect previewSpin == 1
+press building-left
+wait 2
+expect previewSpin == 0
+press building-right
+wait 2
+press facility:research
+wait 2
+expect facilityType == 6
+shot OUT/view_research.png
+wait 1
+press facility:factory
+wait 2
+expect facilityType == 3
+press facility:barracks
+wait 2
+expect facilityType == 2
+press facility:airbase
+wait 2
+expect facilityType == 11
+shot OUT/view_airbase.png
+wait 1
+press facility:shipyard
+wait 2
+expect facilityType == 13
+shot OUT/view_shipyard.png
+wait 1
+press facility:radar
+wait 2
+expect facilityType == 5
+shot OUT/view_radar.png
+wait 1
+press facility:turret
+wait 2
+expect facilityType == 8
+press facility:sam
+wait 2
+expect facilityType == 12
+press facility:refinery
+wait 2
+expect facilityType == 10
+press facility:oilpump
+wait 2
+expect facilityType == 9
+press facility:repair
+wait 2
+expect facilityType == 7
+press facility:power
+wait 2
+expect facilityType == 1
+press facility:logistics
+wait 2
+expect facilityType == 4
+press building-level:1
+wait 2
+press facility:airbase
+wait 2
+expect facilityLevel == 2
+expect tech == 1
+key esc
+wait 2
+expect levels == 1
+expect facilityLevel == 0
+press closelevels
+wait 2
+expect queue == 0
+quit

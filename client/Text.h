@@ -87,6 +87,8 @@ inline std::string about(gc::UnitType t) {
     case UnitType::Lance: return pick("تحتاج راصداً وحماية قريبة", "Needs a spotter and close escort");
     case UnitType::Lift: return pick("تنقل ستة مشاة أو ما يعادلها", "Airlifts six squads or equivalent");
     case UnitType::Watch: return pick("مراقبة جوية وبحرية بعيدة", "Long-range air and sea patrol");
+    case UnitType::ScoutDrone: return pick("استطلاع جوي بلا تسليح، تعود للتزود بالوقود", "Unarmed aerial scout. Returns to refuel.");
+    case UnitType::SeaDrone: return pick("تمسح الساحل وتكشف الغواصات دون تسليح", "Unarmed coastal scout with sonar.");
     case UnitType::Extractor: return pick("تسحب النفط من أي بئر حرة وتبيعه وحدها", "Draws oil at any free well and sells it");
     case UnitType::LandingShip: return pick("تنقل القوات وتنزلها على الساحل", "Carries troops and lands them on a shore");
     default: return "";

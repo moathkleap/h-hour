@@ -1,0 +1,57 @@
+# Fly the level-two unarmed scout, then bring it home.
+wait 3
+press easy
+wait 1
+press start
+wait 3
+level 2
+wait 3
+press train:helicopter
+wait 1
+expect queue == 0
+press build:power
+at hq 6 0
+sim 14
+press build:radar
+at hq 6 4
+sim 18
+expect radar == 1
+look hq 44
+wait 5
+press build:airbase
+wait 1
+# Too close to the headquarters: refused, still placing.
+at hq 0 4
+wait 1
+expect placing == 1
+at hq 12 0
+wait 1
+expect placing == 0
+sim 32
+expect airbase == 1
+press units:page
+wait 1
+press train:scoutdrone
+wait 1
+expect queue == 1
+sim 13
+expect scoutdrone == 1
+expect parked == 1
+at own airbase
+wait 2
+press pad:0
+wait 1
+expect selected == 1
+expect ammo == 0
+at cell 262 165 right
+sim 8
+expect aloft == 1
+expect parked == 0
+chase scoutdrone 9
+wait 4
+shot OUT/scout_flight.png
+wait 1
+press retreat
+sim 35
+expect parked == 1
+quit

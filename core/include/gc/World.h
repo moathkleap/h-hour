@@ -1,6 +1,7 @@
 // The authoritative game state. Clients and the AI can only change it through execute(),
 // which validates every request; everything else is read-only.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <string>
@@ -106,6 +107,7 @@ struct Building {
     Vec2 pos;                           // centre
     float hp = 0, progress = 0;         // progress reaches 1 when construction is done
     uint8_t level = 1;
+    uint8_t paidLevel = 1;  // global research never adds to the cash recovered on sale
     float upgrade = -1;                 // 0..1 while the next level is under way: it does its work, but makes no units
     float turret = 0, cooldown = 0;
     EntityId target = 0;
@@ -186,7 +188,7 @@ struct Command {
     Vec2 pos;
     EntityId target = 0;          // unit or building acted on
     uint8_t what = 0;             // UnitType or BuildingType; SetRally: 1 takes the point away; SetPlan: 1 back to the rally point afterwards; Upgrade: 1 calls it off
-    int cx = 0, cy = 0;           // SetPlan: cx is the stage to begin with
+    int cx = 0, cy = 0;           // Produce: cx is model level (0 = latest), cy is batch size (0 = one). CancelProduction: cx filters the model. SetPlan: cx is the stage to begin with
     std::vector<Stage> stages;    // SetPlan
 };
 
@@ -268,7 +270,7 @@ public:
     Result ground(BuildingType t, int cx, int cy) const;  // the site itself, whoever builds there
     // Uneven or rocky ground is levelled first, and up to half of a building may stand on ground won from the sea. 0: nothing to do, 1: as much as can be done at all.
     float earthworks(BuildingType t, int cx, int cy) const;
-    Money cost(BuildingType t, int cx, int cy) const;       // with the levelling
+    Money cost(BuildingType t, int cx, int cy, int level = 1) const;       // with the levelling
     float buildTime(BuildingType t, int cx, int cy) const;  // seconds, with the levelling and the right district
     static District districtFor(BuildingType t);
     bool inDistrict(BuildingType t, int cx, int cy) const;
@@ -286,7 +288,7 @@ public:
     const BuildingDef& def(const Building& b) const { return data_.at(b.type, b.level); }
     Result canUpgrade(PlayerId p, const Building& b) const;
     Result canResearch(PlayerId p) const;  // the next level; NeedsHq: headquarters have to reach the present one first
-    Result canProduce(PlayerId p, const Building& b, UnitType t) const;
+    Result canProduce(PlayerId p, const Building& b, UnitType t, int model = 0, int quantity = 1) const;
     bool has(PlayerId p, BuildingType t) const;  // finished building of this type
     int count(PlayerId p, BuildingType t, bool includeUnfinished) const;
     float distanceTo(const Building& b, Vec2 p) const;
@@ -316,7 +318,6 @@ public:
     static constexpr Money kTradeAmidst = 100 * kCredit;  // more for a seat in the midst of its enemies
     static constexpr float kTradeSeconds = 300;     // until trade is in full swing
     static constexpr int kQueueMax = 5;
-    static constexpr int kMaxSites = 2;             // buildings under construction at once
     static constexpr float kCaptureRadius = 3.5f, kCaptureSeconds = 8;
     static constexpr int kUnitCap = 120;  // units of one player, with those on board and in production
     static constexpr int kMaxUpgrades = 2;          // buildings being raised to their next level at once

@@ -39,6 +39,7 @@ struct BuildingView {
     BuildingType type{};
     PlayerId owner = 0;
     uint16_t cx = 0, cy = 0, hp = 0, progress = 0, turret = 0;
+    uint8_t paidLevel = 1;
     uint8_t level = 1, upgrade = 0;  // 0: none under way, otherwise one more than its progress in parts of 250
     uint8_t flags = 0;  // repairing, has a rally point
     uint16_t rx = 0, ry = 0;

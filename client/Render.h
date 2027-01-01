@@ -30,6 +30,12 @@ public:
     bool rich() const { return rich_; }
     bool canBeRich() const { return able_; }
     bool wanted = false;
+    float ceremony = 0; // purely visual, never stalls simulation or remote players
+    int landmarkCount() const {
+        int count = 0;
+        for (const auto& city : cities_) for (const auto& block : city) count += block.landmark;
+        return count;
+    }
     std::string change(const std::function<void(float)>& told);
     void reset(const gc::World& world);                                    // for a new match on the same map
     void onTick(const gc::World& world, gc::PlayerId me, bool revealAll);
@@ -64,6 +70,9 @@ public:
     static Color teamColor(gc::PlayerId p);
     static constexpr size_t kTones = 8;
     static std::string toneName(gc::PlayerId p);
+    void turntable(gc::UnitType type, int level, gc::PlayerId owner, float angle, bool large);
+    void buildingPreview(gc::BuildingType type, int level, gc::PlayerId owner, float angle);
+    const Texture2D& preview() const { return preview_.texture; }
     void iconsFor(gc::PlayerId p);             // the pictures on the buttons in the colour of this player
     static std::array<uint8_t, kTones> tones;  // which colour each player has: in a match online, that of the seat in the room
 
@@ -110,6 +119,9 @@ private:
     bool noted(Vector3 c, float r) const;                                    // near enough to one of the cameras to be given smoke and fire
     bool inView(Vector3 c, float r) const;
     void add(const Models::Shape& shape, gc::PlayerId owner, Matrix m, Extra e, float fineRange = 1e9f);
+    void addBuilding(gc::BuildingType type, int level, gc::PlayerId owner, Vector3 at, float yaw, float turn,
+                     Extra e, float detail, float reveal = 1000);
+    void drawPreview(Camera3D camera, float size, bool large, const std::function<void()>& draw, bool groundClip=false);
     void addPair(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float head, bool tilt, Extra e, float fineRange = 1e9f, float pitch = 0, float roll = 0);
     void addAircraft(const Models::Pair& p, gc::PlayerId owner, Vector3 pos, float heading, float pitch, float roll, bool part, float turn, Extra e, float fineRange = 1e9f);
     float floorHeight(const gc::World& w, gc::BuildingType t, gc::Vec2 pos, float* low = nullptr) const;  // where a building stands; low: the lowest ground under it, if that had to be levelled
@@ -158,7 +170,7 @@ private:
     std::vector<float> fogNow_;
     std::vector<unsigned char> fogPixels_, fogViewPixels_;
     std::vector<Pose> before_, after_;
-    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; bool permanent = false; };
+    struct CityBlock { gc::Vec2 pos; const Models::Shape* shape; float turn, size; bool landmark = false; };
     std::vector<std::vector<CityBlock>> cities_;
     static constexpr int kFine = 4;              // road mask squares per cell side
     std::vector<bool> roadMask_;                  // where roads really run, finer than the map cells
@@ -173,6 +185,8 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Scorch> scorches_;
     std::map<gc::EntityId, Remembered> remembered_;
+    RenderTexture2D preview_{};
+    Shader previewShader_{};
     uint8_t iconTone_ = 0;
     std::array<RenderTexture2D, gc::kUnitTypes> unitIcons_{};
     std::array<RenderTexture2D, gc::kBuildingTypes> buildingIcons_{};

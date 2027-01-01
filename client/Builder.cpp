@@ -555,7 +555,7 @@ Mesh Builder::upload() const {
         std::memcpy(m.vertices + i * 3, &x.p, 12);
         std::memcpy(m.normals + i * 3, &x.n, 12);
         std::memcpy(m.texcoords + i * 2, &x.uv, 8);
-        m.texcoords2[i * 2] = static_cast<float>(x.c.m);
+        m.texcoords2[i * 2] = x.c.m == MatCount ? -1.f : static_cast<float>(x.c.m);
         m.texcoords2[i * 2 + 1] = x.ao;
         const unsigned char c[4] = {x.c.r, x.c.g, x.c.b, x.c.mask};
         std::memcpy(m.colors + i * 4, c, 4);

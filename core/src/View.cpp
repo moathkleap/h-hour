@@ -86,6 +86,7 @@ BuildingView look(const World& w, const Building& b, bool own) {
     v.type = b.type;
     v.owner = b.owner;
     v.level = b.level;
+    v.paidLevel = own ? b.paidLevel : 1;
     v.cx = static_cast<uint16_t>(b.cx);
     v.cy = static_cast<uint16_t>(b.cy);
     v.hp = std::max<uint16_t>(1, whole(b.hp / w.def(b).hp, 60000));
@@ -135,7 +136,7 @@ void UnitView::group(Archive& a, int g) {
 void BuildingView::group(Archive& a, int g) {
     switch (g) {
     case 0: a(id); a(type); a(owner); a(cx); a(cy); break;
-    case 1: a(hp); a(progress); a(flags); a(level); a(upgrade); break;
+    case 1: a(hp); a(progress); a(flags); a(level); a(upgrade); a(paidLevel); break;
     case 2: a(turret); break;
     case 3: a(rx); a(ry); a(queue); break;
     case 4: a(oil); break;
@@ -440,7 +441,7 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         }
     while (difference(a, buildings_, i)) {
         const BuildingView& v = buildings_[i];
-        a.require(v.type < BuildingType::Count && v.level >= 1 && v.level <= kLevels && v.upgrade <= 251 && isBuildingId(v.id));
+        a.require(v.type < BuildingType::Count && v.level >= 1 && v.level <= kLevels && v.paidLevel >= 1 && v.paidLevel <= v.level && v.upgrade <= 251 && isBuildingId(v.id));
         if (!a.ok() || !somebody(v.owner)) return false;
         const BuildingDef& d = w.data_.at(v.type, v.level);
         const Vec2 rally{static_cast<float>(v.rx) / kCells, static_cast<float>(v.ry) / kCells};
@@ -457,6 +458,7 @@ bool ViewReader::apply(std::string_view bytes, World& w) {
         b.id = v.id;
         b.type = v.type;
         b.level = v.level;
+        b.paidLevel = v.paidLevel;
         b.upgrade = v.upgrade ? static_cast<float>(v.upgrade - 1) / 250 : -1;
         b.owner = v.owner;
         b.alive = true;

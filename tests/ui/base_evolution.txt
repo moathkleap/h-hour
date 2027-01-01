@@ -1,0 +1,91 @@
+# arguments: --graphics enhanced
+wait 3
+press start
+wait 3
+reveal 1
+wait 10
+clear
+level 1
+expect tech == 1
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 1
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 1
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 1
+exhibit building 6 3.82 2.04 -0.39 0 0 1 1
+wait 3
+shot OUT/base_l1.png
+wait 1
+clear
+level 2
+expect tech == 2
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 2
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 2
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 2
+exhibit building 6 3.82 2.04 -0.39 0 0 1 2
+wait 3
+shot OUT/base_l2.png
+wait 1
+clear
+level 3
+expect tech == 3
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 3
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 3
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 3
+exhibit building 6 3.82 2.04 -0.39 0 0 1 3
+wait 3
+shot OUT/base_l3.png
+wait 1
+clear
+level 4
+expect tech == 4
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 4
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 4
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 4
+exhibit building 6 3.82 2.04 -0.39 0 0 1 4
+wait 3
+shot OUT/base_l4.png
+wait 1
+clear
+level 5
+expect tech == 5
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 5
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 5
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 5
+exhibit building 6 3.82 2.04 -0.39 0 0 1 5
+wait 3
+shot OUT/base_l5.png
+wait 1
+clear
+level 6
+expect tech == 6
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 6
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 6
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 6
+exhibit building 6 3.82 2.04 -0.39 0 0 1 6
+wait 3
+shot OUT/base_l6.png
+wait 1
+clear
+level 7
+expect tech == 7
+look 245 160 14.5
+orbit 0 -0.16
+exhibit building 0 -1.25 -2.1 -0.39 0 0 1 7
+exhibit building 3 4.04 -2.04 -0.39 0 0 1 7
+exhibit building 2 -0.93 2.04 -0.39 0 0 1 7
+exhibit building 6 3.82 2.04 -0.39 0 0 1 7
+wait 3
+shot OUT/base_l7.png
+wait 1
+quit

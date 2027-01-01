@@ -38,8 +38,8 @@ std::string_view content(std::string_view bytes, uint32_t& version) {
 
 void stage(Archive& a, Stage& s) {
     a(s.type); a(s.clear); a(s.hold); a(s.pos); a(s.target);
-    if (a.version >= 11) { a(s.timeout); a.require(s.timeout <= 30); }
-    if (a.version >= 12) { a(s.support); a.require(s.support <= 12); }
+    if (!a.legacyScouts && a.version >= 11) { a(s.timeout); a.require(s.timeout <= 30); }
+    if (!a.legacyScouts && a.version >= 12) { a(s.support); a.require(s.support <= 12); }
     a.require(s.type < StageType::Count && s.hold <= World::kHoldMax);
 }
 
@@ -57,12 +57,23 @@ void World::io(Archive& a) {
     const auto angle = [&](float& f) { a(f); a.require(std::fabs(f) < 100); };
 
     // The map and rules this battle was played on.
-    for (size_t n : {static_cast<size_t>(map_.w), static_cast<size_t>(map_.h), map_.sites.size(), map_.wells.size(), players_.size(), static_cast<size_t>(a.version < 6 ? 16 : a.version < 11 ? 17 : kUnitTypes), static_cast<size_t>(kBuildingTypes)}) {
+    for (size_t n : {static_cast<size_t>(map_.w), static_cast<size_t>(map_.h), map_.sites.size(), map_.wells.size(), players_.size()}) {
         uint32_t v = static_cast<uint32_t>(n);
         a(v);
         a.require(v == n);
     }
+    uint32_t types = kUnitTypes, buildings = kBuildingTypes;
+    a(types); a(buildings);
+    a.legacyScouts = (a.version == 11 || a.version == 12) && types == 19;
+    const unsigned expected = a.version < 6 ? 16 : a.version < 11 ? 17 : a.version < 13 ? 28 : kUnitTypes;
+    a.require((types == expected || a.legacyScouts) && buildings == kBuildingTypes);
     if (!a.ok()) return;
+    const auto unitType = [&](UnitType& t) {
+        choice(a, t);
+        a.require(static_cast<unsigned>(t) < types);
+        if (a.legacyScouts && t >= UnitType::Scout)
+            t = t == UnitType::Scout ? UnitType::ScoutDrone : UnitType::SeaDrone;
+    };
 
     a(rng_);
     a(tick_);
@@ -94,7 +105,7 @@ void World::io(Archive& a) {
     a.list(units_, [&](Unit& u) {
         a(u.id);
         a.require(!isBuildingId(u.id) && (u.id & 0xFFFF) == ++slot);
-        choice(a, u.type);
+        unitType(u.type);
         a(u.alive); a(u.scripted);
         owner(u.owner, !u.alive);
         a(u.moving); a(u.supplied);
@@ -112,7 +123,7 @@ void World::io(Archive& a) {
         a(u.flight); a(u.pad); a(u.leg); a(u.side); a(u.away); a(u.base); a(u.alt); a(u.speed); a(u.ammo); a(u.fuel);
         a.require(u.flight <= Flight::TaxiIn && u.leg < 3 && (u.side == 1 || u.side == -1) && u.alt >= 0 && u.alt < 50 && u.speed >= 0 && u.speed < 50 && u.ammo >= 0 && u.ammo < 1000 && u.fuel >= 0 && u.fuel < 1e5f);
         a.require(!a.ok() || !u.alive || (data_[u.type].flies() == (u.flight != Flight::None) && u.pad <= data_[data_[u.type].producer].pads));
-        a.list(u.riders, [&](Rider& r) { choice(a, r.type); a(r.hp); if (a.version >= 10) { a(r.level); a.require(r.level >= 1 && r.level <= kLevels); } else if (a.ok()) r.level = static_cast<uint8_t>(data_[r.type].tech); a.require(r.hp > 0 && (!a.ok() || data_[r.type].berth() > 0)); });
+        a.list(u.riders, [&](Rider& r) { unitType(r.type); a(r.hp); if (a.version >= 10) { a(r.level); a.require(r.level >= 1 && r.level <= kLevels); } else if (a.ok()) r.level = static_cast<uint8_t>(data_[r.type].tech); a.require(r.hp > 0 && (!a.ok() || data_[r.type].berth() > 0)); });
         a(u.spotted); a(u.surfaced);
         if (a.version >= 8) { a(u.plan); choice(a, u.duty); place(u.hub); place(u.post); }
         a.require(!a.ok() || (room(u) >= 0 && u.surfaced >= 0 && u.surfaced <= kSurfaceSeconds && (u.order.type != OrderType::Board || data_[u.type].berth() > 0) && (u.order.type != OrderType::Land || data_[u.type].hold > 0)));
@@ -129,7 +140,7 @@ void World::io(Archive& a) {
         if (a.version >= 10) { a(b.level); a(b.upgrade); a.require(b.level >= 1 && b.level <= kLevels && b.upgrade <= 1 && (b.level < kLevels || !b.upgrading())); }
         a(b.hp); a(b.progress); angle(b.turret); a(b.cooldown); a(b.target);
         place(b.rally);
-        a.list(b.queue, [&](QueueItem& q) { choice(a, q.type); a(q.progress); if (a.version >= 10) { a(q.level); a.require(q.level >= 1 && q.level <= kLevels); } else if (a.ok()) q.level = static_cast<uint8_t>(data_[q.type].tech); });
+        a.list(b.queue, [&](QueueItem& q) { unitType(q.type); a(q.progress); if (a.version >= 10) { a(q.level); a.require(q.level >= 1 && q.level <= kLevels); } else if (a.ok()) q.level = static_cast<uint8_t>(data_[q.type].tech); });
         a(b.oil);
         a.require(b.queue.size() <= static_cast<size_t>(kQueueMax) && b.oil >= 0);
         if (!a.ok()) return;
@@ -140,6 +151,9 @@ void World::io(Archive& a) {
                 b.hp *= def(b).hp / data_[b.type].hp;
             }
         }
+        if (a.version >= 13 || (a.legacyScouts && a.version == 12)) a(b.paidLevel);
+        else b.paidLevel = b.level;
+        a.require(b.paidLevel >= 1 && b.paidLevel <= b.level);
         const BuildingDef& d = data_[b.type];
         a.require(b.cx >= 0 && b.cy >= 0 && b.cx + d.w <= map_.w && b.cy + d.h <= map_.h);
         a.require(distance(b.pos, Vec2{static_cast<float>(b.cx) + static_cast<float>(d.w) * 0.5f, static_cast<float>(b.cy) + static_cast<float>(d.h) * 0.5f}) < 0.01f);
@@ -153,7 +167,7 @@ void World::io(Archive& a) {
             a.list(p.stages, [&](Stage& s) { stage(a, s); a.require(map_.inside(s.pos)); });
             place(p.back);
             for (uint32_t* t : {&p.since, &p.there, &p.met, &p.quiet}) { a(*t); a.require(*t <= tick_); }
-            if (a.version >= 11) {
+            if (!a.legacyScouts && a.version >= 11) {
                 a(p.paused); a(p.pausedAt);
                 a.require(p.paused ? p.pausedAt <= tick_ && p.pausedAt >= std::max({p.since, p.met, p.there, p.quiet}) : !p.pausedAt);
             }
@@ -207,7 +221,13 @@ void AiPlayer::io(Archive& a) {
     a.table(roles_, [&](Role& r) { a(r); a.require(r <= Role::Marine); });
     a(captureGoal_);
     a.table(enemyBuildings_, known);
-    a.table(enemyUnits_, known);
+    a.table(enemyUnits_, [&](Known& k) {
+        known(k);
+        if (a.legacyScouts) {
+            a.require(k.type < 19);
+            if (k.type >= 17) k.type = static_cast<uint8_t>(k.type == 17 ? UnitType::ScoutDrone : UnitType::SeaDrone);
+        }
+    });
     a(oilGoal_);
     a.table(outposts_, known);
     a(resting_);
